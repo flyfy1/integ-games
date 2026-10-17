@@ -3,6 +3,7 @@
  * Ashfall visual spot-checks: warps to named moments and captures canvas frames.
  * Run: CHROMIUM_PATH=... node scripts/ashfall-shots.mjs [scene,...]
  * Scenes: woods, quarter, foundry, combo, shotgun, roll, boss, phase2
+ * Level II scenes: railyard, wastes, cathedral, l2title, l2boss, l2phase2, pillars, hook, l2victory
  */
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -21,17 +22,53 @@ const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePa
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', (e) => console.log('PAGEERROR', String(e)));
 try {
-  const fresh = async () => {
-    await page.goto('http://127.0.0.1:5197/play/ashfall?ashfall-debug', { waitUntil: 'networkidle' });
+  const fresh = async (level = 1, start = true) => {
+    await page.goto(`http://127.0.0.1:5197/play/ashfall?ashfall-debug${level === 2 ? '&ashfall-level=2' : ''}`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!globalThis.__ashfall);
-    await page.evaluate(() => { __ashfall.manual(true); __ashfall.start(); __ashfall.step(400); });
+    await page.evaluate((start) => { __ashfall.manual(true); if (start) { __ashfall.start(); __ashfall.step(400); } else __ashfall.step(150); }, start);
   };
+  // Drive the boss until it is winding up the given attack (forcing the pick), then let the telegraph mature.
+  const forceAttack = (name, into = 0.7) => run(([name, into]) => {
+    const b = __ashfall.boss; let n = 0;
+    while (n++ < 900 && !(b.state === 'idle' && b.cd < 0.1)) { __ashfall.step(1); __ashfall.player.hp = 100; }
+    b.next = name; b.cd = 0; __ashfall.step(1);
+    n = 0; while (n++ < 300 && !(b.attack === name && b.state === 'windup' && b.t >= b.windup * into)) { __ashfall.step(1); __ashfall.player.hp = 100; }
+  }, [name, into]);
   const canvas = page.locator('.ashfall canvas');
   const snap = async (name) => { await page.evaluate(() => __ashfall.render()); await canvas.screenshot({ path: path.join(out, `${name}.png`) }); };
   const run = (fn, arg) => page.evaluate(fn, arg);
   for (const scene of wanted) {
-    await fresh();
-    if (['woods', 'quarter', 'foundry'].includes(scene)) {
+    const l2 = ['railyard', 'wastes', 'cathedral', 'l2title', 'l2boss', 'l2phase2', 'pillars', 'hook', 'l2victory'].includes(scene);
+    await fresh(l2 ? 2 : 1, scene !== 'l2title');
+    if (scene === 'l2title') {
+      await snap('l2-title');
+    } else if (['railyard', 'wastes', 'cathedral'].includes(scene)) {
+      for (const [i, x] of { railyard: [300, 1850, 3560], wastes: [4600, 5750, 6650], cathedral: [8650, 10300, 11200] }[scene].entries()) {
+        await run((x) => { __ashfall.warp(x); __ashfall.bot(true); __ashfall.step(160); __ashfall.player.hp = 100; }, x);
+        await snap(`l2-${scene}-${i}`);
+      }
+    } else if (['l2boss', 'l2phase2', 'pillars', 'hook'].includes(scene)) {
+      await run(() => { __ashfall.warp(12250); __ashfall.step(230); });
+      await snap(`${scene}-intro`);
+      await run(() => { __ashfall.step(60); });
+      if (scene === 'l2phase2') { await run(() => { const b = __ashfall.boss; b.armor = 1; __ashfall.player.x = b.x - 160; __ashfall.player.face = 1; __ashfall.press('shoot'); __ashfall.step(20); }); await snap('l2-transform'); await run(() => __ashfall.step(300)); }
+      if (scene === 'pillars' || scene === 'l2phase2') {
+        await forceAttack('pillars', 0.9); await snap(`${scene}-pillars-a`);
+        await run(() => __ashfall.step(50)); await snap(`${scene}-pillars-b`);
+        await run(() => __ashfall.step(30)); await snap(`${scene}-pillars-c`);
+        await run(() => __ashfall.step(45)); await snap(`${scene}-pillars-d`);
+      }
+      if (scene === 'hook' || scene === 'l2boss') {
+        await run(() => { __ashfall.player.x = __ashfall.boss.x - 420; });
+        await forceAttack('hook', 0.75); await snap(`${scene}-hook-tele`);
+        await run(() => __ashfall.step(14)); await snap(`${scene}-hook-fly`);
+        await run(() => __ashfall.step(30)); await snap(`${scene}-hook-pull`);
+      }
+      if (scene === 'l2boss') for (let i = 0; i < 4; i++) { await run(() => { const b = __ashfall.boss; let n = 0; while (n++ < 400 && !(b.state === 'windup' && b.t > b.windup * 0.7)) { __ashfall.step(1); __ashfall.player.hp = 100; } }); const st = await run(() => __ashfall.boss.attack); await snap(`l2boss-tele-${i}-${st}`); await run(() => __ashfall.step(40)); }
+    } else if (scene === 'l2victory') {
+      await run(() => { const b = __ashfall.boss; __ashfall.warp(12250); __ashfall.step(300); b.phase = 2; b.hp = 1; __ashfall.player.x = b.x - 150; __ashfall.player.face = 1; __ashfall.press('shoot'); __ashfall.step(500); });
+      await snap('l2-victory');
+    } else if (['woods', 'quarter', 'foundry'].includes(scene)) {
       const x = { woods: 2050, quarter: 4500, foundry: 8150 }[scene];
       await run((x) => { __ashfall.warp(x); __ashfall.bot(true); __ashfall.step(200); }, x);
       await snap(scene);

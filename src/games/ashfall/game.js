@@ -2,8 +2,9 @@
 // Fixed 60 Hz simulation, hit-stop and slow-motion on top, one render pass per animation frame.
 
 import { createAudio } from './audio.js';
-import { buildArt, LAYER_W, makeCanvas } from './art.js';
-import { VIEW_W, VIEW_H, FLOOR, ZONES, ARENA, WORLD_END, zoneIndexAt, buildSolids, PITS, ENEMIES, MEDKITS, CHECKPOINTS, LIGHTS, PROPS, AMBUSHES } from './level.js';
+import { buildArt, buildLevel2Art, LAYER_W, makeCanvas } from './art.js';
+import { VIEW_W, VIEW_H, FLOOR, LEVEL1 } from './level.js';
+import { LEVEL2 } from './level2.js';
 import { drawPlayer, drawEnemy, drawBoss, bladeLocal, MUZZLE } from './sprites.js';
 
 const DT = 1 / 60;
@@ -26,7 +27,11 @@ const ENEMY_DEF = {
   brute: { hp: 120, w: 52, h: 104, speed: 58, score: 400, poise: 46 },
   drone: { hp: 26, w: 34, h: 34, speed: 170, score: 150 }
 };
-const BOSS = { armor: 400, hp: 480, w: 140, h: 220 };
+const BOSS_BODY = { w: 140, h: 220 };
+const LEVELS = [LEVEL1, LEVEL2];
+// Light kinds that are lamps, glass or daylight rather than fire, so they never shed embers.
+const NO_EMBER = new Set(['lamp', 'lantern', 'signal', 'crystal', 'window']);
+const SOLID_PROPS = new Set(['crate', 'boxcar', 'crystal', 'pillar']);
 const PLATES = [
   { th: 0.82, poly: [[-80, -62], [-58, -112], [-38, -86], [-56, -44]] },
   { th: 0.66, poly: [[-70, -8], [-40, -30], [60, -14], [64, 0], [-66, 0]] },
@@ -48,6 +53,7 @@ export function createAshfall(host, services) {
   host.replaceChildren();
   const params = new URLSearchParams(globalThis.location?.search || '');
   const debug = params.has('ashfall-debug');
+  const firstLevel = params.get('ashfall-level') === '2' ? 1 : 0;
   const reduced = !!services.isReducedMotion;
   const rand = services.random || Math.random;
 
@@ -79,7 +85,25 @@ export function createAshfall(host, services) {
 
   const art = buildArt(7);
   const lightCv = makeCanvas(VIEW_W / 2, VIEW_H / 2), lctx = lightCv.getContext('2d');
-  const patterns = art.ground.map((tile) => (ctx.createPattern ? ctx.createPattern(tile, 'repeat') : null));
+  const patternsOf = (tiles) => tiles.map((tile) => (ctx.createPattern ? ctx.createPattern(tile, 'repeat') : null));
+  // Per-level painted sets; level II is painted on first use so level I mounts as fast as before.
+  const levelArt = [{ skies: art.skies, layers: art.layers, fog: art.fog, lips: art.lips, patterns: patternsOf(art.ground) }];
+
+  // ---------- level ----------
+  // The level data model is the same for every level; these bindings point at the active one.
+  let L, WORLD_END, ARENA, ZONES, zoneIndexAt, buildSolids, PITS, ENEMIES, MEDKITS, CHECKPOINTS, LIGHTS, PROPS, AMBUSHES, BOSS, A;
+  function useLevel(i) {
+    L = LEVELS[i];
+    ({ WORLD_END, ARENA, ZONES, zoneIndexAt, buildSolids, PITS, ENEMIES, MEDKITS, CHECKPOINTS, LIGHTS, PROPS, AMBUSHES } = L);
+    BOSS = { armor: L.boss.armor, hp: L.boss.hp, ...BOSS_BODY };
+    if (!levelArt[i]) {
+      const a2 = buildLevel2Art(7);
+      Object.assign(art.props, a2.props);
+      levelArt[i] = { skies: a2.skies, layers: a2.layers, fog: a2.fog, lips: a2.lips, patterns: patternsOf(a2.ground) };
+    }
+    A = levelArt[i];
+  }
+  const level2Unlocked = () => debug || firstLevel === 1 || !!services.storage?.get('ashfall-level2', false);
   const audio = createAudio();
 
   // ---------- input ----------
@@ -99,13 +123,18 @@ export function createAshfall(host, services) {
   const anyStart = () => {
     audio.unlock();
     if (g.mode === 'title' && g.titleT > 0.6) startGame();
-    else if (g.mode === 'victory' && g.victoryT > 2.5) { resetGame(); startGame(); }
+    else if (g.mode === 'victory' && g.victoryT > 2.5) {
+      // Level I flows straight into level II, carrying the run's score; level II loops back to the start.
+      if (L.index === 0) resetGame(1, { score: g.score, kills: g.kills, deaths: g.deaths, runT: g.runT + g.playT }); else resetGame(0);
+      startGame();
+    }
   };
   const onKeyDown = (e) => {
     if (!root.isConnected || e.target instanceof HTMLInputElement) return;
     if (e.key === 'p' || e.key === 'P') { if (g.mode === 'play') { userPaused = !userPaused; userPaused ? audio.suspend() : audio.resume(); } return; }
     const a = keyMap[e.key];
     if (a || e.key === 'Enter') { e.preventDefault(); }
+    if (g.mode === 'title' && e.key === '2' && g.titleT > 0.6 && level2Unlocked()) { audio.unlock(); resetGame(1); startGame(); return; }
     if (g.mode !== 'play') { if (a || e.key === 'Enter') anyStart(); return; }
     if (a && !e.repeat) pressAction(a, true);
     audio.unlock();
@@ -168,7 +197,7 @@ export function createAshfall(host, services) {
   function makeBoss() {
     const R = (() => { let s = 1234; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
     return {
-      x: ARENA.right - 230, y: FLOOR, face: -1, phase: 1, armor: BOSS.armor, hp: BOSS.hp, state: 'dormant', t: 0, wake: 0, cd: 1,
+      variant: L.boss.variant, x: ARENA.right - 230, y: FLOOR, face: -1, phase: 1, armor: BOSS.armor, hp: BOSS.hp, state: 'dormant', t: 0, wake: 0, cd: 1,
       attack: null, windup: 1, flash: 0, walkPhase: 0, cannonAngle: 0.15, shakeX: 0, poise: 200, vx: 0, last: null, events: [], staggerReady: 0,
       plates: PLATES.map((p) => {
         const cx = p.poly.reduce((s, q) => s + q[0], 0) / p.poly.length, cy = p.poly.reduce((s, q) => s + q[1], 0) / p.poly.length;
@@ -177,16 +206,18 @@ export function createAshfall(host, services) {
     };
   }
 
-  function resetGame() {
+  function resetGame(level = firstLevel, carry = null) {
+    useLevel(level);
     solids = buildSolids();
     g = {
       mode: 'title', titleT: 0, time: 0, playT: 0, victoryT: 0, cam: { x: 0, y: 0 }, shake: 0, hitstop: 0, slow: null, flashFx: 0, flashColor: '#fff',
       letterbox: 1, letterTarget: 1, cards: [], hintT: 0, usedActions: new Set(), zoneShown: -1, cpIdx: 0, kills: 0, deaths: 0, score: 0,
-      pellets: [], bolts: [], waves: [], markers: [], beams: [], particles: [], popups: [], lights: [], medkits: MEDKITS.map(([x, y]) => ({ x, y, taken: false })),
+      pellets: [], bolts: [], waves: [], markers: [], beams: [], pillars: [], hooks: [], particles: [], popups: [], lights: [], medkits: MEDKITS.map(([x, y]) => ({ x, y, taken: false })),
       arenaLocked: false, gateY: 0, cine: null, deathT: 0, dmgVignette: 0, lastDodge: 0, intensity: 0, stepCue: 0, bot: false, botS: { hold: 0 },
       ash: Array.from({ length: 70 }, () => ({ x: Math.random() * VIEW_W, y: Math.random() * VIEW_H, z: 0.3 + Math.random() * 0.9, s: Math.random() })),
-      usedTouch: coarse, blastId: 0, seenZones: new Set(), ambush: null, ambushDone: new Set(), introSeen: false
+      usedTouch: coarse, blastId: 0, seenZones: new Set(), ambush: null, ambushDone: new Set(), introSeen: false, runT: 0
     };
+    if (carry) Object.assign(g, carry);
     player = {
       x: CHECKPOINTS[0], y: FLOOR, vx: 0, vy: 0, w: 24, h: 62, face: 1, grounded: true, coyote: 0, hp: MAX_HP, hpGhost: MAX_HP, ammo: MAG,
       reloading: false, reloadT: 0, shootT: 9, shootCd: 0, pumpT: -1, rolling: false, rollT: 0, rollK: 0, rollCd: 0, atk: null, swingId: 0,
@@ -201,7 +232,8 @@ export function createAshfall(host, services) {
   function spawnEnemy(type, x, i) {
     const d = ENEMY_DEF[type];
     const y = type === 'drone' ? 300 : surfaceY(x, 380) ?? FLOOR;
-    return { type, x, y, home: x, vx: 0, vy: 0, w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, face: -1, state: 'patrol', t: 0, windup: 0.5, cd: 0.6 + (i % 3) * 0.3,
+    const hp = Math.round(d.hp * L.enemyHp);
+    return { type, x, y, home: x, vx: 0, vy: 0, w: d.w, h: d.h, hp, maxHp: hp, face: -1, state: 'patrol', t: 0, windup: 0.5, cd: 0.6 + (i % 3) * 0.3,
       flash: 0, dead: false, deadT: 0, walkPhase: i, grounded: false, seed: i * 1.7, hover: 0, poise: d.poise || 0, hitBy: -1, aim: null, awake: false, lockT: 0 };
   }
   function surfaceY(x, fromY) {
@@ -212,7 +244,7 @@ export function createAshfall(host, services) {
 
   function startGame() {
     g.mode = 'play'; g.playT = 0; g.letterTarget = 0; g.hintT = 0; g.zoneShown = -1;
-    audio.unlock(); audio.play('start'); audio.setMode('woods');
+    audio.unlock(); audio.play('start'); audio.setMode(ZONES[0].id);
   }
 
   // ---------- effects helpers ----------
@@ -290,13 +322,13 @@ export function createAshfall(host, services) {
     Object.assign(p, { x: cp, y: surfaceY(cp, 380) ?? FLOOR, vx: 0, vy: 0, hp: MAX_HP, hpGhost: MAX_HP, ammo: MAG, dead: false, deadT: 0, atk: null, rolling: false, reloading: false, iframe: 1.2, hurtT: 0, invuln: false });
     p.scarf.forEach((pt) => { pt.x = p.x; pt.y = p.y - 48; });
     if (g.ambush) { for (const e of enemies) if (e.ambush && !e.dead) { e.dead = true; e.deadT = 1; } g.ambush = null; }
-    g.pellets = []; g.bolts = []; g.waves = []; g.markers = []; g.beams = []; g.letterTarget = 0; g.cam.x = clamp(p.x - VIEW_W * 0.4, 0, WORLD_END - VIEW_W);
+    g.pellets = []; g.bolts = []; g.waves = []; g.markers = []; g.beams = []; g.pillars = []; g.hooks = []; g.letterTarget = 0; g.cam.x = clamp(p.x - VIEW_W * 0.4, 0, WORLD_END - VIEW_W);
     if (g.arenaLocked || boss.state !== 'dormant') {
       const phase2 = boss.phase === 2 && boss.state !== 'dying';
       const fresh = makeBoss();
       if (phase2) { fresh.phase = 2; fresh.armor = 0; fresh.plates.forEach((pl) => (pl.gone = true)); fresh.wake = 1; fresh.hp = Math.max(boss.hp, BOSS.hp * 0.6); }
       boss = fresh; boss.resumePhase2 = phase2; g.arenaLocked = false; g.gateY = 0;
-      audio.setMode('foundry');
+      audio.setMode(ZONES[ZONES.length - 1].id);
     }
     enemies.forEach((e) => { if (!e.dead && !e.ambush) { e.x = e.home; e.state = 'patrol'; e.hp = e.maxHp; e.y = e.type === 'drone' ? 300 : surfaceY(e.home, 380) ?? FLOOR; e.vx = 0; } });
   }
@@ -586,6 +618,8 @@ export function createAshfall(host, services) {
     b.face = Math.sign(p.x - b.x) || b.face;
     const w = { slam: adx < 270 ? 5 : 0.6, barrage: adx > 200 ? 3 : 1, charge: adx > 300 ? 3 : 0.8, walk: adx > 280 ? 2 : 0 };
     if (b.phase === 2) { w.missiles = 2.6; w.beam = 2.6; }
+    // The reforged Warden adds two patterns of its own: rising pillar waves and a chain hook.
+    if (b.variant === 'reforged') { w.pillars = b.phase === 2 ? 2.4 : 2; w.hook = adx > 220 ? 2.6 : 0.5; }
     if (b.last && w[b.last]) w[b.last] *= 0.25;
     let total = 0; for (const k in w) total += w[k];
     let r = rand() * total, pick = 'slam'; for (const k in w) { r -= w[k]; if (r <= 0) { pick = k; break; } }
@@ -594,23 +628,38 @@ export function createAshfall(host, services) {
     if (b.phase === 2 && rand() < 0.3) b.next = { slam: 'charge', beam: 'missiles' }[pick] || null;
     const f = b.phase === 2 ? 0.92 : 1.12;
     b.attack = pick; b.last = pick; b.state = 'windup'; b.t = 0;
-    b.windup = { slam: 0.95, barrage: 0.85, charge: 1.05, missiles: 0.7, beam: 1.15 }[pick] * f;
+    b.windup = { slam: 0.95, barrage: 0.85, charge: 1.05, missiles: 0.7, beam: 1.15, pillars: 0.75, hook: 0.85 }[pick] * f;
     if (pick === 'slam') { b.slamX = clamp(b.x + b.face * 72, ARENA.left + 40, ARENA.right - 40); audio.play('bigWarn'); }
     if (pick === 'charge') { audio.play('bigWarn'); }
     if (pick === 'barrage') audio.play('warn');
     if (pick === 'beam') { b.beamHigh = b.lastBeamHigh === undefined ? rand() < 0.5 : !b.lastBeamHigh; b.lastBeamHigh = b.beamHigh; audio.play('laserCharge'); }
     if (pick === 'missiles') audio.play('bigWarn');
+    if (pick === 'pillars') { audio.play('bigWarn'); planPillars(); }
+    if (pick === 'hook') { b.hookDir = b.face; audio.play('warn'); }
+  }
+  // Pillars erupt in alternating slots: wave A on even slots, wave B on odd ones (phase 2 adds a second A).
+  // Every slot's glyph is on the floor from the start, so the safe lane is always readable.
+  function planPillars() {
+    const b = boss, slot = 115, x0 = ARENA.left + 40, n = Math.floor((ARENA.right - 40 - x0) / slot);
+    const warn = b.phase === 2 ? 0.75 : 0.9, dur = 0.34, gap = warn + dur + 0.12;
+    const waves = b.phase === 2 ? [0, 1, 0] : [0, 1];
+    g.pillars = [];
+    waves.forEach((par, wi) => { for (let i = par; i < n; i += 2) g.pillars.push({ x: x0 + slot * (i + 0.5), t: -b.windup - wi * gap, warn, dur, wave: wi, hit: false }); });
+  }
+  function releaseHook() {
+    for (const h of g.hooks) if (h.state === 'pull') { player.hurtT = Math.min(player.hurtT, 0.12); player.hooked = false; }
+    player.hooked = false;
   }
   function startTransform() {
     const b = boss; b.state = 'transform'; b.t = 0; b.attack = null; b.armor = 0; b.events = [];
     slowMo(0.25, 0.7); flash('#ffffff', 0.9); audio.play('armorBreak'); addShake(14); hitStop(0.15);
-    g.letterTarget = 1; player.invuln = true; g.bolts = []; g.waves = []; g.markers = []; g.beams = [];
+    g.letterTarget = 1; player.invuln = true; g.bolts = []; g.waves = []; g.markers = []; g.beams = []; g.pillars = []; releaseHook(); g.hooks = [];
     g.cine = { kind: 'transform', t: 0 };
   }
   function startDying() {
     const b = boss; b.state = 'dying'; b.t = 0; b.attack = null; b.hp = 0; b.nextBoom = 0;
     slowMo(0.3, 1.6); flash('#ffffff', 1); audio.play('explode'); audio.play('armorBreak'); addShake(16); hitStop(0.2);
-    g.letterTarget = 1; player.invuln = true; g.bolts = []; g.waves = []; g.markers = []; g.beams = []; g.score += 5000;
+    g.letterTarget = 1; player.invuln = true; g.bolts = []; g.waves = []; g.markers = []; g.beams = []; g.pillars = []; releaseHook(); g.hooks = []; g.score += 5000;
     g.cine = { kind: 'dying', t: 0 }; audio.setMode('victory');
   }
   function explosion(x, y, big = 1) {
@@ -646,6 +695,7 @@ export function createAshfall(host, services) {
         const k = b.t / b.windup;
         if (b.attack === 'barrage' && k < 0.72) { b.aim = { x: p.x, y: p.y - 34 }; const sx = b.x - b.face * 40, sy = b.y - 182; b.cannonAngle = lerp(b.cannonAngle, clamp(Math.atan2(p.y - 36 - sy, Math.max(40, (p.x - sx) * b.face)), -0.6, 0.9), 0.2); }
         if (b.attack === 'charge') b.x -= b.face * 30 * dt;
+        if (b.attack === 'hook') b.cannonAngle = lerp(b.cannonAngle, 0.75, 0.15);
         if (b.t >= b.windup) { b.state = 'active'; b.t = 0; bossActiveStart(); }
         break;
       }
@@ -681,6 +731,33 @@ export function createAshfall(host, services) {
       if (bm.t < bm.dur) { const r = { x: Math.min(bm.x0, bm.x1), y: bm.y - bm.th / 2, w: Math.abs(bm.x1 - bm.x0), h: bm.th }; if (overlap(r, rectOf(p, p.rolling ? 34 : p.h))) hitPlayer(15, b.x); }
     }
     g.beams = g.beams.filter((bm) => bm.t < bm.dur + 0.25);
+    for (const pl of g.pillars) {
+      const was = pl.t; pl.t += dt;
+      if (was < pl.warn && pl.t >= pl.warn) { audio.play('explode'); addShake(4); light(pl.x, FLOOR - 120, 260, 'cool', 0.3, 1.2); for (let i = 0; i < 10; i++) part({ kind: 'ember', x: pl.x + (rand() - 0.5) * 80, y: FLOOR - rand() * 40, vx: (rand() - 0.5) * 80, vy: -300 - rand() * 300, drag: 1, life: 0.7, size: 2.2, color: '#bfe8ff', glow: 'cool' }); }
+      if (pl.t >= pl.warn && pl.t < pl.warn + pl.dur && !pl.hit && Math.abs(p.x - pl.x) < 50 + p.w / 2 - 4 && p.y > FLOOR - 330) { if (hitPlayer(14, pl.x, 300)) pl.hit = true; }
+    }
+    g.pillars = g.pillars.filter((pl) => pl.t < pl.warn + pl.dur + 0.3);
+    for (const h of g.hooks) {
+      h.life -= dt;
+      if (h.state === 'fly') {
+        h.x += h.dir * 980 * dt;
+        const r = rectOf(p, p.rolling ? 34 : p.h);
+        if (!p.dead && h.x > r.x - 9 && h.x < r.x + r.w + 9 && h.y > r.y - 9 && h.y < r.y + r.h + 9 && hitPlayer(8, h.x, 0)) { h.state = 'pull'; p.hooked = true; audio.play('plate'); sparks(h.x, h.y, -h.dir, 10, '#bfe8ff', 300); }
+        else if (h.x < ARENA.left + 20 || h.x > ARENA.right - 20 || h.life <= 0) { h.state = 'retract'; sparks(h.x, h.y, -h.dir, 6, '#ffd08a', 200); }
+      } else if (h.state === 'pull') {
+        // Reel the player in to hammer range, then the Warden follows up with a slam.
+        const to = Math.sign(b.x - p.x) || -h.dir;
+        p.hurtT = Math.max(p.hurtT, 0.1); p.vx = 0; p.x += to * 640 * dt; h.x = p.x; h.y = p.y - 40;
+        if (Math.abs(p.x - b.x) < 160 || p.dead || b.state === 'dying' || b.state === 'transform') {
+          h.state = 'retract'; p.hooked = false; p.hurtT = 0.12;
+          if (b.state === 'recover' && b.attack === 'hook') { b.state = 'idle'; b.cd = 0.05; b.next = 'slam'; }
+        }
+      } else {
+        const hx = b.x + b.face * 60; h.x += Math.sign(hx - h.x) * 1500 * dt; h.y = approach(h.y, FLOOR - 46, 600 * dt);
+        if (Math.abs(hx - h.x) < 40) { h.done = true; if (b.state === 'recover' && b.attack === 'hook') b.t = Math.max(b.t, b.recover - 0.35); }
+      }
+    }
+    g.hooks = g.hooks.filter((h) => !h.done);
   }
   function startBossIntro() {
     g.arenaLocked = true; boss.state = 'intro'; boss.t = 0; g.letterTarget = 1; g.cine = { kind: 'bossIntro', t: 0 };
@@ -719,6 +796,14 @@ export function createAshfall(host, services) {
         part({ kind: 'missile', x: b.x - b.face * 30, y: b.y - 230, vx: (rand() - 0.5) * 120, vy: -900, life: 0.5, size: 3 });
       });
       b.recover = 1.4;
+    } else if (b.attack === 'pillars') {
+      audio.play('slam'); addShake(8); flash('#9fd8ff', 0.1); dust(b.x + b.face * 60, FLOOR, 10, 80, '#5a5048');
+      const last = g.pillars.reduce((m, pl) => Math.max(m, pl.warn + pl.dur - pl.t), 0);
+      b.recover = Math.max(0.8, last * 0.85);
+    } else if (b.attack === 'hook') {
+      audio.play('bolt'); audio.play('roll');
+      g.hooks.push({ x: b.x + b.hookDir * 70, y: FLOOR - 46, dir: b.hookDir, state: 'fly', life: 1.6 });
+      b.recover = 3;
     } else if (b.attack === 'beam') {
       audio.play('laser'); addShake(5);
       const y = FLOOR - (b.beamHigh ? 52 : 15);
@@ -751,7 +836,7 @@ export function createAshfall(host, services) {
       part({ kind: 'ring', x: b.x, y: b.y - 120, life: 0.8, size: 20 });
       const p = player; if (Math.abs(p.x - b.x) < 280) { p.vx = Math.sign(p.x - b.x || -1) * 600; p.vy = -260; p.grounded = false; }
     }
-    if (t > 2.2 && !c.carded) { c.carded = true; card('WARDEN · UNBOUND', '核 心 暴 露', '', 2.2); }
+    if (t > 2.2 && !c.carded) { c.carded = true; card(L.boss.card2, L.boss.sub2, '', 2.2); }
     if (t > 3.3) {
       b.phase = 2; b.state = 'idle'; b.cd = 1.4; b.poise = 260; g.letterTarget = 0; player.invuln = false; g.cine = null;
       g.medkits.push({ x: clamp(b.x - b.face * 260, ARENA.left + 60, ARENA.right - 60), y: FLOOR - 20, taken: false });
@@ -766,7 +851,8 @@ export function createAshfall(host, services) {
       const timeBonus = Math.max(0, Math.round(4000 - g.playT * 8));
       g.timeBonus = timeBonus; g.score = Math.max(0, g.score + timeBonus - g.deaths * 250);
       const best = services.storage?.get('ashfall-best', 0) ?? 0; g.best = Math.max(best, g.score); services.storage?.set('ashfall-best', g.best);
-      services.reportScore?.(g.score); services.reportComplete?.(1); services.sound?.play?.('success');
+      if (L.index === 0) services.storage?.set('ashfall-level2', true);
+      services.reportScore?.(g.score); services.reportComplete?.(L.index === 0 ? 0.5 : 1); services.sound?.play?.('success');
     }
   }
 
@@ -871,6 +957,11 @@ export function createAshfall(host, services) {
     if (g.arenaLocked && b.state !== 'dormant' && b.state !== 'intro') {
       const dx = b.x - p.x, adx = Math.abs(dx), sd = Math.sign(dx) || 1;
       for (const w of g.waves) { const rel = (w.x - p.x) * -w.dir; if (rel > 0 && rel < 110) { jump(0.4); } }
+      for (const h of g.hooks) if (h.state === 'fly') { const rel = (h.x - p.x) * h.dir * -1; if (rel > 0 && rel < 160) jump(0.4); }
+      const pillarAt = (x) => g.pillars.some((pl) => pl.t > -0.45 && pl.t < pl.warn + pl.dur && Math.abs(x - pl.x) < 66);
+      if (pillarAt(p.x)) {
+        for (let d = 20; d < 400; d += 20) for (const sg of [-1, 1]) { const x = p.x + sg * d; if (x > ARENA.left + 40 && x < ARENA.right - 40 && !pillarAt(x)) { go(sg); return; } }
+      }
       for (const m of g.markers) if (!m.done && Math.abs(m.x - p.x) < 85 && m.t > m.dur - 0.75) { go(Math.sign(p.x - m.x) || 1); if (m.t > m.dur - 0.2 && p.grounded) { press('roll'); } return; }
       for (const bm of g.bolts) { const rel = (bm.x - p.x) * -Math.sign(bm.vx); if (rel > 0 && rel < 140 && Math.abs(bm.y - (p.y - 30)) < 60) { if (p.grounded) { go(-Math.sign(bm.vx)); press('roll'); } return; } }
       if (b.state === 'windup') {
@@ -879,7 +970,7 @@ export function createAshfall(host, services) {
         if (b.attack === 'slam') { if (Math.abs(p.x - b.slamX) < 130) { go(-sd); if (rem < 0.18) { go(-sd); press('roll'); } } return; }
         if (b.attack === 'charge') { if (rem < 0.08) { go(sd); press('roll'); } return; }
         if (b.attack === 'barrage') { go(sd); return; }
-        if (b.attack === 'missiles') return;
+        if (b.attack === 'missiles' || b.attack === 'pillars' || b.attack === 'hook') return;
       }
       if (b.attack === 'charge' && b.state === 'active') { const rel = (p.x - b.x) * b.face; if (rel > 0 && rel < 230) { go(-b.face); press('roll'); } return; }
       if (b.state === 'active' || (b.state === 'recover' && b.attack === 'beam')) return;
@@ -963,7 +1054,7 @@ export function createAshfall(host, services) {
       g.gateY = Math.min(1, c.t / 0.8);
       if (c.t > 0.8 && c.t < 0.9) addShake(8);
       b.wake = clamp((c.t - 1.0) / 0.6, 0, 1);
-      if (c.t > 1.5 && !c.roared) { c.roared = true; audio.play('roar'); addShake(14); audio.setMode(boss.phase === 2 ? 'boss2' : 'boss1'); card('THE FOUNDRY WARDEN', '铸 炉 守 卫', 'GUARDIAN', 2.4); }
+      if (c.t > 1.5 && !c.roared) { c.roared = true; audio.play('roar'); addShake(14); audio.setMode(boss.phase === 2 ? 'boss2' : 'boss1'); card(L.boss.name, L.boss.sub, 'GUARDIAN', 2.4); }
       if (c.t > 3.3) { g.introSeen = true; g.cine = null; g.letterTarget = 0; b.state = 'idle'; b.cd = 1.6; b.t = 0; b.wake = 1; }
     } else if (c.kind === 'transform') { /* driven by boss.t */ }
   }
@@ -974,8 +1065,13 @@ export function createAshfall(host, services) {
     }
     // ambient embers from fires
     const camMid = g.cam.x + VIEW_W / 2;
-    for (const pit of PITS) if (pit.zone === 2 && Math.abs(pit.x - camMid) < 700 && Math.random() < 0.3 * dt * 60) part({ kind: 'ember', x: pit.x + Math.random() * pit.w, y: VIEW_H, vx: 0, vy: -120 - Math.random() * 100, g: -20, life: 1.2, size: 1.8 });
-    if (Math.random() < 0.35) for (const l of LIGHTS) if (l.kind !== 'lamp' && l.kind !== 'lantern' && Math.abs(l.x - (g.cam.x + VIEW_W / 2)) < 700 && Math.random() < 0.15) part({ kind: 'ember', x: l.x + (Math.random() - 0.5) * 30, y: l.y - 10, vx: (Math.random() - 0.5) * 30, vy: -60 - Math.random() * 60, g: -10, life: 1.4 + Math.random(), size: 1.5 });
+    for (const pit of PITS) {
+      const kind = ZONES[pit.zone].pit;
+      if (Math.abs(pit.x - camMid) >= 700) continue;
+      if (kind === 'slag' && Math.random() < 0.3 * dt * 60) part({ kind: 'ember', x: pit.x + Math.random() * pit.w, y: VIEW_H, vx: 0, vy: -120 - Math.random() * 100, g: -20, life: 1.2, size: 1.8 });
+      else if ((kind === 'glass' || kind === 'abyss') && Math.random() < 0.2 * dt * 60) part({ kind: 'ember', x: pit.x + Math.random() * pit.w, y: VIEW_H, vx: 0, vy: -70 - Math.random() * 70, g: -10, life: 1.6, size: 1.6, color: kind === 'glass' ? '#e0b0ff' : '#9fd8ff', glow: kind === 'glass' ? 'violet' : 'cool' });
+    }
+    if (Math.random() < 0.35) for (const l of LIGHTS) if (!NO_EMBER.has(l.kind) && Math.abs(l.x - (g.cam.x + VIEW_W / 2)) < 700 && Math.random() < 0.15) part({ kind: 'ember', x: l.x + (Math.random() - 0.5) * 30, y: l.y - 10, vx: (Math.random() - 0.5) * 30, vy: -60 - Math.random() * 60, g: -10, life: 1.4 + Math.random(), size: 1.5 });
   }
 
   // ---------- rendering ----------
@@ -1006,7 +1102,7 @@ export function createAshfall(host, services) {
     const t = g.time * speed;
     wts.forEach((w, i) => {
       if (w <= 0.01) return;
-      const spr = art.fog[i], span = spr.width * 0.9;
+      const spr = A.fog[i], span = spr.width * 0.9;
       const off = (((g.cam.x * factor + t) % span) + span) % span;
       ctx.globalAlpha = alpha * w;
       for (let x = -off - span; x < VIEW_W + span; x += span) ctx.drawImage(spr, x, y - g.cam.y * factor * 0.5, spr.width, spr.height);
@@ -1022,13 +1118,13 @@ export function createAshfall(host, services) {
     const sh = g.shake, shx = sh ? (Math.random() - 0.5) * sh : 0, shy = sh ? (Math.random() - 0.5) * sh : 0;
     // sky + parallax
     let firstSky = true;
-    wts.forEach((w, i) => { if (w > 0.01) { ctx.globalAlpha = firstSky ? 1 : w; firstSky = false; ctx.drawImage(art.skies[i], 0, 0); } });
+    wts.forEach((w, i) => { if (w > 0.01) { ctx.globalAlpha = firstSky ? 1 : w; firstSky = false; ctx.drawImage(A.skies[i], 0, 0); } });
     ctx.globalAlpha = 1;
-    wts.forEach((w, i) => drawLayer(art.layers[i].far, 0.1, w, 0));
+    wts.forEach((w, i) => drawLayer(A.layers[i].far, 0.1, w, 0));
     drawFog(wts, 0.2, 0.55, 250, 6);
-    wts.forEach((w, i) => drawLayer(art.layers[i].mid, 0.3, w, 0));
+    wts.forEach((w, i) => drawLayer(A.layers[i].mid, 0.3, w, 0));
     drawFog(wts, 0.45, 0.5, 300, 10);
-    wts.forEach((w, i) => drawLayer(art.layers[i].near, 0.6, w, 0));
+    wts.forEach((w, i) => drawLayer(A.layers[i].near, 0.6, w, 0));
     drawFog(wts, 0.7, 0.35, 330, 16);
     // world
     ctx.save(); ctx.translate(Math.round(-g.cam.x + shx), Math.round(-g.cam.y + shy));
@@ -1044,7 +1140,7 @@ export function createAshfall(host, services) {
     drawGroundFog();
     ctx.restore();
     // foreground parallax
-    wts.forEach((w, i) => drawLayer(art.layers[i].fg, 1.25, w * 0.62, 0));
+    wts.forEach((w, i) => drawLayer(A.layers[i].fg, 1.25, w * 0.62, 0));
     drawLighting(wts, shx, shy);
     drawAsh(wts);
     drawPost(wts);
@@ -1074,15 +1170,32 @@ export function createAshfall(host, services) {
     // pits
     for (const pit of PITS) {
       if (pit.x + pit.w < x0 || pit.x > x1) continue;
-      if (pit.zone === 2) {
+      const kind = ZONES[pit.zone].pit;
+      if (kind === 'glass') { // fused glass glowing violet from below
+        const gr = ctx.createLinearGradient(0, FLOOR + 20, 0, VIEW_H + 120); gr.addColorStop(0, '#12081a'); gr.addColorStop(0.5, '#6a2a9a'); gr.addColorStop(1, '#e0a8ff');
+        ctx.fillStyle = gr; ctx.fillRect(pit.x, FLOOR + 10, pit.w, 400);
+        ctx.fillStyle = 'rgba(240,210,255,0.5)'; for (let i = 0; i < 6; i++) { const sx = pit.x + 12 + ((i * 53) % (pit.w - 24)), sh = 18 + ((i * 37) % 30); ctx.beginPath(); ctx.moveTo(sx - 6, VIEW_H + 10); ctx.lineTo(sx, VIEW_H - sh); ctx.lineTo(sx + 6, VIEW_H + 10); ctx.fill(); }
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 + Math.sin(g.time * 2 + pit.x) * 0.08;
+        ctx.drawImage(art.violetGlow, pit.x - 60, FLOOR - 40, pit.w + 120, 260); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      } else if (kind === 'abyss') { // a bottomless nave with cold ghost-fire far below
+        const gr = ctx.createLinearGradient(0, FLOOR, 0, VIEW_H + 100); gr.addColorStop(0, '#030304'); gr.addColorStop(1, '#0a1220');
+        ctx.fillStyle = gr; ctx.fillRect(pit.x, FLOOR, pit.w, 400);
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 + Math.sin(g.time * 1.5 + pit.x) * 0.06;
+        ctx.drawImage(art.coolGlow, pit.x - 30, VIEW_H - 90, pit.w + 60, 180); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      } else if (kind === 'flood') { // black floodwater, moonlight on the ripples
+        const gr = ctx.createLinearGradient(0, FLOOR, 0, VIEW_H + 100); gr.addColorStop(0, '#040608'); gr.addColorStop(1, '#0c1c26');
+        ctx.fillStyle = gr; ctx.fillRect(pit.x, FLOOR, pit.w, 400);
+        ctx.strokeStyle = 'rgba(170,215,240,0.2)'; ctx.lineWidth = 1.2; for (let i = 0; i < 6; i++) { const y = VIEW_H - 56 + i * 9 + Math.sin(g.time * 1.4 + i) * 2; ctx.beginPath(); ctx.moveTo(pit.x + 8 + i * 5, y); ctx.lineTo(pit.x + pit.w - 8 - i * 7, y); ctx.stroke(); }
+        ctx.fillStyle = 'rgba(200,230,255,0.12)'; ctx.fillRect(pit.x + pit.w * 0.4, VIEW_H - 60, 14, 56);
+      } else if (kind === 'slag') {
         const gr = ctx.createLinearGradient(0, FLOOR + 20, 0, VIEW_H + 120); gr.addColorStop(0, '#2a0c04'); gr.addColorStop(0.5, '#c0420e'); gr.addColorStop(1, '#ffb04a');
         ctx.fillStyle = gr; ctx.fillRect(pit.x, FLOOR + 10, pit.w, 400);
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + Math.sin(g.time * 3 + pit.x) * 0.1;
         ctx.drawImage(art.warmGlow, pit.x - 60, FLOOR - 40, pit.w + 120, 260); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       } else {
-        const gr = ctx.createLinearGradient(0, FLOOR, 0, VIEW_H + 100); gr.addColorStop(0, '#050606'); gr.addColorStop(1, pit.zone === 0 ? '#0a1414' : '#0a0a0c');
+        const gr = ctx.createLinearGradient(0, FLOOR, 0, VIEW_H + 100); gr.addColorStop(0, '#050606'); gr.addColorStop(1, kind === 'water' ? '#0a1414' : '#0a0a0c');
         ctx.fillStyle = gr; ctx.fillRect(pit.x, FLOOR, pit.w, 400);
-        if (pit.zone === 0) { ctx.strokeStyle = 'rgba(140,170,170,0.12)'; ctx.lineWidth = 1; for (let i = 0; i < 4; i++) { const y = VIEW_H - 40 + i * 9 + Math.sin(g.time + i) * 2; ctx.beginPath(); ctx.moveTo(pit.x + 10 + i * 6, y); ctx.lineTo(pit.x + pit.w - 10 - i * 8, y); ctx.stroke(); } }
+        if (kind === 'water') { ctx.strokeStyle = 'rgba(140,170,170,0.12)'; ctx.lineWidth = 1; for (let i = 0; i < 4; i++) { const y = VIEW_H - 40 + i * 9 + Math.sin(g.time + i) * 2; ctx.beginPath(); ctx.moveTo(pit.x + 10 + i * 6, y); ctx.lineTo(pit.x + pit.w - 10 - i * 8, y); ctx.stroke(); } }
       }
     }
     // props
@@ -1101,6 +1214,14 @@ export function createAshfall(host, services) {
       else if (l.kind === 'lamp') ctx.drawImage(P.lamp, l.x - 72, base - 258);
       else if (l.kind === 'furnace') { ctx.drawImage(P.furnace, l.x - 120, base - 258); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 + Math.sin(g.time * 4 + l.x) * 0.12; ctx.drawImage(art.warmGlow, l.x - 70, base - 110, 140, 130); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; flame(l.x, base - 6, 1.3); }
       else if (l.kind === 'brazier') { ctx.drawImage(P.brazier, l.x - 35, base - 110); flame(l.x, base - 82, 1); }
+      else if (l.kind === 'signal') ctx.drawImage(P.signal, l.x - 30, base - 160);
+      else if (l.kind === 'crystal') { ctx.drawImage(P.cluster, l.x - 45, base - 78); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 + Math.sin(g.time * 2.4 + l.x) * 0.12; ctx.drawImage(art.violetGlow, l.x - 60, base - 100, 120, 110); ctx.restore(); }
+      else if (l.kind === 'candles') { ctx.drawImage(P.candles, l.x - 40, base - 120); for (const dx of [-26, 0, 26]) flame(l.x + dx, base - 106, 0.32); }
+      else if (l.kind === 'bluefire') { ctx.drawImage(P.brazier, l.x - 35, base - 110); flame(l.x, base - 82, 1, true); }
+      else if (l.kind === 'window') { // a shaft of dusty light from a broken rose window
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.07 + Math.sin(g.time * 0.7 + l.x) * 0.015; ctx.fillStyle = '#ffd8a0';
+        ctx.beginPath(); ctx.moveTo(l.x - 40, -140); ctx.lineTo(l.x + 30, -140); ctx.lineTo(l.x + 150, base); ctx.lineTo(l.x - 10, base); ctx.fill(); ctx.restore();
+      }
     }
     // checkpoints: ember shrines
     CHECKPOINTS.forEach((x, i) => {
@@ -1115,10 +1236,10 @@ export function createAshfall(host, services) {
       if (s.x + s.w < x0 || s.x > x1) continue;
       const zi = zoneIndexAt(s.x + s.w / 2);
       if (s.kind === 'car') { ctx.drawImage(art.props.car, s.x, s.y - 2, s.w, s.h + 4); continue; }
-      if (s.kind === 'crate') { ctx.drawImage(art.props.crate, s.x, s.y, s.w, s.h); continue; }
+      if (SOLID_PROPS.has(s.kind)) { ctx.drawImage(art.props[s.kind], s.x, s.y, s.w, s.h); continue; }
       if (s.oneway) { drawPlank(s, zi); continue; }
-      ctx.fillStyle = patterns[zi] || '#15191a'; ctx.fillRect(s.x, s.y, s.w, VIEW_H + 200 - s.y);
-      const lip = art.lips[zi];
+      ctx.fillStyle = A.patterns[zi] || '#15191a'; ctx.fillRect(s.x, s.y, s.w, VIEW_H + 200 - s.y);
+      const lip = A.lips[zi];
       for (let x = s.x; x < s.x + s.w; x += 512) { const w = Math.min(512, s.x + s.w - x); ctx.drawImage(lip, 0, 0, w, 44, x, s.y - 20, w, 44); }
       ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(s.x, s.y + 4, 3, 300); ctx.fillRect(s.x + s.w - 3, s.y + 4, 3, 300);
     }
@@ -1157,6 +1278,19 @@ export function createAshfall(host, services) {
       ctx.fillStyle = '#4a2a20'; for (let x = s.x + 6; x < s.x + s.w - 10; x += 24) ctx.fillRect(x, s.y + 2, 12, 12);
       ctx.fillStyle = '#121214'; ctx.fillRect(s.x + 10, s.y + 16, 5, FLOOR - s.y - 16); ctx.fillRect(s.x + s.w - 15, s.y + 16, 5, FLOOR - s.y - 16);
       ctx.fillStyle = 'rgba(255,170,100,0.3)'; ctx.fillRect(s.x, s.y, s.w, 1.5);
+    } else if (s.kind === 'girder') { // rusted rail girder
+      ctx.fillStyle = '#141c20'; ctx.fillRect(s.x, s.y, s.w, 12);
+      ctx.strokeStyle = '#26323a'; ctx.lineWidth = 1.5; for (let x = s.x + 6; x < s.x + s.w - 6; x += 12) { ctx.beginPath(); ctx.moveTo(x, s.y + 2); ctx.lineTo(x + 8, s.y + 10); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(170,215,240,0.32)'; ctx.fillRect(s.x, s.y, s.w, 1.5);
+      ctx.fillStyle = '#0a1014'; ctx.fillRect(s.x + 16, s.y + 12, 7, FLOOR + 60 - s.y); ctx.fillRect(s.x + s.w - 23, s.y + 12, 7, FLOOR + 60 - s.y);
+    } else if (s.kind === 'shard') { // a fallen slab of glass
+      ctx.fillStyle = '#2a1a38'; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + s.w, s.y); ctx.lineTo(s.x + s.w - 14, s.y + 14); ctx.lineTo(s.x + s.w * 0.55, s.y + 30); ctx.lineTo(s.x + 18, s.y + 12); ctx.fill();
+      ctx.fillStyle = 'rgba(230,190,255,0.55)'; ctx.fillRect(s.x + 2, s.y, s.w - 4, 1.5);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25; ctx.drawImage(art.violetGlow, s.x + s.w / 2 - 50, s.y - 20, 100, 60); ctx.restore();
+    } else if (s.kind === 'ledge') { // carved stone gallery ledge on corbels
+      ctx.fillStyle = '#221c16'; ctx.fillRect(s.x, s.y, s.w, 12); ctx.fillStyle = '#16120e'; ctx.fillRect(s.x + 4, s.y + 12, s.w - 8, 4);
+      ctx.fillStyle = '#16120e'; for (const cx of [s.x + 14, s.x + s.w - 30]) { ctx.beginPath(); ctx.moveTo(cx, s.y + 16); ctx.lineTo(cx + 16, s.y + 16); ctx.lineTo(cx + 8, s.y + 40); ctx.fill(); }
+      ctx.fillStyle = 'rgba(255,210,150,0.32)'; ctx.fillRect(s.x, s.y, s.w, 1.5);
     } else { // catwalk
       ctx.fillStyle = '#1a1412'; ctx.fillRect(s.x, s.y, s.w, 8);
       ctx.strokeStyle = '#2e2420'; ctx.lineWidth = 1; for (let x = s.x; x < s.x + s.w; x += 8) { ctx.beginPath(); ctx.moveTo(x, s.y); ctx.lineTo(x + 6, s.y + 8); ctx.stroke(); }
@@ -1166,12 +1300,12 @@ export function createAshfall(host, services) {
       ctx.fillStyle = 'rgba(255,140,70,0.35)'; ctx.fillRect(s.x, s.y, s.w, 1.2);
     }
   }
-  function flame(x, y, size) {
+  function flame(x, y, size, cold = false) {
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.5; ctx.drawImage(art.warmGlow, x - 50 * size, y - 60 * size, 100 * size, 100 * size);
+    ctx.globalAlpha = 0.5; ctx.drawImage(cold ? art.coolGlow : art.warmGlow, x - 50 * size, y - 60 * size, 100 * size, 100 * size);
     for (let i = 0; i < 4; i++) {
       const t = g.time * (6 + i) + x, h = (24 + Math.sin(t) * 6 + i * 3) * size, w = (9 - i * 1.5) * size, ox = Math.sin(t * 1.3) * 3 * size;
-      ctx.globalAlpha = 0.55 - i * 0.08; ctx.fillStyle = ['#ff5a1a', '#ff8a2a', '#ffc04a', '#fff0b0'][i];
+      ctx.globalAlpha = 0.55 - i * 0.08; ctx.fillStyle = (cold ? ['#2a6aff', '#4a9aff', '#8ad0ff', '#e8f8ff'] : ['#ff5a1a', '#ff8a2a', '#ffc04a', '#fff0b0'])[i];
       ctx.beginPath(); ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x - w * 0.8 + ox, y - h * 0.6, x + ox * 1.5, y - h); ctx.quadraticCurveTo(x + w * 0.8 + ox, y - h * 0.6, x + w, y); ctx.fill();
     }
     ctx.restore();
@@ -1207,6 +1341,25 @@ export function createAshfall(host, services) {
         for (let i = 1; i < 6; i++) chevrons(xs + (xe - xs) * i / 6, y + (b.beamHigh ? 30 : -30), b.beamHigh ? Math.PI : 0, k);
       } else if (b.attack === 'missiles') {
         ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = k; ctx.drawImage(art.redGlow, b.x - b.face * 30 - 40, b.y - 270, 80, 80); ctx.restore();
+      } else if (b.attack === 'hook') {
+        // Chain line at shin height: hop over it or roll under it.
+        const y = FLOOR - 46, xs = b.x + b.hookDir * 70, xe = b.hookDir > 0 ? ARENA.right : ARENA.left;
+        dangerLine(xs, y, xe, y, k, pulse, true);
+        for (let i = 1; i < 5; i++) chevrons(xs + (xe - xs) * i / 5, y - 34, Math.PI, k);
+      }
+    }
+    // Pillar glyphs: the wave about to erupt glows hot cyan with rising chevrons; later waves wait as
+    // dashed outlines, so the safe lane (and the next one) is readable on any floor colour.
+    for (const pl of g.pillars) {
+      if (pl.t >= pl.warn) continue;
+      const live = pl.t >= 0, k = live ? pl.t / pl.warn : 0;
+      if (live) {
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + 0.45 * k; ctx.drawImage(art.coolGlow, pl.x - 70, FLOOR - 40, 140, 60); ctx.restore();
+        ctx.fillStyle = `rgba(60,150,255,${0.3 + 0.4 * k})`; ctx.fillRect(pl.x - 50, FLOOR - 6, 100, 8);
+        ctx.strokeStyle = `rgba(235,250,255,${0.6 + 0.4 * pulse})`; ctx.lineWidth = 2.5; ctx.strokeRect(pl.x - 50, FLOOR - 6, 100, 8);
+        chevrons(pl.x, FLOOR - 30 - 30 * (1 - k), Math.PI, k);
+      } else {
+        ctx.save(); ctx.setLineDash?.([8, 6]); ctx.strokeStyle = 'rgba(150,205,255,0.55)'; ctx.lineWidth = 1.5; ctx.strokeRect(pl.x - 50, FLOOR - 6, 100, 8); ctx.restore();
       }
     }
     for (const m of g.markers) {
@@ -1272,6 +1425,7 @@ export function createAshfall(host, services) {
     ctx.restore();
   }
   function drawBeams() {
+    drawPillars();
     if (!g.beams.length) return;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (const bm of g.beams) {
@@ -1283,12 +1437,37 @@ export function createAshfall(host, services) {
     }
     ctx.restore();
   }
+  function drawPillars() {
+    if (!g.pillars.length && !g.hooks.length) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const pl of g.pillars) {
+      if (pl.t < pl.warn) continue;
+      const u = pl.t - pl.warn, rise = Math.min(1, u / 0.08), k = u < pl.dur ? 1 : Math.max(0, 1 - (u - pl.dur) / 0.3), h = 330 * rise, w = (44 + Math.random() * 8) * k;
+      // columns burn out toward the vault instead of ending in a hard edge
+      const outer = ctx.createLinearGradient(0, FLOOR - h, 0, FLOOR); outer.addColorStop(0, 'rgba(58,138,255,0)'); outer.addColorStop(0.35, 'rgba(58,138,255,0.55)'); outer.addColorStop(1, 'rgba(58,138,255,0.7)');
+      const inner = ctx.createLinearGradient(0, FLOOR - h, 0, FLOOR); inner.addColorStop(0, 'rgba(216,242,255,0)'); inner.addColorStop(0.3, 'rgba(216,242,255,0.9)'); inner.addColorStop(1, 'rgba(255,255,255,1)');
+      ctx.globalAlpha = k; ctx.fillStyle = outer; ctx.fillRect(pl.x - w, FLOOR - h, w * 2, h);
+      ctx.fillStyle = inner; ctx.fillRect(pl.x - w * 0.35, FLOOR - h, w * 0.7, h);
+      ctx.globalAlpha = 0.7 * k; ctx.drawImage(art.coolGlow, pl.x - 90, FLOOR - 120, 180, 160);
+    }
+    ctx.restore();
+    if (!g.hooks.length) return;
+    const m = bossMuzzle();
+    ctx.save(); ctx.lineCap = 'round';
+    for (const h of g.hooks) {
+      ctx.strokeStyle = '#0c0a09'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(h.x, h.y); ctx.stroke();
+      ctx.strokeStyle = 'rgba(190,225,255,0.7)'; ctx.lineWidth = 1.5; ctx.setLineDash?.([7, 5]); ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(h.x, h.y); ctx.stroke(); ctx.setLineDash?.([]);
+      ctx.fillStyle = '#d8e8f0'; ctx.beginPath(); ctx.moveTo(h.x + h.dir * 16, h.y); ctx.lineTo(h.x - h.dir * 6, h.y - 10); ctx.lineTo(h.x - h.dir * 2, h.y); ctx.lineTo(h.x - h.dir * 6, h.y + 10); ctx.fill();
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6; ctx.drawImage(art.coolGlow, h.x - 24, h.y - 24, 48, 48); ctx.restore();
+    }
+    ctx.restore();
+  }
   function drawParticles() {
     for (const q of g.particles) {
       const k = Math.max(0, q.life / q.max);
       switch (q.kind) {
         case 'spark': ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = q.color; ctx.globalAlpha = k; ctx.lineWidth = q.size; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.03, q.y - q.vy * 0.03); ctx.stroke(); ctx.restore(); break;
-        case 'ember': ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = k * 0.9; ctx.fillStyle = q.color || '#ffa050'; ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size); ctx.globalAlpha = k * 0.35; ctx.drawImage(art.warmGlow, q.x - q.size * 3, q.y - q.size * 3, q.size * 6, q.size * 6); ctx.restore(); break;
+        case 'ember': ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = k * 0.9; ctx.fillStyle = q.color || '#ffa050'; ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size); ctx.globalAlpha = k * 0.35; ctx.drawImage(q.glow === 'cool' ? art.coolGlow : q.glow === 'violet' ? art.violetGlow : art.warmGlow, q.x - q.size * 3, q.y - q.size * 3, q.size * 6, q.size * 6); ctx.restore(); break;
         case 'ash': ctx.globalAlpha = k; ctx.fillStyle = q.color; ctx.fillRect(q.x, q.y, q.size, q.size * 0.7); ctx.globalAlpha = 1; break;
         case 'smoke': ctx.globalAlpha = k * 0.28; ctx.fillStyle = q.color; ctx.beginPath(); ctx.arc(q.x, q.y, q.size * (1.6 - k * 0.6), 0, 7); ctx.fill(); ctx.globalAlpha = 1; break;
         case 'ichor': ctx.globalAlpha = k; ctx.fillStyle = q.color; ctx.fillRect(q.x, q.y, q.size, q.size); ctx.globalAlpha = 1; break;
@@ -1304,24 +1483,24 @@ export function createAshfall(host, services) {
   }
   function drawGroundFog() {
     const gr = ctx.createLinearGradient(0, FLOOR - 70, 0, FLOOR + 30);
-    const wts = zoneBlend(); const col = wts[2] > 0.5 ? '160,90,60' : wts[1] > 0.5 ? '140,120,110' : '130,150,148';
+    const wts = zoneBlend(); const col = ZONES[wts[2] > 0.5 ? 2 : wts[1] > 0.5 ? 1 : 0].fog;
     gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(0.7, `rgba(${col},0.12)`); gr.addColorStop(1, `rgba(${col},0.02)`);
     ctx.fillStyle = gr; ctx.fillRect(g.cam.x - 50, FLOOR - 70, VIEW_W + 100, 100);
-    const spr = art.fog[wts.indexOf(Math.max(...wts))], span = spr.width;
+    const spr = A.fog[wts.indexOf(Math.max(...wts))], span = spr.width;
     const off = ((g.cam.x * 0.1 + g.time * 22) % span + span) % span;
     ctx.globalAlpha = 0.28; for (let x = g.cam.x - off - span; x < g.cam.x + VIEW_W + span; x += span) ctx.drawImage(spr, x, FLOOR - 150, span, 220); ctx.globalAlpha = 1;
   }
   function drawLighting(wts, shx, shy) {
-    const ambient = 0.5 * wts[0] + 0.46 * wts[1] + 0.4 * wts[2];
+    const ambient = ZONES[0].ambient * wts[0] + ZONES[1].ambient * wts[1] + ZONES[2].ambient * wts[2];
     lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, lightCv.width, lightCv.height);
     lctx.fillStyle = `rgba(3,5,8,${ambient})`; lctx.fillRect(0, 0, lightCv.width, lightCv.height);
     lctx.globalCompositeOperation = 'destination-out';
     const cx = g.cam.x - shx, cy = g.cam.y - shy, all = [];
-    for (const l of LIGHTS) { if (Math.abs(l.x - cx - VIEW_W / 2) > VIEW_W) continue; const fl = 1 - l.f * 0.25 + Math.sin(g.time * 9 + l.x) * 0.06 * l.f + (Math.random() - 0.5) * 0.05 * l.f; all.push({ x: l.x, y: l.y, r: l.r, a: 0.95 * fl, tint: 'warm' }); }
+    for (const l of LIGHTS) { if (Math.abs(l.x - cx - VIEW_W / 2) > VIEW_W) continue; const fl = 1 - l.f * 0.25 + Math.sin(g.time * 9 + l.x) * 0.06 * l.f + (Math.random() - 0.5) * 0.05 * l.f; all.push({ x: l.x, y: l.y, r: l.r, a: 0.95 * fl, tint: l.tint || 'warm' }); }
     CHECKPOINTS.forEach((x, i) => { if (i && g.cpIdx >= i) all.push({ x, y: (surfaceY(x, 380) ?? FLOOR) - 76, r: 150, a: 0.7, tint: 'warm' }); });
     for (const l of g.lights) all.push({ x: l.x, y: l.y, r: l.r, a: l.a * (l.life / l.max), tint: l.tint });
     const p = player; all.push({ x: p.x, y: p.y - 40, r: 260, a: 0.6, tint: null });
-    if (boss.state !== 'dormant') { const exposed = boss.phase === 2 || boss.state === 'transform'; all.push({ x: boss.x + boss.face * 4, y: boss.y - 204, r: exposed ? 360 : 200, a: exposed ? 0.9 : 0.5, tint: 'warm' }); }
+    if (boss.state !== 'dormant') { const exposed = boss.phase === 2 || boss.state === 'transform'; all.push({ x: boss.x + boss.face * 4, y: boss.y - 204, r: exposed ? 360 : 200, a: exposed ? 0.9 : 0.5, tint: boss.variant === 'reforged' ? 'cool' : 'warm' }); }
     for (const e of enemies) if (!e.dead && e.awake && e.type === 'drone') all.push({ x: e.x, y: e.y, r: 120, a: 0.5, tint: 'red' });
     for (const b of g.bolts) all.push({ x: b.x, y: b.y, r: 120, a: 0.8, tint: b.color === 'red' ? 'red' : 'warm' });
     for (const s of g.pellets) all.push({ x: s.x, y: s.y, r: 70, a: 0.5, tint: null });
@@ -1330,13 +1509,13 @@ export function createAshfall(host, services) {
     ctx.drawImage(lightCv, 0, 0, VIEW_W, VIEW_H);
     // additive warm bloom for local lights
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (const l of all) { if (!l.tint) continue; const spr = l.tint === 'red' ? art.redGlow : l.tint === 'cool' ? art.coolGlow : art.warmGlow; ctx.globalAlpha = Math.min(0.32, 0.22 * l.a); const r = l.r * 0.8; ctx.drawImage(spr, l.x - cx - r, l.y - cy - r, r * 2, r * 2); }
+    for (const l of all) { if (!l.tint) continue; const spr = l.tint === 'red' ? art.redGlow : l.tint === 'cool' ? art.coolGlow : l.tint === 'violet' ? art.violetGlow : art.warmGlow; ctx.globalAlpha = Math.min(0.32, 0.22 * l.a); const r = l.r * 0.8; ctx.drawImage(spr, l.x - cx - r, l.y - cy - r, r * 2, r * 2); }
     ctx.restore();
   }
   function drawAsh(wts) {
     ctx.save();
     for (const a of g.ash) {
-      const ember = wts[2] > 0.5 ? a.s < 0.35 : a.s < 0.08;
+      const ember = wts.some((w, i) => w > 0.5 && ZONES[i].hotAsh) ? a.s < 0.35 : a.s < 0.08;
       if (ember) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5 + 0.4 * Math.sin(g.time * 4 + a.s * 20); ctx.fillStyle = '#ff9a4a'; }
       else { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.25 + a.z * 0.35; ctx.fillStyle = '#a8a29a'; }
       const s = 0.8 + a.z * 1.8; ctx.fillRect(a.x, a.y, s, s * 0.8);
@@ -1346,7 +1525,7 @@ export function createAshfall(host, services) {
   function drawPost(wts) {
     // colour grade
     ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.22;
-    ctx.fillStyle = wts[2] > 0.5 ? '#7a3a1a' : wts[1] > 0.5 ? '#4a3a40' : '#2a4a4a'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillStyle = ZONES[wts[2] > 0.5 ? 2 : wts[1] > 0.5 ? 1 : 0].grade; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     ctx.restore();
     ctx.drawImage(art.vignette, 0, 0);
     if (g.dmgVignette > 0 || player.hp < 30) {
@@ -1404,7 +1583,7 @@ export function createAshfall(host, services) {
       if (g.arenaLocked && !g.cine && g.letterbox < 0.3 && boss.state !== 'intro' && boss.state !== 'dormant') {
         ctx.save(); ctx.translate(VIEW_W / 2, VIEW_H); ctx.scale(hs, hs); ctx.translate(-VIEW_W / 2, -VIEW_H);
         const bw = 520, bx = VIEW_W / 2 - bw / 2, by = VIEW_H - 46 - lbOff;
-        text(boss.phase === 1 ? 'THE FOUNDRY WARDEN' : 'THE WARDEN · UNBOUND', VIEW_W / 2, by - 14, 13, '#f0dcc4', { spacing: 5 });
+        text(boss.phase === 1 ? L.boss.name : L.boss.bar2, VIEW_W / 2, by - 14, 13, '#f0dcc4', { spacing: 5 });
         ctx.fillStyle = 'rgba(8,6,6,0.75)'; ctx.fillRect(bx - 3, by - 3, bw + 6, 14);
         const frac = boss.phase === 1 ? boss.armor / BOSS.armor : boss.hp / BOSS.hp;
         const bgr = ctx.createLinearGradient(bx, 0, bx + bw, 0);
@@ -1455,21 +1634,29 @@ export function createAshfall(host, services) {
       text('A S H F A L L', VIEW_W / 2, VIEW_H * 0.38, 64, '#f3e6d4', { spacing: 8 });
       text('灰 烬 降 临', VIEW_W / 2, VIEW_H * 0.38 + 50, 20, 'rgba(230,200,170,0.85)', { font: CJK, spacing: 6 });
       ctx.strokeStyle = 'rgba(230,180,130,0.6)'; ctx.beginPath(); ctx.moveTo(VIEW_W / 2 - 140, VIEW_H * 0.38 + 78); ctx.lineTo(VIEW_W / 2 + 140, VIEW_H * 0.38 + 78); ctx.stroke();
-      text('through the dead woods, the hollow quarter and the iron foundry', VIEW_W / 2, VIEW_H * 0.38 + 100, 13, 'rgba(220,200,180,0.7)', { spacing: 2 });
+      text(L.tagline, VIEW_W / 2, VIEW_H * 0.38 + 100, 13, 'rgba(220,200,180,0.7)', { spacing: 2 });
+      if (L.index > 0) text(`LEVEL ${L.numeral}`, VIEW_W / 2, VIEW_H * 0.38 - 56, 13, 'rgba(230,180,130,0.9)', { spacing: 8 });
       ctx.globalAlpha = a * (0.55 + Math.sin(t * 3) * 0.35);
       text(coarse ? 'TAP TO BEGIN' : 'PRESS ANY KEY TO BEGIN', VIEW_W / 2, VIEW_H * 0.72, 15, '#ffcf8a', { spacing: 6 });
       const best = services.storage?.get('ashfall-best', 0) ?? 0;
       if (best) { ctx.globalAlpha = a * 0.7; text(`BEST ${best}`, VIEW_W / 2, VIEW_H * 0.72 + 30, 11, 'rgba(220,200,180,0.8)', { spacing: 4 }); }
+      if (L.index === 0 && !coarse && level2Unlocked()) { ctx.globalAlpha = a * 0.75; text('PRESS 2 TO DESCEND STRAIGHT TO LEVEL II', VIEW_W / 2, VIEW_H * 0.72 + (best ? 52 : 30), 11, 'rgba(230,180,130,0.85)', { spacing: 3 }); }
     } else if (g.mode === 'victory') {
       const t = g.victoryT, a = clamp(t / 1.5, 0, 1);
       ctx.fillStyle = `rgba(0,0,0,${0.5 * a})`; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
       ctx.globalAlpha = a;
-      text('THE FOUNDRY FALLS SILENT', VIEW_W / 2, VIEW_H * 0.3, 36, '#f3e6d4', { spacing: 8 });
-      text('铸 炉 归 于 沉 寂', VIEW_W / 2, VIEW_H * 0.3 + 44, 18, 'rgba(230,200,170,0.85)', { font: CJK, spacing: 4 });
+      text(L.victory.title, VIEW_W / 2, VIEW_H * 0.3, 36, '#f3e6d4', { spacing: 8 });
+      text(L.victory.sub, VIEW_W / 2, VIEW_H * 0.3 + 44, 18, 'rgba(230,200,170,0.85)', { font: CJK, spacing: 4 });
       const m = Math.floor(g.playT / 60), s = Math.floor(g.playT % 60);
       const rows = [['TIME', `${m}:${String(s).padStart(2, '0')}`], ['ASH CLAIMED', `${g.kills}`], ['FALLS', `${g.deaths}`], ['TIME BONUS', `+${g.timeBonus || 0}`], ['SCORE', `${g.score}`]];
-      rows.forEach(([k, v], i) => { const y = VIEW_H * 0.48 + i * 26; ctx.globalAlpha = clamp((t - 1 - i * 0.25) / 0.5, 0, 1); text(k, VIEW_W / 2 - 20, y, 12, 'rgba(220,200,180,0.75)', { align: 'right', spacing: 3 }); text(v, VIEW_W / 2 + 20, y, 16, i === 4 ? '#ffcf8a' : '#f3e6d4', { align: 'left', spacing: 2, weight: i === 4 ? 700 : 400 }); });
-      if (t > 2.5) { ctx.globalAlpha = 0.55 + Math.sin(t * 3) * 0.35; text(coarse ? 'TAP TO DESCEND AGAIN' : 'PRESS ENTER TO DESCEND AGAIN', VIEW_W / 2, VIEW_H * 0.86, 13, '#ffcf8a', { spacing: 5 }); }
+      if (g.runT > 0) { const rt = g.runT + g.playT; rows.splice(1, 0, ['FULL DESCENT', `${Math.floor(rt / 60)}:${String(Math.floor(rt % 60)).padStart(2, '0')}`]); }
+      const top = rows.length > 5 ? 0.45 : 0.48, last = rows.length - 1;
+      rows.forEach(([k, v], i) => { const y = VIEW_H * top + i * 26; ctx.globalAlpha = clamp((t - 1 - i * 0.25) / 0.5, 0, 1); text(k, VIEW_W / 2 - 20, y, 12, 'rgba(220,200,180,0.75)', { align: 'right', spacing: 3 }); text(v, VIEW_W / 2 + 20, y, 16, i === last ? '#ffcf8a' : '#f3e6d4', { align: 'left', spacing: 2, weight: i === last ? 700 : 400 }); });
+      if (t > 2.5) {
+        ctx.globalAlpha = 0.55 + Math.sin(t * 3) * 0.35;
+        const prompt = L.index === 0 ? (coarse ? 'TAP TO DESCEND DEEPER · LEVEL II' : 'PRESS ENTER TO DESCEND DEEPER · LEVEL II') : (coarse ? 'TAP TO DESCEND AGAIN' : 'PRESS ENTER TO DESCEND AGAIN');
+        text(prompt, VIEW_W / 2, VIEW_H * 0.86, 13, '#ffcf8a', { spacing: 5 });
+      }
     }
     ctx.restore();
   }
@@ -1499,7 +1686,8 @@ export function createAshfall(host, services) {
       start() { startGame(); }, bot(on = true) { g.bot = on; }, manual(on = true) { g.manual = on; },
       step(n = 1) { for (let i = 0; i < n; i++) tick(DT); }, render() { render(); },
       warp(x) { player.x = x; player.y = surfaceY(x, 0) ?? FLOOR; player.safe = { x: player.x, y: player.y }; g.cam.x = clamp(x - VIEW_W * 0.42, 0, WORLD_END - VIEW_W); for (let i = CHECKPOINTS.length - 1; i >= 0; i--) if (x >= CHECKPOINTS[i]) { g.cpIdx = Math.max(g.cpIdx, i); break; } },
-      press(a, d = true) { pressAction(a, d); }
+      press(a, d = true) { pressAction(a, d); },
+      level(n = 2) { resetGame(n - 1); startGame(); }, get L() { return L; }
     };
   }
 

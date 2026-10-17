@@ -7,9 +7,9 @@ export const WORLD_END = 12000;
 export const ARENA = { left: 11000, right: 12000, trigger: 11180 };
 
 export const ZONES = [
-  { id: 'woods', name: 'THE DEAD WOODS', sub: '阴 暗 死 林', start: 0, end: 3900, chapter: 'I' },
-  { id: 'quarter', name: 'THE HOLLOW QUARTER', sub: '废 弃 街 区', start: 3900, end: 7900, chapter: 'II' },
-  { id: 'foundry', name: 'THE IRON FOUNDRY', sub: '机 械 工 厂', start: 7900, end: 12000, chapter: 'III' }
+  { id: 'woods', name: 'THE DEAD WOODS', sub: '阴 暗 死 林', start: 0, end: 3900, chapter: 'I', pit: 'water', fog: '130,150,148', grade: '#2a4a4a', ambient: 0.5 },
+  { id: 'quarter', name: 'THE HOLLOW QUARTER', sub: '废 弃 街 区', start: 3900, end: 7900, chapter: 'II', pit: 'rubble', fog: '140,120,110', grade: '#4a3a40', ambient: 0.46 },
+  { id: 'foundry', name: 'THE IRON FOUNDRY', sub: '机 械 工 厂', start: 7900, end: 12000, chapter: 'III', pit: 'slag', fog: '160,90,60', grade: '#7a3a1a', ambient: 0.4, hotAsh: true }
 ];
 
 export function zoneIndexAt(x) {
@@ -21,6 +21,7 @@ export function zoneIndexAt(x) {
 const g = (x1, x2, top, kind = 'ground') => ({ x: x1, y: top, w: x2 - x1, h: 700 - top, kind });
 const box = (x1, x2, top, bottom, kind) => ({ x: x1, y: top, w: x2 - x1, h: bottom - top, kind });
 const plank = (x1, x2, top, kind = 'oneway') => ({ x: x1, y: top, w: x2 - x1, h: 14, kind, oneway: true });
+export { g as groundBlock, box, plank };
 
 export function buildSolids() {
   return [
@@ -91,3 +92,12 @@ export const AMBUSHES = [
   { x: 7060, l: 6700, r: 7400, wave: [['hound', 6720], ['husk', 7380], ['husk', 6740]] },
   { x: 10440, l: 10190, r: 10840, wave: [['drone', 10220], ['husk', 10820], ['hound', 10810]] }
 ];
+
+// Everything the engine needs to stage this level, in one object (see level2.js for the sequel).
+export const LEVEL1 = {
+  index: 0, numeral: 'I', WORLD_END, ARENA, ZONES, zoneIndexAt, buildSolids, PITS, ENEMIES, MEDKITS, CHECKPOINTS, LIGHTS, PROPS, AMBUSHES,
+  enemyHp: 1,
+  tagline: 'through the dead woods, the hollow quarter and the iron foundry',
+  boss: { variant: 'warden', armor: 400, hp: 480, name: 'THE FOUNDRY WARDEN', sub: '铸 炉 守 卫', bar2: 'THE WARDEN · UNBOUND', card2: 'WARDEN · UNBOUND', sub2: '核 心 暴 露' },
+  victory: { title: 'THE FOUNDRY FALLS SILENT', sub: '铸 炉 归 于 沉 寂' }
+};
