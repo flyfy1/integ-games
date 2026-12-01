@@ -1,5 +1,8 @@
 import { catalog } from './core/catalog';
 const measurementId = 'G-FZ76Z2ZFKD';
+/** integ.life all-sites rollup ("Integ Life Portal"): receives the same page views and events as measurementId. */
+export const GA_ROLLUP_ID = 'G-S3SWEL5RC8';
+const sendTo = [measurementId, GA_ROLLUP_ID];
 const productionHost = 'games.integ.life';
 const publicPaths = new Set(['/', ...catalog.map(game => `/play/${game.slug}/`)]);
 
@@ -28,7 +31,7 @@ export function trackEvent(name: string, params: Record<string, number | string>
   }
   win.integAnalyticsEvents = (win.integAnalyticsEvents ?? 0) + 1;
   // The Google tag reads the Arguments object, not a plain array.
-  (function gtag(..._args: unknown[]) { win.dataLayer!.push(arguments); })('event', name, { ...clean, send_to: measurementId });
+  (function gtag(..._args: unknown[]) { win.dataLayer!.push(arguments); })('event', name, { ...clean, send_to: sendTo });
   return true;
 }
 
@@ -45,19 +48,21 @@ export function startAnalytics(win: AnalyticsWindow = window) {
   function gtag(..._args: unknown[]) { win.dataLayer!.push(arguments); }
   gtag('js', new Date());
   gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });
-  gtag('config', measurementId, {
+  const initialPage = {
     send_page_view: false,
     page_location: `https://${productionHost}${analyticsPath(win.location.pathname)}`,
     page_referrer: '',
     page_title: 'Integ Games',
-  });
+  };
+  gtag('config', measurementId, initialPage);
+  gtag('config', GA_ROLLUP_ID, initialPage);
   let previous = '';
   const track = () => {
     const path = analyticsPath(win.location.pathname);
     if (path === previous) return;
     previous = path;
     gtag('set', { page_location: `https://${productionHost}${path}`, page_referrer: '', page_title: 'Integ Games' });
-    gtag('event', 'page_view', { send_to: measurementId, page_location: `https://${productionHost}${path}`, page_referrer: '', page_title: 'Integ Games' });
+    gtag('event', 'page_view', { send_to: sendTo, page_location: `https://${productionHost}${path}`, page_referrer: '', page_title: 'Integ Games' });
   };
   for (const method of ['pushState', 'replaceState'] as const) {
     const original = win.history[method];

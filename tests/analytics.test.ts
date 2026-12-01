@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyticsPath, startAnalytics, trackEvent } from '../src/analytics';
+import { GA_ROLLUP_ID, analyticsPath, startAnalytics, trackEvent } from '../src/analytics';
 
 describe('production page analytics', () => {
   it('only reports public game paths', () => {
@@ -21,7 +21,28 @@ describe('production page analytics', () => {
     expect(args[1]).toBe('ace');
     expect(args[2]).toMatchObject({ hole: 3, tries: 2, slug: 'pebble-putt' });
     expect(args[2]).not.toHaveProperty('note');
+    expect((args[2] as { send_to: unknown }).send_to).toEqual(['G-FZ76Z2ZFKD', GA_ROLLUP_ID]);
     for (let i = 0; i < 60; i++) trackEvent('ace', { hole: 1 }, fake);
     expect(fake.dataLayer).toHaveLength(40);
+  });
+  it('configures the site property and the integ.life rollup, with one page_view sent to both', () => {
+    const script: { async?: boolean; src?: string } = {};
+    const fake = {
+      location: { hostname: 'games.integ.life', pathname: '/play/merge-2048/' },
+      history: { pushState() {}, replaceState() {} },
+      addEventListener() {},
+      document: { createElement: () => script, head: { append() {} } },
+    } as unknown as Window & { dataLayer: unknown[] };
+    (fake as unknown as { top: unknown; self: unknown }).top = fake;
+    (fake as unknown as { top: unknown; self: unknown }).self = fake;
+    startAnalytics(fake);
+    const calls = fake.dataLayer.map(a => Array.from(a as ArrayLike<unknown>));
+    const configs = calls.filter(c => c[0] === 'config');
+    expect(GA_ROLLUP_ID).toBe('G-S3SWEL5RC8');
+    expect(configs.map(c => c[1])).toEqual(['G-FZ76Z2ZFKD', GA_ROLLUP_ID]);
+    for (const c of configs) expect(c[2]).toMatchObject({ send_page_view: false, page_location: 'https://games.integ.life/play/merge-2048/', page_referrer: '' });
+    const views = calls.filter(c => c[0] === 'event' && c[1] === 'page_view');
+    expect(views).toHaveLength(1);
+    expect(views[0][2]).toMatchObject({ send_to: ['G-FZ76Z2ZFKD', GA_ROLLUP_ID], page_location: 'https://games.integ.life/play/merge-2048/' });
   });
 });
