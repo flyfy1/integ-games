@@ -160,8 +160,10 @@ describe('Merge 2048 cabinet modes', () => {
     const play = (rng: number) => {
       const g = cabinet({ mode: 'daily' }, false, rng);
       const boards: string[] = [];
-      const keys = ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowDown'];
-      for (let i = 0; i < 400 && g.host.querySelector<HTMLElement>('[data-panel]')!.hidden; i++) { g.press(keys[i % 4]); if (i < 20) boards.push(JSON.stringify((g.values.get('save-daily') as { board: number[][] } | undefined)?.board)); }
+      // All four directions: on some days' seeds the board gets to a point where only Up moves, and a cycle
+      // without it would stall before 150 moves. With every direction in each cycle of five, each cycle moves at least once.
+      const keys = ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowUp'];
+      for (let i = 0; i < 1000 && g.host.querySelector<HTMLElement>('[data-panel]')!.hidden; i++) { g.press(keys[i % keys.length]); if (i < 20) boards.push(JSON.stringify((g.values.get('save-daily') as { board: number[][] } | undefined)?.board)); }
       const save = g.values.get('save-daily') as { moves: number; score: number };
       const result = { boards, moves: save.moves, score: save.score, panel: g.host.querySelector('[data-panel]')!.textContent, daily: g.values.get('daily'), reported: vi.mocked(g.services.reportScore).mock.calls.length };
       g.done(); return result;
