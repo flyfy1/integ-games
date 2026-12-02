@@ -231,6 +231,7 @@ export const shovePond: GameModule = {
       } else {
         top.append(h('div', { class: 'sp-cap' }, h('b', { text: scene.list === 'lesson' ? '🐸' : '💦' }), scene.list === 'lesson' ? i18n.tr(scene.sc.caption) : t('puzzle.goal')));
       }
+      if (lobbyTag) top.append(lobbyTag);
       if (phase === 'plan' || phase === 'reveal') buildTray();
       layout();
     }
@@ -832,18 +833,21 @@ export const shovePond: GameModule = {
       void roomStatus(code).then(status => {
         if (destroyed) return;
         if (typeof status === 'string') { joinFailed(status); return; }
-        lobbyTag = mountLobbyTag(root, {
-          slug: 'shove-pond', code, waiting: status.online, zh: i18n.lang === 'zh',
+        // In the top HUD column, under the lesson hint, so it never covers the hint or the pond.
+        lobbyTag = mountLobbyTag(top, {
+          slug: 'shove-pond', code, waiting: status.online, zh: i18n.lang === 'zh', inline: true,
+          onGone: () => { lobbyTag = null; layout(); },
           join: async () => {
             audio.unlock();
             say(t('room.joining'), 1200);
             const res = await online.join(code);
-            if (res !== 'ok') { joinFailed(res); if (res === 'missing') { lobbyTag?.remove(); lobbyTag = null; } return false; }
+            if (res !== 'ok') { joinFailed(res); if (res === 'missing') { lobbyTag?.remove(); lobbyTag = null; layout(); } return false; }
             toast.style.opacity = '0';
             services.track?.('invite_join', { game: 'shove-pond' });
             return true;
           }
         });
+        layout();
       });
     } else if (save.school < LESSONS.length) startScenario('lesson', save.school);
     else { startPractice(); openMenu(true); }

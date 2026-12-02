@@ -13,8 +13,11 @@ const TAILS: Partial<Record<ResultGame, [en: string, zh: string]>> = {
 
 /** "Shove Pond · Room 4F2K · 1 waiting for you" / "荷塘推推蛙 · 房间 4F2K · 1 人在等你". */
 export function inviteHead(slug: ResultGame, code: string, waiting: number, zh: boolean): string {
+  return headParts(slug, code, waiting, zh).join(' · ');
+}
+function headParts(slug: ResultGame, code: string, waiting: number, zh: boolean): string[] {
   const who = waiting > 0 ? (zh ? `${waiting} 人在等你` : `${waiting} waiting for you`) : (zh ? '房间开着' : 'room open');
-  return [gameName(slug, zh), zh ? `房间 ${code}` : `Room ${code}`, who].join(' · ');
+  return [gameName(slug, zh), zh ? `房间 ${code}` : `Room ${code}`, who];
 }
 
 /** The text the host shares with the room link. */
@@ -30,6 +33,10 @@ export type LobbyTagOptions = {
   zh: boolean;
   /** Joins the room; resolves true when it worked (the tag then removes itself). */
   join(): Promise<boolean>;
+  /** Flow inside `host` (e.g. the game's top HUD column) instead of floating over its top edge. */
+  inline?: boolean;
+  /** Called once when the tag goes for good (joined or hidden), e.g. so a HUD that re-renders stops re-adding it. */
+  onGone?(): void;
 };
 
 /** The invitee's lobby tag: a slim pill near the top of `host`, with Join and ✕. Returns it (already appended). */
@@ -37,10 +44,18 @@ export function mountLobbyTag(host: HTMLElement, o: LobbyTagOptions): HTMLElemen
   const tag = document.createElement('div');
   tag.dataset.lobbyTag = '';
   tag.setAttribute('role', 'status');
-  tag.style.cssText = 'position:absolute;left:50%;top:56px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:8px;max-width:calc(100% - 20px);padding:5px 6px 5px 12px;border-radius:999px;background:rgba(6,20,26,.86);color:#eafcff;font:600 13px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.28);white-space:nowrap';
+  tag.style.cssText = `${o.inline ? 'align-self:center;' : 'position:absolute;left:50%;top:56px;transform:translateX(-50%);z-index:4;'}display:flex;align-items:center;gap:8px;box-sizing:border-box;width:max-content;max-width:94%;`
+    + 'padding:5px 6px 5px 12px;border-radius:18px;background:rgba(6,20,26,.86);color:#eafcff;font:600 13px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.28)';
   const label = document.createElement('span');
-  label.textContent = inviteHead(o.slug, o.code, o.waiting, o.zh);
-  label.style.cssText = 'overflow:hidden;text-overflow:ellipsis';
+  // On a narrow phone the line wraps between its parts, never inside one, and never cuts off who is waiting.
+  headParts(o.slug, o.code, o.waiting, o.zh).forEach((part, i) => {
+    if (i) label.append(' · ');
+    const piece = document.createElement('span');
+    piece.textContent = part;
+    piece.style.whiteSpace = 'nowrap';
+    label.append(piece);
+  });
+  label.style.cssText = 'min-width:0';
   const join = document.createElement('button');
   join.type = 'button';
   join.dataset.lobbyJoin = '';
@@ -55,9 +70,9 @@ export function mountLobbyTag(host: HTMLElement, o: LobbyTagOptions): HTMLElemen
   for (const type of ['pointerdown', 'pointerup', 'touchstart', 'click']) tag.addEventListener(type, (e) => e.stopPropagation());
   join.addEventListener('click', () => {
     join.disabled = true;
-    void o.join().then((ok) => { if (ok) tag.remove(); else join.disabled = false; });
+    void o.join().then((ok) => { if (ok) { tag.remove(); o.onGone?.(); } else join.disabled = false; });
   });
-  close.addEventListener('click', () => tag.remove());
+  close.addEventListener('click', () => { tag.remove(); o.onGone?.(); });
   tag.append(label, join, close);
   host.append(tag);
   return tag;
