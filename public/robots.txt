@@ -1,0 +1,5 @@
+# games.integ.life: open to all crawlers, including search engines and AI crawlers.
+User-agent: *
+Allow: /
+
+Sitemap: https://games.integ.life/sitemap.xml

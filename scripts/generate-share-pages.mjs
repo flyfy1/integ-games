@@ -44,7 +44,18 @@ export function generateSharePages(outputDirectory) {
     mkdirSync(directory, { recursive: true });
     writeFileSync(join(directory, 'index.html'), page);
   }
+  writeSitemap(output);
   return catalogRows.length;
+}
+
+// sitemap.xml: the hub plus every /play/<slug>/ share page (robots.txt in public/ points here).
+export function writeSitemap(output) {
+  const urls = [`${SITE_ORIGIN}/`, ...catalogRows.map(([slug]) => `${SITE_ORIGIN}/play/${slug}/`)];
+  const body = urls.map((url) => `  <url><loc>${escapeAttribute(url)}</loc></url>`).join('\n');
+  writeFileSync(
+    join(output, 'sitemap.xml'),
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`,
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
