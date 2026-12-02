@@ -1,5 +1,6 @@
 import type { GameController, GameModule } from '../../core/game-types';
-import { dailyKey, dailySeed, dailyShareText, readDaily, recordDaily } from '../_shared/daily';
+import { dailyKey, dailySeed, readDaily, recordDaily } from '../_shared/daily';
+import { resultLine, shareButtonLabel, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
 import {
   CELEBRATE_FROM, SIZE, TILE_STYLES, TOP_TILE_STYLE, UNDO_REWARD_FROM, WIN_TILE,
   boardFromTiles, canMove, cloneBoard, emptyBoard, maxTile, nextGoal, resolveMove, restore, seededSpawn, spawnTile, tileStyle, tilesFromBoard, undosAfterPeak,
@@ -148,7 +149,7 @@ const game: GameModule = {
     let transitionTimer: number | undefined;
     let feedbackTimer: number | undefined;
     let activeAnimations: Animation[] = [];
-    let shareLine = '';
+    let shareLine: ResultLine | null = null;
     const reduced = services.isReducedMotion;
     const seeded = () => mode === 'daily' || mode === 'puzzle';
     const info = () => MODES[mode];
@@ -192,7 +193,7 @@ const game: GameModule = {
     /** Loads (or starts) the game for the current mode. Each mode keeps its own save; classic uses the original keys. */
     const loadMode = (fresh = false) => {
       size = mode === 'puzzle' ? MOVE_PUZZLES[puzzleIndex].rows.length : info().size;
-      history = []; moves = 0; stones = []; note = ''; shareLine = '';
+      history = []; moves = 0; stones = []; note = ''; shareLine = null;
       if (mode === 'puzzle') {
         const p = MOVE_PUZZLES[puzzleIndex];
         stones = p.stones ? p.stones.map((c) => ({ ...c })) : []; seed = p.seed;
@@ -283,7 +284,7 @@ const game: GameModule = {
         panelEl.innerHTML = `<div class="m48-card"><h2>${tr('No moves left', '无路可走')}</h2><p>${tr(`Score ${fmt(state.score)} · biggest tile ${top}`, `得分 ${fmt(state.score)} · 最大方块 ${top}`)}</p><p class="${record ? 'is-record' : ''}">${record ? tr('New best score!', '新纪录！') : tr(`Best ${fmt(best)} · ${fmt(best - state.score)} more to beat it`, `最佳 ${fmt(best)} · 还差 ${fmt(best - state.score)} 分`)}</p><div class="m48-actions"><button type="button" class="m48-btn" data-m48="retry">${tr('Try again', '再来一局')}</button>${canUndo ? `<button type="button" class="m48-btn is-alt" data-m48="undo">${UNDO_ICON} ${tr('Undo', '撤销')} (${state.undos})</button>` : ''}</div>${inVersus() ? `<p>${tr('Or move to start a new board.', '或者移动一下开新的一局。')}</p>` : ''}</div>`;
       } else if (panel === 'daily') {
         const d = readDaily(store);
-        panelEl.innerHTML = `<div class="m48-card"><h2>${tr('Daily done', '今日挑战完成')}</h2><p>${tr(`${dayKey} · ${moves} moves · biggest tile ${top}`, `${dayKey} · ${moves} 步 · 最大方块 ${top}`)}</p><p class="is-record">${tr(`Score ${fmt(state.score)} · today's best ${fmt(d.scores[dayKey] ?? state.score)}`, `得分 ${fmt(state.score)} · 今日最佳 ${fmt(d.scores[dayKey] ?? state.score)}`)}</p><p>${tr(`Streak ${d.streak} · played ${d.played}`, `连续 ${d.streak} 天 · 共玩 ${d.played} 次`)}</p><div class="m48-actions"><button type="button" class="m48-btn" data-m48="share">${tr('Copy result', '复制成绩')}</button><button type="button" class="m48-btn is-alt" data-m48="retry">${tr('Replay daily', '重玩今日')}</button><button type="button" class="m48-btn is-alt" data-mode="classic">${tr('Classic', '经典')}</button></div></div>`;
+        panelEl.innerHTML = `<div class="m48-card"><h2>${tr('Daily done', '今日挑战完成')}</h2><p>${tr(`${dayKey} · ${moves} moves · biggest tile ${top}`, `${dayKey} · ${moves} 步 · 最大方块 ${top}`)}</p><p class="is-record">${tr(`Score ${fmt(state.score)} · today's best ${fmt(d.scores[dayKey] ?? state.score)}`, `得分 ${fmt(state.score)} · 今日最佳 ${fmt(d.scores[dayKey] ?? state.score)}`)}</p><p>${tr(`Streak ${d.streak} · played ${d.played}`, `连续 ${d.streak} 天 · 共玩 ${d.played} 次`)}</p><div class="m48-actions"><button type="button" class="m48-btn" data-m48="share">${shareButtonLabel(zh())}</button><button type="button" class="m48-btn is-alt" data-m48="retry">${tr('Replay daily', '重玩今日')}</button><button type="button" class="m48-btn is-alt" data-mode="classic">${tr('Classic', '经典')}</button></div></div>`;
       } else if (panel === 'solved' || panel === 'failed') {
         const p = MOVE_PUZZLES[puzzleIndex], n = panel === 'solved' ? puzzleStars(p, moves) : 0, more = puzzleIndex + 1 < MOVE_PUZZLES.length;
         const heading = panel === 'solved' ? tr(`Puzzle ${puzzleIndex + 1} solved`, `第 ${puzzleIndex + 1} 题完成`) : lost ? tr('Stuck!', '卡住了！') : tr('Out of moves', '步数用完');
@@ -425,7 +426,7 @@ const game: GameModule = {
       } else if (mode === 'daily' && (moves >= DAILY_MOVES || gameOver)) {
         next = 'daily';
         const rec = recordDaily(store, state.score + result.gained, '', dayKey);
-        shareLine = dailyShareText('Merge 2048', state.score + result.gained, rec.streak, dayKey, zh());
+        shareLine = resultLine('merge-2048', { score: state.score + result.gained, day: dayKey, streak: rec.streak, zh: zh() });
       }
       note = star && !seeded() ? tr(`New best tile: ${top}!${undos > state.undos ? ' +1 undo' : ''}`, `新的最大方块：${top}！${undos > state.undos ? ' 撤销 +1' : ''}`) : result.merges.length >= 3 ? tr(`${result.merges.length} merges in one move!`, `一步合并 ${result.merges.length} 次！`) : '';
       completed ||= won; lost ||= gameOver && mode !== 'puzzle' && mode !== 'daily';
@@ -520,7 +521,10 @@ const game: GameModule = {
       else if (action === 'next') startPuzzle(Math.min(MOVE_PUZZLES.length - 1, puzzleIndex + 1));
       else if (action === 'picker') { services.sound.play('tap'); panel = 'picker'; renderPanel(); }
       else if (action === 'close') { panel = lost ? (mode === 'puzzle' ? 'failed' : 'lost') : 'none'; renderPanel(); boardEl.focus({ preventScroll: true }); }
-      else if (action === 'share') void globalThis.navigator?.clipboard?.writeText(shareLine || dailyShareText('Merge 2048', state.score, readDaily(store).streak, dayKey, zh())).then(() => { target.textContent = tr('Copied!', '已复制！'); }, () => { target.textContent = shareLine; });
+      else if (action === 'share') {
+        const line = shareLine ?? resultLine('merge-2048', { score: state.score, day: dayKey, streak: readDaily(store).streak, zh: zh() });
+        void shareResult(line, services.track).then((outcome) => { const label = shareFeedback(outcome, line, zh()); if (label) target.textContent = label; });
+      }
     };
     window.addEventListener('keydown', onKey, { passive: false });
     host.addEventListener('pointerdown', onPointerDown); host.addEventListener('pointermove', onPointerMove); host.addEventListener('pointerup', onPointerUp); host.addEventListener('pointercancel', onPointerCancel);

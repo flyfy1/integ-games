@@ -96,7 +96,7 @@ const STRINGS = {
   'results.retry': ['Try again', '再试一次'],
   'results.map': ['Chapters', '章节'],
   'results.endless': ['Endless Summer', '无尽夏日'],
-  'results.share': ['Copy result', '复制成绩'],
+  'results.share': ['Share result', '分享成绩'],
   'results.copied': ['Copied', '已复制'],
   'results.streak': ['Daily streak {n}', '连续 {n} 天'],
   'results.mercy': ['The boss will be a little gentler next time.', '下次 Boss 会温和一点。'],

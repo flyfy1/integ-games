@@ -1,4 +1,5 @@
 import type { Audio } from '../audio';
+import type { ResultLine, ShareOutcome } from '../../_shared/resultLine';
 import type { I18n, Lang } from '../i18n';
 import type { Reward, Save, Settings } from '../save';
 import type { Difficulty, LevelDef, SimStats } from '../types';
@@ -44,8 +45,8 @@ export type UiContext = {
   setDifficulty(difficulty: Difficulty): void;
   /** Daily Night record from the shared daily kit (today's best score, streak). */
   daily(): { key: string; best: number | null; streak: number; bestStreak: number };
-  /** Copy a line to the clipboard; resolves true when it worked. */
-  copy(text: string): Promise<boolean>;
+  /** Share a result line (Web Share, then the clipboard; a cancelled share copies nothing). */
+  share(line: ResultLine): Promise<ShareOutcome>;
   /** Leave the results screen for the next step (outro scene, then map or next level). */
   afterResults(results: ResultsData, choice: 'next' | 'retry' | 'map' | 'endless' | 'challenge'): void;
   resume(): void;

@@ -1,5 +1,6 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
-import { dailyKey, dailySeed, dailyShareText, playedToday, readDaily, recordDaily } from '../_shared/daily';
+import { dailyKey, dailySeed, playedToday, readDaily, recordDaily } from '../_shared/daily';
+import { resultLine, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
 import { createAudio } from './audio';
 import type { Generated } from './generate';
 import { createI18n, defaultLang, isLang, type I18n, type Lang } from './i18n';
@@ -316,13 +317,14 @@ export const tideBell: GameModule = {
       else if (lv.id === 'daily') {
         const done = h('p', { class: 'tb-sub' }); done.textContent = i18n.t('dailyDone', { n: streak ?? 1 }); box.append(done);
         const share = h('button', { class: 'tb-btn2 primary', 'data-act': 'share' }); share.textContent = i18n.t('share'); row.append(share);
-        shareText = dailyShareText(i18n.t('title'), i18n.lang === 'zh' ? `${moves} 步（最短 ${lv.par}）` : `${moves} moves (shortest ${lv.par})`, streak ?? 1, dailyKey(), i18n.lang === 'zh');
+        const zh = i18n.lang === 'zh';
+        shareText = resultLine('tide-bell', { score: zh ? `${moves} 步（最短 ${lv.par}）` : `${moves} moves (shortest ${lv.par})`, day: dailyKey(), streak: streak ?? 1, zh, good: moves <= lv.par });
       }
       else { const done = h('p', { class: 'tb-sub' }); done.textContent = i18n.t('allDone'); box.append(done); }
       box.append(row);
       openCard(box, 'win');
     }
-    let shareText = '';
+    let shareText: ResultLine | null = null;
     function showMenu() {
       stopWalk();
       const open = unlockedIds(save.best);
@@ -366,7 +368,7 @@ export const tideBell: GameModule = {
       else if (act === 'levels') showMenu();
       else if (act === 'close') { closeCard(); root.focus({ preventScroll: true }); }
       else if (act === 'daily') startDaily();
-      else if (act === 'share') { void navigator.clipboard?.writeText(shareText).then(() => { el.textContent = i18n.t('copied'); }).catch(() => {}); }
+      else if (act === 'share' && shareText) { const line = shareText; void shareResult(line, services.track).then((outcome) => { const label = shareFeedback(outcome, line, i18n.lang === 'zh'); if (label) el.textContent = label; }); }
       else if (act === 'level') { const lv = levelById(el.dataset.id ?? ''); if (lv) startLevel(lv); }
       else if (act === 'lang') { save.lang = i18n.lang === 'en' ? 'zh' : 'en'; writeSave(); i18n = createI18n(save.lang); labels(); if (play) showLesson(play.level); hud(); showMenu(); layout(); }
     });

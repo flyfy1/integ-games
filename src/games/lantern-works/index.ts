@@ -1,5 +1,6 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
-import { dailyKey, dailySeed, dailyShareText, readDaily, recordDaily } from '../_shared/daily';
+import { dailyKey, dailySeed, readDaily, recordDaily } from '../_shared/daily';
+import { resultLine, shareFeedback, shareResult } from '../_shared/resultLine';
 import { createAudio } from './audio';
 import { CHAPTERS, LEVELS, NIGHT_LEVEL, levelById, nextLevelId, nightTray } from './data/levels';
 import { createI18n, defaultLang, type Key, type Lang } from './i18n';
@@ -272,7 +273,8 @@ export const lanternWorks: GameModule = {
       if (!play) return;
       const daily = play.mode === 'daily';
       const rec = daily ? readDaily(services.storage) : null;
-      const share = daily ? dailyShareText(i18n.lang === 'zh' ? '灯笼工坊' : 'Lantern Works', score, rec?.streak ?? 1, play.daily, i18n.lang === 'zh') : '';
+      const zh = i18n.lang === 'zh';
+      const share = daily ? resultLine('lantern-works', { score, day: play.daily, streak: rec?.streak ?? 1, zh }) : null;
       showCard(h('div', { class: 'lw-card', role: 'dialog' },
         h('h2', null, h('small', { text: daily ? `${t('daily.title')} · ${play.daily}` : t('night.title') }), t('night.over')),
         h('p', { text: `${t('night.score', { n: score })} · ${t('night.served', { n: served })}` }),
@@ -280,7 +282,7 @@ export const lanternWorks: GameModule = {
         daily && rec ? h('p', { text: t('daily.streak', { n: rec.streak }) }) : null,
         h('div', { class: 'row' },
           h('button', { class: 'lw-btn primary', onclick: () => { audio.ui(); openNight(play!.mode as 'night' | 'daily'); } }, t('night.again')),
-          daily ? h('button', { class: 'lw-btn brass', onclick: (e: Event) => { void navigator.clipboard?.writeText(share).then(() => { (e.target as HTMLElement).textContent = t('daily.copied'); }).catch(() => say(share, 4000)); } }, t('daily.share')) : null,
+          share ? h('button', { class: 'lw-btn brass', onclick: (e: Event) => { const button = e.currentTarget as HTMLElement; void shareResult(share, services.track).then((outcome) => { if (outcome === 'failed') say(share.copy, 4000); else { const label = shareFeedback(outcome, share, zh); if (label) button.textContent = label; } }); } }, t('daily.share')) : null,
           h('button', { class: 'lw-btn ghost', onclick: () => { audio.ui(); titleScreen(); } }, t('common.back')))));
     }
 

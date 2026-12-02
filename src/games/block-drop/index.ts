@@ -1,6 +1,7 @@
 import type { GameModule, GameServices } from '../../core/game-types';
 import { best } from '../_shared/game-ui';
-import { dailyKey, dailyRandom, dailyShareText, readDaily, recordDaily } from '../_shared/daily';
+import { dailyKey, dailyRandom, readDaily, recordDaily } from '../_shared/daily';
+import { resultLine, shareButtonLabel, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
 import { attachKeyboardMobileControls } from '../_shared/mobile-controls';
 import { createGame, finishClear, garbageLeft, ghostY, gravityMs, holdPiece, isGrounded, lockPiece, rotate, shift, zenRelief, HIDDEN, type Game, type LockResult } from './logic';
 import { COUNT_IN_MS, DIG_PUZZLES, MODE_BLURBS, MODE_NAMES, SPRINT_LINES, ULTRA_MS, digRandom, digStars, twoStarLimit, type ModeId } from './modes';
@@ -236,7 +237,7 @@ export const game: GameModule = {
       sel = first; mark();
     };
     const closePanel = () => { panel.hidden = true; panel.style.display = 'none'; panel.innerHTML = ''; };
-    let shareLine = '';
+    let shareLine: ResultLine | null = null;
 
     function showPanel() {
       const record = mode === 'marathon' && state.score > bestAtStart && state.score > 0;
@@ -262,9 +263,9 @@ export const game: GameModule = {
         grid = stat(labels.lines, state.lines) + stat(labels.level, state.level) + stat(labels.best, Math.max(rec.best, state.score));
         if (mode === 'daily') {
           const d = readDaily(store);
-          shareLine = dailyShareText('Block Drop', state.score, d.streak, dayKey, zh());
+          shareLine = resultLine('block-drop', { score: state.score, day: dayKey, streak: d.streak, zh: zh() });
           extra += `<div style="font-size:14px;color:#C9D1E6">${tr(`Streak ${d.streak} · played ${d.played}`, `连续 ${d.streak} 天 · 共 ${d.played} 次`)}</div>`;
-          actions.push(btn('data-share', tr('Copy result', '复制成绩')));
+          actions.push(btn('data-share', shareButtonLabel(zh())));
         }
       } else if (mode === 'dig') {
         const p = DIG_PUZZLES[digIndex], stars = finishedWith === 'cleared' ? digStars(p, state.pieces) : 0;
@@ -325,7 +326,7 @@ export const game: GameModule = {
       else if (target.hasAttribute('data-dig')) startMode('dig', Number(target.dataset.dig));
       else if (target.hasAttribute('data-close')) { if (menu === 'dig') showModes(); else leaveMenu(); }
       else if (target.hasAttribute('data-modes')) showModes();
-      else if (target.hasAttribute('data-share')) { void globalThis.navigator?.clipboard?.writeText(shareLine).then(() => { target.textContent = tr('Copied!', '已复制！'); }, () => { target.textContent = shareLine; }); }
+      else if (target.hasAttribute('data-share') && shareLine) { const line = shareLine; void shareResult(line, services.track).then((outcome) => { const label = shareFeedback(outcome, line, zh()); if (label) target.textContent = label; }); }
       else if (clock - overAt > 250) {
         if (target.hasAttribute('data-next')) startMode('dig', digIndex + 1);
         else if (target.hasAttribute('data-retry')) restart();

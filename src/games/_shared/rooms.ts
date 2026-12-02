@@ -78,6 +78,20 @@ export async function createRoom(name: string): Promise<Room | JoinFailure> {
   } catch { return 'down'; }
 }
 
+/** True when this browser already holds a seat token for the room (a member reloading, not a new invitee). */
+export function hasRoomToken(code: string): boolean {
+  try { return !!(JSON.parse(localStorage.getItem(tokenKey(code.toUpperCase())) ?? 'null') as { token?: string } | null)?.token; } catch { return false; }
+}
+
+/** A room's public status without joining it: how many seats are connected right now, and how many seats it has. */
+export async function roomStatus(code: string, timeoutMs = 3000): Promise<{ online: number; seats: number } | JoinFailure> {
+  try {
+    const r = await call<{ online?: number[]; seats?: number }>('GET', `/api/rooms/${code.toUpperCase()}`, undefined, timeoutMs);
+    if (r.status !== 200 || !r.data) return failure(r.status);
+    return { online: Array.isArray(r.data.online) ? r.data.online.length : 0, seats: Number(r.data.seats) || 0 };
+  } catch { return 'down'; }
+}
+
 export async function joinRoom(code: string, name: string): Promise<Room | JoinFailure> {
   const upper = code.toUpperCase();
   let token: string | undefined;

@@ -3,8 +3,9 @@ import type { GameStorage } from '../../core/game-types';
 
 /**
  * Shared daily-challenge kit: one seed per calendar date (the player's local
- * date), a streak that pauses rather than resets on a missed day, and a
- * share line. Every visitor on the same date gets the same seed per game.
+ * date) and a streak that pauses rather than resets on a missed day. The
+ * share line lives in resultLine.ts. Every visitor on the same date gets the
+ * same seed per game.
  */
 
 /** Local calendar date as YYYY-MM-DD. */
@@ -88,12 +89,4 @@ export function recordDaily(storage: GameStorage, score: number, mode = '', key:
 /** Whether today's daily has been completed at least once. */
 export function playedToday(storage: GameStorage, mode = '', key: string = dailyKey()): boolean {
   return readDaily(storage, mode).lastKey === key;
-}
-
-/** Plain share line, e.g. "Block Drop daily 2026-11-24 · 12,340 · streak 5". */
-export function dailyShareText(title: string, score: string | number, streak: number, key: string = dailyKey(), zh = false): string {
-  const shown = typeof score === 'number' ? score.toLocaleString(zh ? 'zh-CN' : 'en-US') : score;
-  return zh
-    ? `${title} 每日挑战 ${key} · ${shown} · 连续 ${streak} 天 · games.integ.life`
-    : `${title} daily ${key} · ${shown} · streak ${streak} · games.integ.life`;
 }

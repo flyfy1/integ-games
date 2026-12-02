@@ -1,6 +1,7 @@
 import type { GameController, GameModule } from '../../core/game-types';
 import { COUNTRIES, REGION_COLORS, flagEmoji, type CountryEntry, type Difficulty, type Region, type ShapeEntry } from './data';
-import { dailyKey, dailyRandom, dailyShareText, playedToday, readDaily, recordDaily } from '../_shared/daily';
+import { dailyKey, dailyRandom, playedToday, readDaily, recordDaily } from '../_shared/daily';
+import { resultLine, shareResult, type ResultLine } from '../_shared/resultLine';
 import { BLITZ_MS, BLITZ_PENALTY_MS, EXAM_PASS, JOURNEY, STOPS, SURVIVAL_LIVES, TYPE_LIMIT_MS, buildDailyRound, buildJourneyRound, cleanJourney, continentOpen, isExam, matchCapital, nextEndless, nextStop, recordStop, stampCount } from './modes';
 import { SHAPE_VIEWBOX } from './shapes';
 import { LANGS, capitalLabel, capitalName, countryLabel, countryName, defaultLang, isLang, regionName, t, type Key, type Lang } from './i18n';
@@ -263,7 +264,7 @@ const game: GameModule = {
     const asked = new Set<string>();
     let journey = cleanJourney(services.storage.get<unknown>('journey', null));
     /** What the end of a challenge round produced (journey stamp, daily streak), for the result screen. */
-    let outcome: { passed?: boolean; stamped?: boolean; streak?: number; share?: string } = {};
+    let outcome: { passed?: boolean; stamped?: boolean; streak?: number; share?: ResultLine } = {};
     /** Typed answer of the question on screen (type-in mode), kept for the feedback line. */
     let typedText = '', typedMatch: 'exact' | 'close' | null = null;
     const endless = () => run?.c === 'blitz' || run?.c === 'survival';
@@ -607,7 +608,7 @@ const game: GameModule = {
           const rec = recordDaily(services.storage, score, 'ten', day);
           if (before === undefined || score >= before) services.storage.set('daily-ten-last', { day, correct });
           const grid = results.map((x) => (x ? '🟩' : '🟥')).join('');
-          outcome = { streak: rec.streak, share: dailyShareText(tr('menu.title'), `${correct}/10 ${grid} ${fmt(score)}`, rec.streak, day, lang === 'zh') };
+          outcome = { streak: rec.streak, share: resultLine('capital-quiz', { score: `${correct}/10 ${grid} ${fmt(score)}`, day, streak: rec.streak, zh: lang === 'zh', good: correct >= 7 }) };
         }
         prior = services.storage.get<number>(bestKeyRun(r.c), 0); newBest = score > prior;
         if (newBest) services.storage.set(bestKeyRun(r.c), score);
@@ -657,7 +658,7 @@ const game: GameModule = {
         ${run?.c === 'journey' && run.region && (outcome.stamped || (isExam(run.stop ?? 0) && outcome.passed)) ? `<div class="cq-bigstamp${animate ? ' is-fresh' : ''}" style="--region:${REGION_COLORS[run.region]}" aria-hidden="true"><span>${STAMP_ICON[run.region]}</span><small>${regionName(run.region, lang)}</small></div>` : ''}
         <div class="cq-total"><strong data-total aria-label="${tr('result.totalAria', { n: score })}">${fmt(animate ? 0 : score)}</strong>${endless() ? '' : `<small>/ ${fmt(max)}</small>`}</div>
         ${run?.c === 'journey' ? '' : `<p class="cq-vs${newBest && score > 0 ? ' is-best' : ''}">${vs}</p>`}
-        ${run?.c === 'daily' ? `<div class="cq-share"><p class="cq-fire">${tr('daily.streak', { n: outcome.streak ?? 1 })} · <small>${tr('daily.pause')}</small></p><p class="cq-share-line" data-share-line>${escapeHtml(outcome.share ?? '')}</p><button type="button" class="cq-action cq-secondary" data-share>📋 ${tr('share.btn')}</button></div>` : ''}
+        ${run?.c === 'daily' ? `<div class="cq-share"><p class="cq-fire">${tr('daily.streak', { n: outcome.streak ?? 1 })} · <small>${tr('daily.pause')}</small></p><p class="cq-share-line" data-share-line>${escapeHtml(outcome.share?.copy ?? '')}</p><button type="button" class="cq-action cq-secondary" data-share>📤 ${tr('share.btn')}</button></div>` : ''}
         ${endless() ? `<p class="cq-note">${tr('result.noBoard')}</p>` : ''}
         <dl class="cq-break">
           <div><dt>${tr('result.correct')}</dt><dd>${correct}/${endless() ? results.length : ROUND_LENGTH}</dd></div>
@@ -683,9 +684,11 @@ const game: GameModule = {
     }
 
     async function share(button: HTMLElement) {
-      const text = outcome.share ?? '';
-      try { await navigator.clipboard.writeText(text); button.textContent = `✅ ${tr('share.copied')}`; }
-      catch {
+      if (!outcome.share) return;
+      const result = await shareResult(outcome.share, services.track);
+      if (result === 'shared') button.textContent = `✅ ${tr('share.shared')}`;
+      else if (result === 'copied') button.textContent = `✅ ${tr('share.copied')}`;
+      else if (result === 'failed') {
         const line = root.querySelector<HTMLElement>('[data-share-line]');
         if (line) { const range = document.createRange(); range.selectNodeContents(line); const sel = getSelection(); sel?.removeAllRanges(); sel?.addRange(range); }
         button.textContent = tr('share.manual');

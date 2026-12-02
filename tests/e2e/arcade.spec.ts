@@ -154,6 +154,31 @@ test('sharing exposes a selectable manual link after API and clipboard failure',
   await expect(page.locator('[data-share-status]')).toHaveText('Select the link and copy it manually.');
 });
 
+test('a room invite shows a non-blocking lobby tag that matches the invite line', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one browser project is enough for the invite tag');
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/api/rooms**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/rooms') await route.fulfill({ json: { relay: 'rooms/v1' } });
+    else if (path === '/api/rooms/ABCD') await route.fulfill({ json: { code: 'ABCD', seats: 1, online: [0], lastId: 1 } });
+    else if (path === '/api/rooms/ABCD/join') await route.fulfill({ status: 404, json: { error: 'room not found' } });
+    else await route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('/play/shove-pond/?room=abcd');
+  const start = page.getByRole('button', { name: 'Start game' });
+  if (await start.isVisible().catch(() => false)) await start.click();
+  const tag = page.locator('[data-lobby-tag]');
+  await expect(tag).toContainText('Shove Pond · Room ABCD · 1 waiting for you');
+  // The game keeps running under the tag: no blocking panel.
+  await expect(page.locator('.sp-panel')).toHaveCount(0);
+  // The room closed before the tap: the tag goes and the usual toast explains.
+  await tag.getByRole('button', { name: 'Join' }).click();
+  await expect(tag).toHaveCount(0);
+  await expect(page.locator('.sp-toast')).toHaveText('No room with that code');
+  expect(errors).toEqual([]);
+});
+
 test('merge-2048 HUD spans the board so Score and Best never touch (UX-20261014-13)', async ({ page }, testInfo) => {
   await page.goto('/play/merge-2048');
   const start = page.locator('[data-action="start-game"]');

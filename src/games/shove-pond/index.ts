@@ -5,6 +5,9 @@ import { botPlan, type BotLevel } from './bot';
 import { FROG_NAMES, createI18n, defaultLang, isLang, type Key, type Lang } from './i18n';
 import { LESSONS, PUZZLES, buildScenario, scenarioPlans, scenarioWon, type Scenario } from './levels';
 import { createOnline, type OnlineLink } from './net';
+import { inviteLine, mountLobbyTag } from '../_shared/invite';
+import { customResultLine, shareResult as shareLine } from '../_shared/resultLine';
+import { hasRoomToken, roomStatus } from '../_shared/rooms';
 import { PALETTE, createRenderer, type Emote, type Look } from './render';
 import {
   BRACE, DOWN, LEFT, RIGHT, SIT, UP, createMatch, crownOf, moveOrder, normalizePlan, planFromString, resolveRound, stateHash, type Plan, type RoundResult, type State
@@ -99,6 +102,8 @@ export const shovePond: GameModule = {
     let panel: HTMLElement | null = null;
     let emotes: Emote[] = [];
     let destroyed = false, paused = false, raf = 0, last = 0;
+    /** The invitee's lobby tag, until they join (any way) or hide it. */
+    let lobbyTag: HTMLElement | null = null;
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
     let advanceTimer: ReturnType<typeof setTimeout> | null = null;
     let readySeats = new Set<number>();
@@ -123,7 +128,7 @@ export const shovePond: GameModule = {
       onPresence: (away) => { awaySeats = away; refreshHud(); },
       onEmote: (seat, e) => showEmote(seat, e),
       onGone: () => { if (scene?.kind === 'match' && scene.mode === 'online') fallBackToBots(); },
-      onLobby: () => renderLobby(),
+      onLobby: () => { lobbyTag?.remove(); lobbyTag = null; renderLobby(); },
       isBusy: () => phase === 'reveal',
       currentState: () => (scene?.kind === 'match' ? scene.state : null)
     });
@@ -601,18 +606,19 @@ export const shovePond: GameModule = {
       const plain = (i: number) => s.seats[i].name.replace(/\s*🤖/u, '');
       const winner = st.winners.map(plain).join(t('end.and'));
       const fish = titles.map((x, i) => (x === 'fish' ? plain(i) : '')).filter(Boolean)[0];
-      const url = 'https://games.integ.life/play/shove-pond/';
-      const text = `${t('end.shareText', { winner, n: st.frogs[st.winners[0]]?.score ?? 0 })}${fish ? `${i18n.lang === 'zh' ? '' : ' '}${t('end.shareFish', { fish })}` : ''}`;
-      try {
-        if (navigator.share) { await navigator.share({ title: t('title.name'), text, url }); return; }
-      } catch (err) { if ((err as { name?: string })?.name === 'AbortError') return; }
-      try { await navigator.clipboard.writeText(`${text} ${url}`); say(t('end.copied')); } catch { say(`${text} ${url}`, 3500); }
+      const zh = i18n.lang === 'zh';
+      const text = `${t('end.shareText', { winner, n: st.frogs[st.winners[0]]?.score ?? 0 })}${fish ? `${zh ? '' : ' '}${t('end.shareFish', { fish })}` : ''}`;
+      const line = customResultLine('shove-pond', text, zh);
+      const outcome = await shareLine(line, services.track);
+      if (outcome === 'copied') say(t('end.copied'));
+      else if (outcome === 'failed') say(line.copy, 3500);
     }
     async function shareLink(link: string) {
+      const text = inviteLine('shove-pond', online.code, Math.max(1, online.roster().filter(p => p.online).length), i18n.lang === 'zh');
       try {
-        if (navigator.share) { await navigator.share({ title: t('title.name'), text: t('room.invite'), url: link }); return; }
+        if (navigator.share) { await navigator.share({ title: t('title.name'), text, url: link }); return; }
       } catch (err) { if ((err as { name?: string })?.name === 'AbortError') return; }
-      try { await navigator.clipboard.writeText(`${t('room.invite')} ${link}`); say(t('room.copied')); } catch { say(link, 3000); }
+      try { await navigator.clipboard.writeText(`${text} ${link}`); say(t('room.copied')); } catch { say(link, 3000); }
     }
 
     // ---------------------------------------------------------------- panels
@@ -812,10 +818,33 @@ export const shovePond: GameModule = {
 
     // ---------------------------------------------------------------- boot
     const roomParam = (() => { try { return new URLSearchParams(location.search).get('room'); } catch { return null; } })();
-    if (roomParam && /^[A-Za-z]{4}$/.test(roomParam)) {
+    const joinFailed = (res: string) => say(res === 'full' ? t('room.full') : res === 'missing' ? t('room.missing') : t('room.error'), 2600);
+    if (roomParam && /^[A-Za-z]{4}$/.test(roomParam) && hasRoomToken(roomParam)) {
+      // A member reloading their own room link: rejoin the seat quietly, as before.
       startPractice();
       say(t('room.joining'), 1500);
-      void online.join(roomParam.toUpperCase()).then(res => { if (res === 'ok') toast.style.opacity = '0'; else { say(res === 'full' ? t('room.full') : res === 'missing' ? t('room.missing') : t('room.error'), 2600); } });
+      void online.join(roomParam.toUpperCase()).then(res => { if (res === 'ok') toast.style.opacity = '0'; else joinFailed(res); });
+    } else if (roomParam && /^[A-Za-z]{4}$/.test(roomParam)) {
+      // An invitee: practise under a small lobby tag ("荷塘推推蛙 · 房间 4F2K · 1 人在等你 [加入]"); one tap joins.
+      const code = roomParam.toUpperCase();
+      startPractice();
+      services.track?.('invite_open', { game: 'shove-pond' });
+      void roomStatus(code).then(status => {
+        if (destroyed) return;
+        if (typeof status === 'string') { joinFailed(status); return; }
+        lobbyTag = mountLobbyTag(root, {
+          slug: 'shove-pond', code, waiting: status.online, zh: i18n.lang === 'zh',
+          join: async () => {
+            audio.unlock();
+            say(t('room.joining'), 1200);
+            const res = await online.join(code);
+            if (res !== 'ok') { joinFailed(res); if (res === 'missing') { lobbyTag?.remove(); lobbyTag = null; } return false; }
+            toast.style.opacity = '0';
+            services.track?.('invite_join', { game: 'shove-pond' });
+            return true;
+          }
+        });
+      });
     } else if (save.school < LESSONS.length) startScenario('lesson', save.school);
     else { startPractice(); openMenu(true); }
     void online.checkRelay();

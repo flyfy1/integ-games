@@ -31,6 +31,8 @@ async function open(name, ctxOpts, url) {
   if (await start.isVisible().catch(() => false)) await start.click();
   await page.waitForSelector('.sp-pad .u', { state: 'visible' });
   log(name, 'first input ready ms', Date.now() - t);
+  // A fresh invitee sees the lobby tag ("Shove Pond · Room ABCD · 1 waiting for you") and taps Join.
+  if (url.includes('?room=')) await page.locator('[data-lobby-join]').click({ timeout: 8000 });
   return { name, ctx, page };
 }
 const attr = (p, a) => p.page.locator('[data-shove-pond]').getAttribute(a);

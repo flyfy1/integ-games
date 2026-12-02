@@ -1,4 +1,5 @@
-import { readDaily, dailyKey, dailyShareText } from '../../_shared/daily';
+import { readDaily, dailyKey } from '../../_shared/daily';
+import { resultLine, shareFeedback, shareResult } from '../../_shared/resultLine';
 import type { GameStorage } from '../../../core/game-types';
 import type { Audio } from '../audio';
 import { CASTE_ORDER, CASTES, CHAPTERS, DAILY_HAND, ENDLESS_UNLOCK, levelById, LEVEL_LIST, META_UPGRADES } from '../data';
@@ -29,6 +30,8 @@ export type UiContext = {
   buy(id: string): boolean;
   respec(): number;
   resetProgress(): void;
+  /** Analytics (the shell's `services.track`); optional. */
+  track?(name: string, params: Record<string, number | string>): void;
   replayScene(id: string, then: ScreenName, params?: ScreenParams): void;
 };
 
@@ -186,8 +189,10 @@ function results(ui: UiContext, params: ScreenParams): HTMLElement {
   const flags = r.flags;
   const starBox = (on: boolean, label: string) => h('div', { class: on ? 'on' : '' }, h('span', null, '★'), label);
   const shareBtn: HTMLButtonElement = h('button', { class: 'ar-btn paper', onclick: async () => {
-    const line = dailyShareText(ui.i18n.lang === 'zh' ? '蚂蚁进攻' : 'Crumb Raiders', r.crumbs, r.streak ?? 1, dailyKey(), ui.i18n.lang === 'zh');
-    try { await navigator.clipboard?.writeText(line); shareBtn.textContent = t('results.copied'); } catch { shareBtn.textContent = line; }
+    const zh = ui.i18n.lang === 'zh';
+    const line = resultLine('ant-raid', { score: r.crumbs, day: dailyKey(), streak: r.streak ?? 1, zh });
+    const label = shareFeedback(await shareResult(line, ui.track?.bind(ui)), line, zh);
+    if (label) shareBtn.textContent = label;
   } }, t('results.share'));
   const share = endless && r.level.endless?.daily ? shareBtn : null;
   const notes: (HTMLElement | null)[] = [

@@ -295,6 +295,7 @@ export const antRaidClassic: GameModule = {
       setTips(on) { save.coach.off = !on; if (on) save.coach.seen = []; persist(); },
       buy(id) { const upgrade = META_UPGRADES.find(u => u.id === id); if (!upgrade || !buyUpgrade(save, upgrade)) { audio.sfx('deny'); return false; } persist(); audio.sfx('unlock'); return true; },
       respec() { const back = respec(save); persist(); audio.sfx('ui'); if (back) showNotice(ui.i18n.t('shop.respecDone', { n: back })); return back; },
+      track(name, params) { services.track?.(name, params); },
       resetProgress() { save = resetSave(services.storage, save); ui.save = save; persist(); go('title'); showNotice(ui.i18n.t('settings.resetDone')); },
       replayScene(id, then, params) { audio.sfx('ui'); playScene(id, () => go(then, params ?? {}), false); }
     };

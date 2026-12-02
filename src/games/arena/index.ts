@@ -1,6 +1,7 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { seededRandom } from '../../core/services';
-import { dailyKey, dailySeed, dailyShareText, playedToday, readDaily, recordDaily } from '../_shared/daily';
+import { dailyKey, dailySeed, playedToday, readDaily, recordDaily } from '../_shared/daily';
+import { resultLine, shareResult, type ResultLine } from '../_shared/resultLine';
 import { clamp, makeKit } from '../arcade-kit';
 import { BASE_PASSIVES, BASE_WEAPONS, GENERAL_IDS, PASSIVE_IDS, STAGES, WEAPON_IDS, type GeneralId, type StageId, type WeaponId } from './data';
 import { backRect, ENTRIES, campLayout, collectionLayout, drawCamp, drawCollection, drawTalents, hitIndex, inside, talentRows, tiles, type DailyInfo } from './menu';
@@ -53,7 +54,7 @@ export const arena: GameModule = { meta: { slug: 'arena', title: 'Pocket Survivo
   let stick: Stick | null = null, burstQueued = false, selected = 0, lock = 0, clock = 0, best = 0, newBest = false, reported = 0, reportTimer = 0;
   let attackCueCooldown = 0, hurtCueCooldown = 0, collectCueCooldown = 0, barFlash = false;
   let chestAge: number | undefined, chestCues = 0, evolveAge = 9, evolveKey = '', slowmo = 0, featTimer = 0;
-  let announced = new Set<string>(), result: Ui['result'], shareText = '';
+  let announced = new Set<string>(), result: Ui['result'], shareText: ResultLine | null = null;
 
   // ---- stage sizing: fill the stage on phones and desktop instead of a fixed 360x560 box ----
   const layout = () => {
@@ -94,7 +95,7 @@ export const arena: GameModule = { meta: { slug: 'arena', title: 'Pocket Survivo
     renderer.reset(); k.fx.clear();
     stick = null; burstQueued = false; selected = touch ? -1 : 0; lock = 0; acc = 0; clock = 0; newBest = false; reported = 0; reportTimer = 0;
     attackCueCooldown = 0; hurtCueCooldown = 0; collectCueCooldown = 0; barFlash = false;
-    chestAge = undefined; chestCues = 0; evolveAge = 9; evolveKey = ''; slowmo = 0; featTimer = 0; announced = new Set(); result = undefined; shareText = '';
+    chestAge = undefined; chestCues = 0; evolveAge = 9; evolveKey = ''; slowmo = 0; featTimer = 0; announced = new Set(); result = undefined; shareText = null;
     best = services.storage.get(BEST_KEY, 0);
     if (loadout.daily) renderer.banner(tr('DAILY BATTLE', '每日战役'), 'good', 2.4);
     focus();
@@ -127,7 +128,7 @@ export const arena: GameModule = { meta: { slug: 'arena', title: 'Pocket Survivo
     if (loadout.daily) {
       const record = recordDaily(services.storage, state.score);
       lines.push({ text: tr(`Daily streak ${record.streak} · today's best ${record.scores[dailyKey()]}`, `每日连续 ${record.streak} 天 · 今日最佳 ${record.scores[dailyKey()]}`), color: '#2f5f8a' });
-      shareText = dailyShareText('Pocket Survivor', state.score, record.streak, dailyKey(), /^zh\b/i.test(navigator.language || ''));
+      shareText = resultLine('arena', { score: state.score, day: dailyKey(), streak: record.streak, zh: /^zh\b/i.test(navigator.language || '') });
     }
     result = { lines: lines.slice(0, 4), camp: !seat, share: loadout.daily } as Ui['result'];
   };
@@ -177,7 +178,13 @@ export const arena: GameModule = { meta: { slug: 'arena', title: 'Pocket Survivo
   };
   const pickGeneral = (id: GeneralId) => { if (profile?.generals.includes(id)) { loadout = { ...loadout, general: id }; services.sound.play('tap'); } else services.sound.play('fail'); };
   const buy = (index: number) => { if (!profile) return; talentSel = index; if (buyTalent(profile, TALENT_IDS[index])) { save(); services.sound.play('upgrade'); } else services.sound.play('fail'); };
-  const share = () => { if (!shareText) return; navigator.clipboard?.writeText(shareText).then(() => renderer.banner(tr('Result copied', '战绩已复制'), 'good', 1.6), () => undefined); };
+  const share = () => {
+    if (!shareText) return;
+    void shareResult(shareText, services.track).then((outcome) => {
+      if (outcome === 'copied') renderer.banner(tr('Result copied', '战绩已复制'), 'good', 1.6);
+      else if (outcome === 'shared') renderer.banner(tr('Result shared', '战绩已分享'), 'good', 1.6);
+    });
+  };
 
   // ---- input ----
   const held = (...names: string[]) => names.some(name => k.keys.has(name));

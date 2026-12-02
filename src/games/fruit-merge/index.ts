@@ -1,6 +1,7 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { makeKit } from '../arcade-kit';
-import { dailyKey, dailyRandom, dailyShareText, readDaily, recordDaily } from '../_shared/daily';
+import { dailyKey, dailyRandom, readDaily, recordDaily } from '../_shared/daily';
+import { resultLine, shareButtonLabel, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
 import { tr } from '../_shared/gamepad-panel';
 import { FRUITS } from './fruits';
 import { HELPER_CAP, JAR_PUZZLES, JAR_SKINS, MISSION_POOL, goalMet, jarStars, puzzleBudget, twoStarDrops, type FruitMode, type JarGoal, type Mission } from './modes';
@@ -92,7 +93,7 @@ export const fruitMerge: GameModule = {
     let skin = skinId();
     const puzzleStars = () => { const list = store.get<number[]>('puzzle-stars', []); return JAR_PUZZLES.map((_, i) => Math.max(0, Math.min(3, Number(list[i]) || 0))); };
     const puzzleOpen = (i: number, stars = puzzleStars()) => i < 3 || stars[i - 1] > 0 || stars[i] > 0;
-    let result: '' | 'won' | 'lost' = '', resultAt = 0, shareLine = '';
+    let result: '' | 'won' | 'lost' = '', resultAt = 0, shareLine: ResultLine | null = null;
     let menu: '' | 'modes' | 'puzzles' = '', sel = 0;
     let todayBest: number | undefined;
 
@@ -196,7 +197,7 @@ export const fruitMerge: GameModule = {
         lostFor = 0; aimPointer = undefined; dropBuffer = 0;
         services.sound.play('fail');
         if (scoring()) k.score(world.score);
-        if (mode === 'daily' && !versus) { const rec = recordDaily(store, world.score, '', dayKey); todayBest = rec.scores[dayKey]; shareLine = dailyShareText('Fruit Orbit', world.score, rec.streak, dayKey, /^zh\b/i.test(globalThis.navigator?.language || '')); refreshBar(); }
+        if (mode === 'daily' && !versus) { const rec = recordDaily(store, world.score, '', dayKey); todayBest = rec.scores[dayKey]; shareLine = resultLine('fruit-merge', { score: world.score, day: dayKey, streak: rec.streak, zh: /^zh\b/i.test(globalThis.navigator?.language || '') }); refreshBar(); }
         if (mode === 'puzzle' && !versus) finishPuzzle(false);
       }
     };
@@ -235,7 +236,7 @@ export const fruitMerge: GameModule = {
       } else if (mode === 'daily') {
         const d = readDaily(store);
         parts.push(`<span class="fo-chip">${tr(`Streak ${d.streak}`, `连续 ${d.streak} 天`)}</span>`);
-        if (world.over && shareLine) parts.push(`<button type="button" data-fo="share">${tr('Copy result', '复制成绩')}</button>`);
+        if (world.over && shareLine) parts.push(`<button type="button" data-fo="share">${tr(shareButtonLabel(false), shareButtonLabel(true))}</button>`);
       } else {
         const p = JAR_PUZZLES[puzzleIndex], left = Math.max(0, puzzleBudget(p) - world.drops);
         parts.push(`<span class="fo-chip">🎯 ${goalText(p.goal)}</span><span class="fo-chip">${tr(`${left} drops left`, `剩 ${left} 次`)} · ★★★ ≤ ${p.par}</span>`);
@@ -308,7 +309,7 @@ export const fruitMerge: GameModule = {
       if (action === 'menu') { if (menu) leaveMenu(); else showModes(); }
       else if (action === 'shake') useShake();
       else if (action === 'pop') usePop();
-      else if (action === 'share') void globalThis.navigator?.clipboard?.writeText(shareLine).then(() => { const b = bar.querySelector('[data-fo=share]'); if (b) b.textContent = tr('Copied!', '已复制！'); }, () => undefined);
+      else if (action === 'share' && shareLine) { const line = shareLine; void shareResult(line, services.track).then((outcome) => { const b = bar.querySelector('[data-fo=share]'); const label = shareFeedback(outcome, line, tr('en', 'zh') === 'zh'); if (b && label) b.textContent = label; }); }
       k.canvas.focus({ preventScroll: true });
     };
     bar.addEventListener('click', onBarClick);

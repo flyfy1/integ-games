@@ -1,6 +1,6 @@
 import { AFTER_HOURS_BY_ID, CHAPTERS, DEFENDERS, ENDLESS_LEVEL, LEVEL_LIST, modeOf, PUZZLES, RECIPES } from '../data';
 import { clock, type Key } from '../i18n';
-import { dailyShareText } from '../../_shared/daily';
+import { resultLine, shareFeedback } from '../../_shared/resultLine';
 import { spriteIcon } from '../render/sprites';
 import type { Screen, UiContext } from './context';
 import { crumbs, h, head } from './dom';
@@ -33,7 +33,7 @@ export const resultsScreen: Screen = (ui, params) => {
 
   if (data.daily) {
     // Daily Night: today's score against today's best, the streak, and a line to share.
-    const day = data.daily, share = dailyShareText(t('title.name'), data.score, day.streak, day.key, ui.i18n.lang === 'zh');
+    const day = data.daily, zh = ui.i18n.lang === 'zh', share = resultLine('midnight-kitchen', { score: data.score, day: day.key, streak: day.streak, zh });
     const status = h('span', { role: 'status', 'aria-live': 'polite', class: 'mk-sub' });
     box.append(
       h('div', { class: 'mk-eyebrow' }, `☀ ${tr(level.name)} · ${day.key}`),
@@ -43,7 +43,7 @@ export const resultsScreen: Screen = (ui, params) => {
         h('div', { class: 'mk-eyebrow' }, t('hud.score')), h('div', { class: 'mk-bigscore' }, String(data.score)),
         h('p', { style: 'margin-top:4px' }, t('daily.todayBest', { n: day.best }), ' · ', t('daily.streakN', { n: day.streak })),
         h('div', { class: 'mk-row center', style: 'margin-top:8px' },
-          h('button', { class: 'mk-btn small', 'data-action': 'share', onclick: async () => { status.textContent = (await ui.copy(share)) ? t('daily.copied') : share; } }, `⧉ ${t('daily.share')}`), status)),
+          h('button', { class: 'mk-btn small', 'data-action': 'share', onclick: async () => { const label = shareFeedback(await ui.share(share), share, zh); if (label) status.textContent = label; } }, `📤 ${t('daily.share')}`), status)),
       h('div', { class: 'mk-statgrid' }, stat(t('results.waves'), data.wave), stat(t('results.kills'), data.kills), stat(t('results.recipesCooked'), stats?.recipes.length ?? 0), stat(t('results.time'), clock(data.time))));
     if (day.newBest) chime(ui, element, [0.3]);
   } else if (endless) {

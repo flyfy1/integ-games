@@ -3,6 +3,7 @@ import { createAudio } from './audio';
 import { AFTER_HOURS, challengeLevel, DAILY_ID, dailyLevel, CHAPTERS, DEFENDERS, ENDLESS_LEVEL, ENDLESS_UNLOCK, LEVEL_LIST, levelById, META_UPGRADES, modeOf, nextLevelId, PUZZLE_SEED, PUZZLES } from './data';
 import type { LevelDef } from './types';
 import { dailyKey, dailyRandom, readDaily, recordDaily } from '../_shared/daily';
+import { shareResult } from '../_shared/resultLine';
 import { createI18n, defaultLang, type Lang } from './i18n';
 import { attachInput } from './input';
 import { createRenderer, type ViewState } from './render/renderer';
@@ -316,7 +317,7 @@ export const midnightKitchen: GameModule = {
       startNight(levelId, loadout, gift, challenge) { audio.sfx('ui'); startNight(levelId, loadout, gift, challenge); },
       setDifficulty(difficulty) { save.difficulty = difficulty; persist(); audio.sfx('select'); },
       daily() { const key = dailyKey(), record = readDaily(services.storage); return { key, best: record.scores[key] ?? null, streak: record.streak, bestStreak: record.bestStreak }; },
-      async copy(text) { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } },
+      share(line) { return shareResult(line, services.track); },
       afterResults(results, choice) {
         audio.sfx('ui');
         const proceed = () => {

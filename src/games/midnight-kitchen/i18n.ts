@@ -163,7 +163,7 @@ export const EN = {
   'daily.newBest': 'Best today!',
   'daily.todayBest': 'Today\'s best {n}',
   'daily.streakN': 'streak {n}',
-  'daily.share': 'Copy result',
+  'daily.share': 'Share result',
   'daily.copied': 'Copied!'
 } as const;
 export type Key = keyof typeof EN;
@@ -320,7 +320,7 @@ export const ZH: Record<Key, string> = {
   'daily.newBest': '今日新高！',
   'daily.todayBest': '今日最佳 {n}',
   'daily.streakN': '连续 {n} 天',
-  'daily.share': '复制成绩',
+  'daily.share': '分享成绩',
   'daily.copied': '已复制！'
 };
 

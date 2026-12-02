@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { dailyKey, dailySeed, dailyRandom, daysBetween, readDaily, recordDaily, playedToday, dailyShareText } from '../src/games/_shared/daily';
+import { dailyKey, dailySeed, dailyRandom, daysBetween, readDaily, recordDaily, playedToday } from '../src/games/_shared/daily';
+import { RESULT_FLAVOURS, resultLine, shareResult, type ResultGame } from '../src/games/_shared/resultLine';
+import { inviteHead, inviteLine, mountLobbyTag } from '../src/games/_shared/invite';
 import type { GameStorage } from '../src/core/game-types';
 
 function memory(): GameStorage {
@@ -43,8 +45,67 @@ describe('daily kit', () => {
     expect(Object.keys(readDaily(s).scores).length).toBeLessThanOrEqual(30);
   });
 
-  it('builds share lines in both languages', () => {
-    expect(dailyShareText('Block Drop', 12340, 5, '2026-11-24')).toBe('Block Drop daily 2026-11-24 · 12,340 · streak 5 · games.integ.life');
-    expect(dailyShareText('方块', 7, 2, '2026-11-24', true)).toContain('连续 2 天');
+});
+
+describe('result line', () => {
+  it('builds one brag-able line per game in both languages, with the game link', () => {
+    const en = resultLine('block-drop', { score: 12340, day: '2026-11-24', streak: 5, zh: false });
+    expect(en.text).toBe('Block Drop Daily 2026-11-24 · 12,340 · 5-day streak. Not one row was spared.');
+    expect(en.url).toBe('https://games.integ.life/play/block-drop/');
+    expect(en.copy).toBe(`${en.text} ${en.url}`);
+    const zh = resultLine('tide-bell', { score: '9 步（最短 7）', day: '2026-11-24', streak: 2, zh: true, good: false });
+    expect(zh.text).toBe('潮汐铃 每日挑战 2026-11-24 · 9 步（最短 7） · 连续 2 天。大海被我说服了，花了点时间。');
+    // A first day shows no streak.
+    expect(resultLine('arena', { score: 10, day: '2026-11-24', streak: 1, zh: false }).text).not.toContain('streak');
+    for (const slug of Object.keys(RESULT_FLAVOURS) as ResultGame[]) {
+      for (const zhOn of [false, true]) {
+        const line = resultLine(slug, { score: 1, day: '2026-11-24', streak: 3, zh: zhOn });
+        expect(line.url).toBe(`https://games.integ.life/play/${slug}/`);
+        expect(line.text).toContain(zhOn ? '连续 3 天' : '3-day streak');
+        expect(line.text.length).toBeLessThan(120);
+      }
+    }
+  });
+
+  it('shares through the share sheet, falls back to the clipboard, and copies nothing on cancel', async () => {
+    const line = resultLine('merge-2048', { score: 2048, day: '2026-11-24', zh: false });
+    const events: unknown[] = [];
+    const track = (name: string, params: Record<string, number | string>) => void events.push([name, params]);
+    const writes: string[] = [];
+    const nav = globalThis.navigator as Navigator & { share?: unknown };
+    const original = { share: Object.getOwnPropertyDescriptor(nav, 'share'), clipboard: Object.getOwnPropertyDescriptor(nav, 'clipboard') };
+    Object.defineProperty(nav, 'clipboard', { configurable: true, value: { writeText: async (t: string) => void writes.push(t) } });
+    try {
+      Object.defineProperty(nav, 'share', { configurable: true, value: async () => { throw new DOMException('Cancelled', 'AbortError'); } });
+      expect(await shareResult(line, track)).toBe('cancelled');
+      expect(writes).toEqual([]);
+      expect(events).toEqual([]);
+      Object.defineProperty(nav, 'share', { configurable: true, value: async () => undefined });
+      expect(await shareResult(line, track)).toBe('shared');
+      Object.defineProperty(nav, 'share', { configurable: true, value: undefined });
+      expect(await shareResult(line, track)).toBe('copied');
+      expect(writes).toEqual([line.copy]);
+      expect(events).toEqual([['result_share', { game: 'merge-2048', method: 'share' }], ['result_share', { game: 'merge-2048', method: 'copy' }]]);
+    } finally {
+      for (const [key, desc] of Object.entries(original)) {
+        if (desc) Object.defineProperty(nav, key, desc); else delete (nav as unknown as Record<string, unknown>)[key];
+      }
+    }
+  });
+});
+
+describe('room invite', () => {
+  it('the shared invite line and the lobby tag say the same thing', async () => {
+    expect(inviteHead('shove-pond', '4F2K', 1, true)).toBe('荷塘推推蛙 · 房间 4F2K · 1 人在等你');
+    expect(inviteLine('shove-pond', '4F2K', 1, true)).toBe('荷塘推推蛙 · 房间 4F2K · 1 人在等你。池塘就差你这只蛙了：');
+    expect(inviteLine('shove-pond', '4F2K', 2, false)).toBe('Shove Pond · Room 4F2K · 2 waiting for you. The pond is one frog short:');
+    const host = document.createElement('div');
+    let joins = 0;
+    const tag = mountLobbyTag(host, { slug: 'shove-pond', code: '4F2K', waiting: 1, zh: true, join: async () => { joins += 1; return true; } });
+    expect(tag.textContent).toContain(inviteHead('shove-pond', '4F2K', 1, true));
+    tag.querySelector<HTMLButtonElement>('[data-lobby-join]')!.click();
+    await Promise.resolve(); await Promise.resolve();
+    expect(joins).toBe(1);
+    expect(host.querySelector('[data-lobby-tag]')).toBeNull();
   });
 });
