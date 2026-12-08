@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GA_ROLLUP_ID, analyticsPath, startAnalytics, trackEvent } from '../src/analytics';
+import { GA_ROLLUP_ID, analyticsPath, externalReferrer, startAnalytics, trackEvent, utmQuery } from '../src/analytics';
 
 describe('production page analytics', () => {
   it('only reports public game paths', () => {
@@ -44,5 +44,32 @@ describe('production page analytics', () => {
     const views = calls.filter(c => c[0] === 'event' && c[1] === 'page_view');
     expect(views).toHaveLength(1);
     expect(views[0][2]).toMatchObject({ send_to: ['G-FZ76Z2ZFKD', GA_ROLLUP_ID], page_location: 'https://games.integ.life/play/merge-2048/' });
+  });
+  it('keeps only utm params and sends an external referrer as its origin, on the first page_view only', () => {
+    expect(utmQuery('?foo=bar&utm_medium=test&utm_source=sitecheck')).toBe('?utm_source=sitecheck&utm_medium=test');
+    expect(utmQuery('?foo=bar')).toBe('');
+    expect(externalReferrer('https://www.google.com/search?q=x', 'games.integ.life')).toBe('https://www.google.com/');
+    expect(externalReferrer('https://games.integ.life/play/merge-2048/', 'games.integ.life')).toBe('');
+    expect(externalReferrer('', 'games.integ.life')).toBe('');
+    const fake = {
+      location: { hostname: 'games.integ.life', pathname: '/', search: '?utm_source=sitecheck&foo=bar&utm_medium=test' },
+      history: { pushState() {}, replaceState() {} },
+      addEventListener() {},
+      document: { referrer: 'https://www.google.com/search?q=x', createElement: () => ({}), head: { append() {} } },
+    } as unknown as Window & { dataLayer: unknown[] };
+    (fake as unknown as { top: unknown; self: unknown }).top = fake;
+    (fake as unknown as { top: unknown; self: unknown }).self = fake;
+    startAnalytics(fake);
+    (fake.location as unknown as { pathname: string; search: string }).pathname = '/play/merge-2048/';
+    (fake.location as unknown as { pathname: string; search: string }).search = '';
+    fake.history.pushState({}, '', '/play/merge-2048/');
+    const calls = fake.dataLayer.map(a => Array.from(a as ArrayLike<unknown>));
+    for (const c of calls.filter(c => c[0] === 'config')) expect(c[2]).toMatchObject({ page_location: 'https://games.integ.life/?utm_source=sitecheck&utm_medium=test', page_referrer: 'https://www.google.com/' });
+    const views = calls.filter(c => c[0] === 'event' && c[1] === 'page_view').map(c => c[2]);
+    expect(views).toEqual([
+      expect.objectContaining({ page_location: 'https://games.integ.life/?utm_source=sitecheck&utm_medium=test', page_referrer: 'https://www.google.com/' }),
+      expect.objectContaining({ page_location: 'https://games.integ.life/play/merge-2048/', page_referrer: '' }),
+    ]);
+    expect(JSON.stringify(calls)).not.toContain('foo');
   });
 });
