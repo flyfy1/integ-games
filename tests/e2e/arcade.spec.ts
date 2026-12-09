@@ -11,8 +11,8 @@ test('all catalog routes render without a page error', async ({ page }) => {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
   const listed = await page.locator('[data-grid] article.game-card a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-  expect(listed).toHaveLength(17);
-  expect(allSlugs).toHaveLength(33);
+  expect(listed).toHaveLength(18);
+  expect(allSlugs).toHaveLength(34);
   // Hidden cabinets stay playable from their direct links, so every installed route is still exercised.
   for (const gameRoute of allSlugs.map((slug) => `/play/${slug}/`)) {
     await page.goto(gameRoute);
@@ -39,7 +39,7 @@ test('category filters persist in the URL and search stays within the active cat
   await page.goto('/play/merge-2048');
   await page.getByRole('link', { name: 'Puzzle & Strategy', exact: true }).click();
   await expect(page).toHaveURL(/\?category=puzzle-strategy$/);
-  await expect(page.locator('[data-grid] .game-card')).toHaveCount(8);
+  await expect(page.locator('[data-grid] .game-card')).toHaveCount(9);
 });
 
 test('game navigation updates canonical and social metadata', async ({ page }, testInfo) => {
