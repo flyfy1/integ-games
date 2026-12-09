@@ -40,6 +40,11 @@ export type GameServices = {
   random: () => number;
   reportScore(score: number): void;
   reportComplete(progress?: number): void;
+  /**
+   * A round is over (won, lost or drawn): the analytics `game_complete`. Call once per round, at the moment it
+   * ends; value = the round's score where there is one. Optional: games that never end simply do not call it.
+   */
+  reportEnd?(end?: { result?: 'win' | 'lose' | 'draw'; value?: number }): void;
   isReducedMotion: boolean;
   /** Analytics event (production only; params are numbers or short enums, never free text). */
   track?(name: string, params: Record<string, number | string>): void;

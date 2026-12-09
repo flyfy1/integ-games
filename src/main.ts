@@ -10,7 +10,7 @@ import './styles/app.css';
 import '@integ-life/ui/static';
 import '@integ-life/ui/styles.css';
 import './styles/shared-layout.css';
-import { startAnalytics } from './analytics';
+import { gameComplete, gameStart, startAnalytics } from './analytics';
 import { mountHomePond } from './home-pond';
 
 const root = document.querySelector<HTMLElement>('#app');
@@ -37,6 +37,31 @@ const siteOrigin = 'https://games.integ.life';
 let activeSlug: string | undefined;
 let pendingStart: (() => Promise<void>) | undefined;
 let immersiveStage: HTMLElement | undefined;
+/** Removes the pending "first input starts the game" listeners (analytics game_start). */
+let disarmGameStart: (() => void) | undefined;
+
+/**
+ * game_start fires on the first real input on a mounted game (a tap or key on the stage, a key with nothing else
+ * focused, or a gamepad press relayed to the stage), not when the page opens. Armed again after the shell's
+ * Restart and after a round ends, so starts and completes pair up. Shell controls on the stage do not count.
+ */
+function armGameStart(slug: string, stage: HTMLElement) {
+  disarmGameStart?.();
+  const shellControl = (target: EventTarget | null) => target instanceof Element && !!target.closest('[data-overlay], .immersive-exit, .stage-pause');
+  const onStage = (event: Event) => { if (!shellControl(event.target)) fire(); };
+  const onWindowKey = (event: KeyboardEvent) => { if (event.isTrusted && (event.target === document.body || event.target === document.documentElement) && !['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape'].includes(event.key)) fire(); };
+  const fire = () => { disarm(); gameStart(slug); };
+  const disarm = () => {
+    stage.removeEventListener('pointerdown', onStage, true);
+    stage.removeEventListener('keydown', onStage, true);
+    window.removeEventListener('keydown', onWindowKey, true);
+    if (disarmGameStart === disarm) disarmGameStart = undefined;
+  };
+  stage.addEventListener('pointerdown', onStage, true);
+  stage.addEventListener('keydown', onStage, true);
+  window.addEventListener('keydown', onWindowKey, true);
+  disarmGameStart = disarm;
+}
 const loginError = consumeLoginResult();
 startAnalytics();
 
@@ -180,8 +205,9 @@ async function gamePage(slug: string, token: number): Promise<void> {
     const overlay = appRoot.querySelector<HTMLElement>('[data-overlay]')!;
     const mountGame = () => { controller = module.mount(stage, shell.createGameServices(slug, {
       score: (score) => { void submitScore(slug, score); },
-      complete: () => { /* individual games own their completion treatment */ }
-    })); stage.append(overlay); setGameActions(true); if (document.hidden) pauseActiveGame(); if (stage.classList.contains('is-immersive') && !stage.querySelector('.immersive-exit')) stage.insertAdjacentHTML('beforeend', '<button class="immersive-exit" data-action="exit-fullscreen" aria-label="Exit full screen">×</button>'); shell.recordRecent(slug); stage.removeAttribute('aria-busy'); if (!versusActive) attachGamepad(slug, stage); syncVersusButton(slug); };
+      complete: () => { /* individual games own their completion treatment */ },
+      end: (end) => { gameComplete(slug, end); armGameStart(slug, stage); }
+    })); armGameStart(slug, stage); stage.append(overlay); setGameActions(true); if (document.hidden) pauseActiveGame(); if (stage.classList.contains('is-immersive') && !stage.querySelector('.immersive-exit')) stage.insertAdjacentHTML('beforeend', '<button class="immersive-exit" data-action="exit-fullscreen" aria-label="Exit full screen">×</button>'); shell.recordRecent(slug); stage.removeAttribute('aria-busy'); if (!versusActive) attachGamepad(slug, stage); syncVersusButton(slug); };
     const mobileStart = isMobilePlay();
     if (mobileStart) {
       stage.removeAttribute('aria-busy');
@@ -198,6 +224,7 @@ function notFound(): string { return '<section class="not-found"><p class="eyebr
 
 async function render(): Promise<void> {
   disposeHero?.(); disposeHero = undefined;
+  disarmGameStart?.();
   paused = false; shell.stopActiveSound(); gamepadPanel?.destroy(); gamepadPanel = undefined; gamepad?.destroy(); gamepad = undefined; controller?.destroy(); controller = undefined; activeSlug = undefined;
   void exitImmersive();
   pendingStart = undefined;
@@ -241,7 +268,7 @@ document.addEventListener('click', (event) => {
   if (action === 'close-share-fallback') hideManualShare();
   if (action === 'pause') pauseActiveGame();
   if (action === 'resume' && !document.hidden) { controller?.resume(); togglePause(false); }
-  if (action === 'restart' && controller) { controller.restart(); appRoot.querySelector<HTMLElement>('[data-stage]')?.dispatchEvent(new Event('integ:clear-controls')); togglePause(false); }
+  if (action === 'restart' && controller) { controller.restart(); const stage = appRoot.querySelector<HTMLElement>('[data-stage]'); stage?.dispatchEvent(new Event('integ:clear-controls')); togglePause(false); if (stage && activeSlug) armGameStart(activeSlug, stage); }
   if (action === 'help') { const help = appRoot.querySelector<HTMLElement>('[data-help]'); if (help) help.hidden = !help.hidden; }
   const filter = target.dataset.filter;
   if (filter) navigate(filter === 'all' ? '' : `?category=${filter}`);

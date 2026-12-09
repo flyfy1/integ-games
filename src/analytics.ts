@@ -1,4 +1,5 @@
 import { catalog } from './core/catalog';
+import { gtmEvent, gtmPage, internalVisit, startGtm, type GtmPage } from './gtm';
 const measurementId = 'G-FZ76Z2ZFKD';
 /** integ.life all-sites rollup ("Integ Life Portal"): receives the same page views and events as measurementId. */
 export const GA_ROLLUP_ID = 'G-S3SWEL5RC8';
@@ -64,6 +65,8 @@ export function analyticsPath(pathname: string) {
 
 export function startAnalytics(win: AnalyticsWindow = window) {
   if (win.location.hostname !== productionHost || win.top !== win.self || win.integAnalyticsStarted) return;
+  // The owner's own devices (?internal=1 cookie for all of .integ.life, gtm.ts): nothing queued, no tag loaded.
+  if (internalVisit(win)) return;
   win.integAnalyticsStarted = true;
   win.dataLayer = win.dataLayer || [];
   // The Google tag consumes the standard gtag Arguments command format.
@@ -81,6 +84,7 @@ export function startAnalytics(win: AnalyticsWindow = window) {
   gtag('config', measurementId, initialPage);
   gtag('config', GA_ROLLUP_ID, initialPage);
   let previous = '';
+  let first: GtmPage | null = null;
   const track = () => {
     const path = analyticsPath(win.location.pathname);
     if (path === previous) return;
@@ -90,6 +94,9 @@ export function startAnalytics(win: AnalyticsWindow = window) {
     referrer = '';
     gtag('set', page);
     gtag('event', 'page_view', { send_to: sendTo, ...page });
+    // the family GTM container's universal events follow the current page (it never sends page_view itself)
+    if (first) gtmPage(page);
+    else first = page;
   };
   for (const method of ['pushState', 'replaceState'] as const) {
     const original = win.history[method];
@@ -104,4 +111,27 @@ export function startAnalytics(win: AnalyticsWindow = window) {
   script.async = true;
   script.src = `https://www.googletagmanager.com/gtag/js?id=${measurementId}`;
   win.document.head.append(script);
+  // The family GTM container and the universal events (gtm.ts, shared file), with the same sanitized page fields.
+  if (first) startGtm({ ga_id: measurementId, kind: 'game', ...(first as GtmPage) }, win);
+}
+
+export type GameResult = 'win' | 'lose' | 'draw';
+
+/**
+ * The family conversions for a game (plan §2.2): `game_start` when a player actually begins (first input on the
+ * mounted game), `game_complete` when a round ends. item = the catalog slug; result and value only where the game
+ * has them (value = score). A no-op until analytics started, so preview hosts and internal devices stay silent.
+ */
+export function gameStart(slug: string, win: AnalyticsWindow = window) {
+  if (!win.integAnalyticsStarted || !publicPaths.has(`/play/${slug}/`)) return false;
+  gtmEvent('game_start', { item: slug });
+  return true;
+}
+
+export function gameComplete(slug: string, end: { result?: GameResult; value?: number } = {}, win: AnalyticsWindow = window) {
+  if (!win.integAnalyticsStarted || !publicPaths.has(`/play/${slug}/`)) return false;
+  const result = end.result === 'win' || end.result === 'lose' || end.result === 'draw' ? end.result : undefined;
+  const value = typeof end.value === 'number' && Number.isFinite(end.value) ? Math.round(end.value) : undefined;
+  gtmEvent('game_complete', { item: slug, result, value });
+  return true;
 }

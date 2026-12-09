@@ -78,6 +78,8 @@ export function wrapVersus(module: GameModule, { slug, bindings, buttonMaps, tog
         const random = seededRandom(seed);
         return {
           ...services, storage: memoryStorage(), random,
+          // a seat's own round ends are not the match's end: the match reports once, in finish()
+          reportEnd: undefined,
           reportScore(score) { results[index].best = Math.max(results[index].best, Math.round(score)); paintScores(); },
           reportComplete(progress = 1) {
             results[index].progress = Math.max(results[index].progress, progress); paintScores();
@@ -104,6 +106,7 @@ export function wrapVersus(module: GameModule, { slug, bindings, buttonMaps, tog
         senders.forEach((sender) => sender.release());
         controllers.forEach((controller) => controller.pause());
         services.sound.play('success');
+        services.reportEnd?.(decideWinner(rule, results) < 0 ? { result: 'draw' } : {});
         paintOverlay();
       }
       function paintOverlay() {

@@ -52,7 +52,7 @@ class Sound implements GameSound {
 }
 
 export type ShellServices = {
-  createGameServices(slug: string, callbacks: { score(score: number): void; complete(progress?: number): void }): GameServices;
+  createGameServices(slug: string, callbacks: { score(score: number): void; complete(progress?: number): void; end?: GameServices['reportEnd'] }): GameServices;
   getMuted(): boolean;
   setMuted(value: boolean): void;
   stopActiveSound(): void;
@@ -80,6 +80,7 @@ export function createShellServices(): ShellServices {
           callbacks.score(score);
         },
         reportComplete: callbacks.complete,
+        reportEnd: callbacks.end,
         track(name, params) { trackEvent(name, { ...params, slug }); },
         isReducedMotion: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
       };

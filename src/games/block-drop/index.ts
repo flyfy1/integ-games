@@ -344,6 +344,7 @@ export const game: GameModule = {
       finishedWith = reason; newRecord = false;
       if (reason === 'topout' || reason === 'budget') { stopped = true; services.sound.play('fail'); }
       else { stopped = true; services.sound.play('success'); cue('upgrade', 140); }
+      services.reportEnd?.({ result: reason === 'cleared' ? 'win' : reason === 'time' ? undefined : 'lose', value: state.score });
       overAt = clock; cues = cues.filter((c) => c.kind === 'upgrade'); held.left = held.right = held.down = false; slideDir = 0;
       if (versus || mode === 'marathon') { best(services, BEST_KEY, state.score); services.reportScore(state.score); }
       else if (mode === 'sprint' && reason === 'cleared') {
