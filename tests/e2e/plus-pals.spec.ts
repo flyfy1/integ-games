@@ -134,6 +134,7 @@ test('Plus Pals: a cut goes through the scissors button and the chooser, and eve
   await page.mouse.click(pal.x, pal.y);
   const chooser = root.locator('[data-pp-cut]');
   await expect(chooser).toBeVisible();
+  await page.waitForTimeout(450); // the card pops in: measure it once it has landed
   const dot = await centre(page, `[data-pp-cut-dot="${move.left}"]`);
   await page.mouse.click(dot.x, dot.y);
   await expect(chooser).toHaveAttribute('data-left', String(move.left));
@@ -145,7 +146,7 @@ test('Plus Pals: a cut goes through the scissors button and the chooser, and eve
   await expect(root.locator('[data-pp-pal]')).toHaveCount(2);
   await expect(cut).toHaveAttribute('aria-pressed', 'false'); // the scissors are put down after one cut
   await expect(cut).toBeDisabled();
-  await dragMove(page); await dragMove(page);
+  for (let i = 0; i < 2; i += 1) { await page.waitForTimeout(600); await dragMove(page); } // the two halves hop apart first
   await expect(root).toHaveAttribute('data-screen', 'win');
 
   const skies = new Set<string>();
