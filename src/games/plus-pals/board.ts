@@ -9,6 +9,7 @@ import type { BoardHandle, BoardOptions, Move, State } from './types';
  * scissors UI. The board agent replaces this file; `createBoard`'s signature and BoardHandle are the contract.
  */
 export function createBoard(host: HTMLElement, services: GameServices, audio: PalsAudio, options: BoardOptions): BoardHandle {
+  void services;
   let opts = { ...options };
   let state: State = initialState(opts.puzzle);
   let history: State[] = [];
