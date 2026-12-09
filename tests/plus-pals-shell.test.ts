@@ -624,14 +624,14 @@ describe('plus pals shell: daily and endless', () => {
     expect(pp.run.streak).toBe(0);
   });
 
-  it('keeps a Versus door on the home screen that only says coming soon', () => {
+  it('opens Versus from the home screen and comes back', () => {
     const { root, pp, click } = mount();
     click('[data-act=versus]');
     expect(pp.screen).toBe('versus');
-    expect(root.querySelector('.pp-versus')).not.toBeNull();
-    click('[data-versus-exit]');
+    expect(root.querySelector('[data-ppv]')).not.toBeNull();
+    click('[data-ppv] [data-v=exit]');
     expect(pp.screen).toBe('home');
-    expect(root.querySelector('.pp-versus')).toBeNull();
+    expect(root.querySelector('[data-ppv]')).toBeNull();
   });
 });
 

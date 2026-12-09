@@ -16,7 +16,7 @@ import { hintFrom, isStuck, par as parOf } from './solver';
 import { SCENE_STYLES, sceneHtml, type SceneKind } from './scene';
 import { STYLES } from './styles';
 import type { BoardHandle, LevelDef, Move, Puzzle, Refusal, State } from './types';
-import { openVersus } from './versus-screen';
+import { openVersus, type VersusHandle } from './versus-screen';
 
 /**
  * Plus Pals shell: home, world map, level screen, win card, sticker book, parent corner, Daily and Endless.
@@ -84,7 +84,7 @@ export const plusPals: GameModule = {
     let play: Play | null = null;
     let lastWin: WinFacts | null = null;
     let destroyed = false, paused = false;
-    let closeVersus: (() => void) | null = null;
+    let closeVersus: VersusHandle | null = null;
     let shareText: ResultLine | null = null;
     let hold: { el: HTMLElement; done: Timer; tick: Timer | null; ticks: number } | null = null;
     let tipTimer: Timer | null = null;
@@ -167,7 +167,6 @@ export const plusPals: GameModule = {
       tile('daily', 'sun', t('daily'), today ? iconSvg('check', 12) : rec.streak > 0 ? `${iconSvg('flame', 12)}${rec.streak}` : '').classList.toggle('done', today);
       tile('endless', 'loop', t('endless'), save.endlessBest > 0 ? `${iconSvg('flame', 12)}${save.endlessBest}` : '');
       const versus = btn('versus', 'versus', t('versus'), 'pp-versus-entry', 26);
-      const soon = h('em'); soon.textContent = t('soon'); versus.append(soon);
       el.append(logo, go, menu, versus);
       show('home', el);
     }
@@ -698,8 +697,8 @@ export const plusPals: GameModule = {
     showHome();
 
     return {
-      pause() { paused = true; holdEnd(false); play?.board.setLocked(true); audio.stop(); },
-      resume() { paused = false; if (play) play.board.setLocked(play.won); },
+      pause() { paused = true; holdEnd(false); play?.board.setLocked(true); audio.stop(); closeVersus?.pause(); },
+      resume() { paused = false; if (play) play.board.setLocked(play.won); closeVersus?.resume(); },
       restart() { if (play) restartPlay(); else if (screen !== 'home') showHome(); },
       destroy() {
         if (destroyed) return;

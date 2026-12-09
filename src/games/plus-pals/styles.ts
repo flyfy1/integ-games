@@ -71,8 +71,8 @@ export const STYLES = `
 .pp-tile b{font-size:.82rem;font-weight:800;color:var(--ink)}
 .pp-tile em{position:absolute;top:-7px;right:-4px;min-width:26px;height:24px;padding:0 7px;border-radius:999px;display:inline-flex;align-items:center;gap:2px;justify-content:center;background:var(--tile,#7048e8);color:#fff;font-style:normal;font-size:.78rem;box-shadow:0 2px 0 #0000001a}
 .pp-tile.t-map{--tile:#40b34f;--tile-d:#bfe8b5}.pp-tile.t-stickers{--tile:#f06595;--tile-d:#ffc9da}.pp-tile.t-daily{--tile:#f59f00;--tile-d:#ffe19a}.pp-tile.t-endless{--tile:#339af0;--tile-d:#bfe0fb}
-.pp-versus-entry{position:relative;display:flex;align-items:center;gap:8px;min-height:46px;padding:6px 16px;border-radius:999px;border:2.5px dashed #cdbfe0!important;background:#ffffff66!important;color:#a99bbf!important}
-.pp-versus-entry b{font-size:.9rem;color:#a99bbf}
+.pp-versus-entry{position:relative;display:flex;align-items:center;gap:8px;min-height:46px;padding:6px 16px;border-radius:999px;border:0!important;background:#7048e8!important;color:#fff!important;box-shadow:0 5px 0 #5233b8}
+.pp-versus-entry b{font-size:1rem;color:#fff}
 .pp-versus-entry em{font-style:normal;font-size:.7rem;padding:2px 8px;border-radius:999px;background:#e9e1f3;color:#8a7aa3}
 .pp.wide .pp-home{grid-template-rows:auto auto auto;align-content:center;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px 24px;padding:18px 28px}
 .pp.wide .pp-logo{grid-column:1;grid-row:1}.pp.wide .pp-play{grid-column:1;grid-row:2 / span 2}

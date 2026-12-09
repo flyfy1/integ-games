@@ -114,7 +114,7 @@ test('Plus Pals: map, sticker book, hold-to-open parent corner, Daily, Endless a
 
   await root.locator('[data-act=versus]').click();
   await expect(root).toHaveAttribute('data-screen', 'versus');
-  await root.locator('[data-versus-exit]').click();
+  await root.locator('[data-ppv] [data-v=exit]').click();
   await expect(root).toHaveAttribute('data-screen', 'home');
   expect(errors).toEqual([]);
 });
