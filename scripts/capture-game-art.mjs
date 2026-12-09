@@ -17,7 +17,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outputDir = path.join(root, 'public', 'game-art');
 const slugs = [
   'merge-2048', 'block-drop', 'snake', 'mines', 'solitaire', 'sudoku', 'word-grid', 'memory', 'stack', 'flap',
-  'breakout', 'invaders', 'runner', 'platformer', 'drive', 'fruit-merge', 'bubble', 'hex-puzzle', 'knife', 'arena', 'ashfall', 'pad-pals', 'tank-clash', 'tank-brawl-opus', 'pelican-bike', 'capital-quiz', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'tide-bell', 'shove-pond', 'pebble-putt'
+  'breakout', 'invaders', 'runner', 'platformer', 'drive', 'fruit-merge', 'bubble', 'hex-puzzle', 'knife', 'arena', 'ashfall', 'pad-pals', 'tank-clash', 'tank-brawl-opus', 'pelican-bike', 'capital-quiz', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'tide-bell', 'shove-pond', 'pebble-putt', 'plus-pals'
 ];
 const selectedSlugs = process.env.ONLY ? process.env.ONLY.split(',').filter((slug) => slugs.includes(slug)) : slugs;
 if (!selectedSlugs.length) throw new Error('ONLY did not contain a known game slug');
@@ -28,7 +28,7 @@ const framing = {
   solitaire: { position: 'center 42%' }, sudoku: { position: 'center 48%' }, 'word-grid': { position: 'center 44%' }, memory: { position: 'center 52%' },
   stack: { position: 'center 84%' }, flap: { position: 'center 52%' }, breakout: { position: 'center 36%' }, invaders: { position: 'center 20%' },
   runner: { position: 'center 84%', delay: 900 }, platformer: { position: 'center 70%' }, drive: { position: 'center 56%' },
-  'fruit-merge': { fit: 'contain', position: 'center center', iconPosition: 'center 4%' }, 'pebble-putt': { position: 'center 50%', iconPosition: '50% 50%' }, bubble: { position: 'center 45%' }, 'hex-puzzle': { fit: 'contain', position: 'center center' }, knife: { position: 'center 43%' }, arena: { position: 'center 46%', iconPosition: 'center 50%' }, ashfall: { position: 'center 60%', iconPosition: '72% 45%' }
+  'fruit-merge': { fit: 'contain', position: 'center center', iconPosition: 'center 4%' }, 'pebble-putt': { position: 'center 50%', iconPosition: '50% 50%' }, 'plus-pals': { position: 'center center', iconPosition: 'center center' }, bubble: { position: 'center 45%' }, 'hex-puzzle': { fit: 'contain', position: 'center center' }, knife: { position: 'center 43%' }, arena: { position: 'center 46%', iconPosition: 'center 50%' }, ashfall: { position: 'center 60%', iconPosition: '72% 45%' }
 };
 
 // Pebble Putt's icon: a close square on the raked stone and its rings.
@@ -49,6 +49,14 @@ async function clickCanvas(target, x, y, width = 360, height = 560) {
 }
 
 const safeInteraction = {
+  // Plus Pals (DOM and SVG, no canvas): the two-monster level 3-1 one move in, with the shell's bars hidden.
+  'plus-pals': async (page) => {
+    const root = '[data-plus-pals]';
+    await page.waitForFunction((selector) => !!document.querySelector(selector)?.__pp, root);
+    await page.addStyleTag({ content: '.pp-top,.pp-bar{display:none!important}' });
+    await page.evaluate((selector) => { const pp = document.querySelector(selector).__pp; pp.start('3-1'); pp.step(); }, root);
+    await page.waitForTimeout(700);
+  },
   // Tide Bell: Last Light part-way through its solution (high water, wood on the current), with the HUD hidden.
   'tide-bell': async (page) => {
     const root = '[data-tide-bell]';
@@ -259,7 +267,7 @@ try {
     await page.goto(`http://127.0.0.1:${port}/play/${slug}${slug === 'ashfall' ? '?ashfall-debug' : ''}`, { waitUntil: 'networkidle' });
     await page.locator('[data-stage]').waitFor({ state: 'visible' });
     await page.waitForFunction(() => !document.querySelector('[data-stage][aria-busy]'));
-    const target = page.locator(slug === 'merge-2048' ? '.merge-game' : slug === 'capital-quiz' ? '.game-stage [data-cq]' : '.game-stage canvas').first();
+    const target = page.locator(slug === 'merge-2048' ? '.merge-game' : slug === 'capital-quiz' ? '.game-stage [data-cq]' : slug === 'plus-pals' ? '.game-stage [data-plus-pals]' : '.game-stage canvas').first();
     await target.waitFor({ state: 'visible' });
     await page.locator('.game-stage [tabindex]').first().focus({ timeout: 1500 }).catch(() => {});
     await safeInteraction[slug](page, target);

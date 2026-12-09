@@ -32,7 +32,12 @@ export const RESULT_FLAVOURS = {
   'midnight-kitchen': { name: ['Midnight Kitchen', '深夜厨房'], good: ['The cake outlasted my diet.', '蛋糕比我的减肥计划撑得久。'] },
   'ant-raid': { name: ['Crumb Raiders', '蚂蚁进攻'], good: ['Every crumb carried home.', '面包屑全部扛回了家。'] },
   'lantern-works': { name: ['Lantern Works', '灯笼工坊'], good: ['Lanterns lit, orders out the door.', '灯笼点亮，订单出门。'] },
-  'shove-pond': { name: ['Shove Pond', '荷塘推推蛙'], good: ['', ''] }
+  'shove-pond': { name: ['Shove Pond', '荷塘推推蛙'], good: ['', ''] },
+  'plus-pals': {
+    name: ['Plus Pals', '加加团'],
+    good: ['Every monster fed. Fingers were counted.', '怪兽全喂饱了，手指头也数完了。'],
+    bad: ['The monster ate. The lightbulb helped.', '怪兽吃上了，小灯泡帮了忙。']
+  }
 } satisfies Record<string, Flavour>;
 
 export type ResultGame = keyof typeof RESULT_FLAVOURS;

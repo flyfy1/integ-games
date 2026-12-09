@@ -18,10 +18,10 @@ export const catalog: readonly CatalogGame[] = catalogRows.map(([slug, title, ca
  * from its direct link, but is hidden from the home grid, search, category counts and recommendations.
  */
 /** Pointer-first games where a controller is a poor fit: the play page hides its controller entry point. */
-export const noControllerSlugs: ReadonlySet<string> = new Set(['midnight-kitchen', 'ant-raid', 'lantern-works', 'capital-quiz', 'pebble-putt']);
+export const noControllerSlugs: ReadonlySet<string> = new Set(['midnight-kitchen', 'ant-raid', 'lantern-works', 'capital-quiz', 'pebble-putt', 'plus-pals']);
 export function showsController(slug: string): boolean { return !noControllerSlugs.has(slug); }
 
-export const featuredSlugs = ['shove-pond', 'tide-bell', 'pebble-putt', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'ashfall', 'pelican-bike', 'tank-brawl-opus', 'arena', 'block-drop', 'fruit-merge', 'merge-2048', 'capital-quiz', 'tank-clash', 'pad-pals'] as const;
+export const featuredSlugs = ['shove-pond', 'tide-bell', 'pebble-putt', 'plus-pals', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'ashfall', 'pelican-bike', 'tank-brawl-opus', 'arena', 'block-drop', 'fruit-merge', 'merge-2048', 'capital-quiz', 'tank-clash', 'pad-pals'] as const;
 const featuredSet = new Set<string>(featuredSlugs);
 
 export function isListed(slug: string): boolean { return featuredSet.has(slug); }
@@ -29,7 +29,8 @@ export function isListed(slug: string): boolean { return featuredSet.has(slug); 
 /** Card lines with a voice for the polished games; every other card shows its mechanic. */
 export const taglines: Readonly<Record<string, string>> = {
   'shove-pond': 'Friendship-tested. Results vary.',
-  'tide-bell': 'A raincoat, a bell, and a sea that does as it is told.'
+  'tide-bell': 'A raincoat, a bell, and a sea that does as it is told.',
+  'plus-pals': 'Three plus two is one happy monster.'
 };
 
 const NUMBER_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
