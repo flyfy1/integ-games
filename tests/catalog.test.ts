@@ -3,8 +3,8 @@ import { arcade, catalog, categoryInfo, countWord, featuredSlugs, findGame, game
 
 describe('arcade catalog', () => {
   it('contains exactly the 30 launch cabinets with unique slugs', () => {
-    expect(catalog).toHaveLength(33);
-    expect(new Set(catalog.map((game) => game.slug)).size).toBe(33);
+    expect(catalog).toHaveLength(34);
+    expect(new Set(catalog.map((game) => game.slug)).size).toBe(34);
   });
 
   it('spells the arcade count instead of typing it', () => {
@@ -19,8 +19,8 @@ describe('arcade catalog', () => {
 
   it('lists the featured cabinets in order and keeps the rest installed but hidden', () => {
     expect(arcade.map((game) => game.slug)).toEqual([...featuredSlugs]);
-    expect(arcade).toHaveLength(17);
-    expect(new Set(featuredSlugs).size).toBe(17);
+    expect(arcade).toHaveLength(18);
+    expect(new Set(featuredSlugs).size).toBe(18);
     expect(isListed('ashfall')).toBe(true);
     expect(isListed('snake')).toBe(false);
     expect(findGame('snake')?.title).toBe('Neon Snake');
@@ -56,7 +56,7 @@ describe('arcade catalog', () => {
 describe('controller entry point', () => {
   it('is hidden only for pointer-first games', async () => {
     const { showsController } = await import('../src/core/catalog');
-    for (const slug of ['midnight-kitchen', 'ant-raid', 'lantern-works', 'capital-quiz', 'pebble-putt']) expect(showsController(slug)).toBe(false);
+    for (const slug of ['midnight-kitchen', 'ant-raid', 'lantern-works', 'capital-quiz', 'pebble-putt', 'plus-pals']) expect(showsController(slug)).toBe(false);
     for (const slug of ['ashfall', 'block-drop', 'pelican-bike', 'arena']) expect(showsController(slug)).toBe(true);
   });
 });

@@ -12,7 +12,7 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
 // Copies of app data the build script cannot import from TypeScript; tests/share-pages.test.ts keeps them in sync.
 /** `featuredSlugs` in src/core/catalog.ts: the games the arcade home lists, in display order. */
-export const FEATURED_SLUGS = ['shove-pond', 'tide-bell', 'frost-glide', 'pebble-putt', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'ashfall', 'pelican-bike', 'tank-brawl-opus', 'arena', 'block-drop', 'fruit-merge', 'merge-2048', 'capital-quiz', 'tank-clash', 'pad-pals'];
+export const FEATURED_SLUGS = ['shove-pond', 'tide-bell', 'frost-glide', 'pebble-putt', 'plus-pals', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'ashfall', 'pelican-bike', 'tank-brawl-opus', 'arena', 'block-drop', 'fruit-merge', 'merge-2048', 'capital-quiz', 'tank-clash', 'pad-pals'];
 /** `categoryInfo` labels in src/core/catalog.ts. */
 export const CATEGORY_LABELS = { 'puzzle-strategy': 'Puzzle & Strategy', 'match-build': 'Match & Build', 'quick-reflex': 'Quick Reflex', 'action-adventure': 'Action & Adventure' };
 /** `versusRules` in src/games/_shared/versus.ts: [finish, rank, seconds] for games with the split-screen Two players mode. */

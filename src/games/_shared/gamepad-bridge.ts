@@ -30,7 +30,9 @@ export const gamepadProfiles: Record<string, BridgeProfile> = {
   'tide-bell': { ...ARROWS, south: 'Enter', east: 'z', west: 'r', north: 'h', l1: 'z', r1: 'h', select: 'l' },
   'frost-glide': { ...ARROWS, south: 'Enter', east: 'z', west: 'r', north: 'h', l1: 'z', r1: 'h', select: 'l' },
   'shove-pond': { ...ARROWS, south: 'Enter', west: ' ', east: 'Backspace', north: '1', l1: '2', r1: '3', select: 'Escape' },
-  'pebble-putt': { ...ARROWS, south: ' ', west: 'r', select: 'r' }
+  'pebble-putt': { ...ARROWS, south: ' ', west: 'r', select: 'r' },
+  // Pointer-first (the play page hides its controller entry); the buttons still reach the shell's keys.
+  'plus-pals': { south: 'Enter', east: 'z', west: 'r', north: 'h', select: 'Escape' }
 };
 
 /** Games that act once per key event need a held pad to repeat the way a keyboard does. Held-key games must not repeat. */
@@ -63,7 +65,8 @@ const GAME_LABELS: Record<string, Record<string, Label>> = {
   'tide-bell': { Enter: ['Next / confirm', '下一关 / 确认'], z: ['Undo', '撤销'], r: ['Reset', '重来'], h: ['Hint', '提示'], l: ['Levels', '关卡'] },
   'frost-glide': { ArrowUp: ['Slide up', '向上滑'], ArrowDown: ['Slide down', '向下滑'], ArrowLeft: ['Slide left', '向左滑'], ArrowRight: ['Slide right', '向右滑'], Enter: ['Next / confirm', '下一关 / 确认'], z: ['Undo', '撤销'], r: ['Reset', '重来'], h: ['Hint', '提示'], l: ['Levels', '选关'] },
   'ant-raid': { ' ': ['Draw trail (hold while moving) / confirm', '画路线（按住移动）/ 确认'], x: ['Retry / back', '重来 / 返回'], c: ['Clear trail', '清空路线'], h: ['Rules', '规则'], q: ['Undo', '撤销'], e: ['Digger', '掘土蚁'], Enter: ['GO', '出发'], f: ['Speed up (hold)', '加速（按住）'] },
-  'pebble-putt': { ArrowLeft: ['Aim left', '向左瞄'], ArrowRight: ['Aim right', '向右瞄'], ArrowUp: ['More power', '加力'], ArrowDown: ['Less power', '减力'], ' ': ['Shoot / fast-forward', '击球 / 快进'], r: ['Retry', '重打'] }
+  'pebble-putt': { ArrowLeft: ['Aim left', '向左瞄'], ArrowRight: ['Aim right', '向右瞄'], ArrowUp: ['More power', '加力'], ArrowDown: ['Less power', '减力'], ' ': ['Shoot / fast-forward', '击球 / 快进'], r: ['Retry', '重打'] },
+  'plus-pals': { Enter: ['Play / next', '开始 / 下一关'], z: ['Undo', '撤销'], r: ['Again', '重来'], h: ['Hint', '提示'], Escape: ['Back', '返回'] }
 };
 export type GameAction = { key: string; label: Label };
 /** Everything a game can be told to do, whether or not a player has left it bound. */

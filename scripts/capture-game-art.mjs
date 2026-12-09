@@ -10,6 +10,7 @@
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MUTE_ARGS, silenceSpeech } from './silence-speech.mjs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 
@@ -17,7 +18,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outputDir = path.join(root, 'public', 'game-art');
 const slugs = [
   'merge-2048', 'block-drop', 'snake', 'mines', 'solitaire', 'sudoku', 'word-grid', 'memory', 'stack', 'flap',
-  'breakout', 'invaders', 'runner', 'platformer', 'drive', 'fruit-merge', 'bubble', 'hex-puzzle', 'knife', 'arena', 'ashfall', 'pad-pals', 'tank-clash', 'tank-brawl-opus', 'pelican-bike', 'capital-quiz', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'tide-bell', 'shove-pond', 'pebble-putt', 'frost-glide'
+  'breakout', 'invaders', 'runner', 'platformer', 'drive', 'fruit-merge', 'bubble', 'hex-puzzle', 'knife', 'arena', 'ashfall', 'pad-pals', 'tank-clash', 'tank-brawl-opus', 'pelican-bike', 'capital-quiz', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'tide-bell', 'shove-pond', 'pebble-putt', 'plus-pals', 'frost-glide'
 ];
 const selectedSlugs = process.env.ONLY ? process.env.ONLY.split(',').filter((slug) => slugs.includes(slug)) : slugs;
 if (!selectedSlugs.length) throw new Error('ONLY did not contain a known game slug');
@@ -28,7 +29,7 @@ const framing = {
   solitaire: { position: 'center 42%' }, sudoku: { position: 'center 48%' }, 'word-grid': { position: 'center 44%' }, memory: { position: 'center 52%' },
   stack: { position: 'center 84%' }, flap: { position: 'center 52%' }, breakout: { position: 'center 36%' }, invaders: { position: 'center 20%' },
   runner: { position: 'center 84%', delay: 900 }, platformer: { position: 'center 70%' }, drive: { position: 'center 56%' },
-  'fruit-merge': { fit: 'contain', position: 'center center', iconPosition: 'center 4%' }, 'pebble-putt': { position: 'center 50%', iconPosition: '50% 50%' }, bubble: { position: 'center 45%' }, 'hex-puzzle': { fit: 'contain', position: 'center center' }, knife: { position: 'center 43%' }, arena: { position: 'center 46%', iconPosition: 'center 50%' }, ashfall: { position: 'center 60%', iconPosition: '72% 45%' }
+  'fruit-merge': { fit: 'contain', position: 'center center', iconPosition: 'center 4%' }, 'pebble-putt': { position: 'center 50%', iconPosition: '50% 50%' }, 'plus-pals': { position: 'center center', iconPosition: 'center center' }, bubble: { position: 'center 45%' }, 'hex-puzzle': { fit: 'contain', position: 'center center' }, knife: { position: 'center 43%' }, arena: { position: 'center 46%', iconPosition: 'center 50%' }, ashfall: { position: 'center 60%', iconPosition: '72% 45%' }
 };
 
 // Pebble Putt's icon: a close square on the raked stone and its rings.
@@ -42,6 +43,16 @@ async function pebblePuttIcon(page) {
   return page.screenshot({ type: 'png', clip });
 }
 
+/** Plus Pals icon: a close crop of the hungry monster and its sign. */
+async function plusPalsIcon(page) {
+  const clip = await page.evaluate(() => {
+    const mon = document.querySelector('[data-pp-monster="1"]').getBoundingClientRect();
+    const side = mon.width * 0.98;
+    return { x: mon.left + mon.width / 2 - side / 2 + window.scrollX, y: mon.top + mon.height * 0.56 - side / 2 + window.scrollY, width: side, height: side };
+  });
+  return page.screenshot({ type: 'png', clip });
+}
+
 async function clickCanvas(target, x, y, width = 360, height = 560) {
   const box = await target.boundingBox();
   if (!box) throw new Error('game canvas had no bounding box');
@@ -49,6 +60,15 @@ async function clickCanvas(target, x, y, width = 360, height = 560) {
 }
 
 const safeInteraction = {
+  // Plus Pals (DOM and SVG, no canvas): Star Hill's stepping-stone level 4-7 two moves in: a golden ten has just been
+  // made, two more pals wait on their stones, and the monster is hungry for a 10. The shell's bars are hidden.
+  'plus-pals': async (page) => {
+    const root = '[data-plus-pals]';
+    await page.waitForFunction((selector) => !!document.querySelector(selector)?.__pp, root);
+    await page.addStyleTag({ content: '.pp-top,.pp-bar{display:none!important}' });
+    await page.evaluate((selector) => { const pp = document.querySelector(selector).__pp; pp.start('4-7'); pp.step(); pp.step(); }, root);
+    await page.waitForTimeout(900);
+  },
   // Tide Bell: Last Light part-way through its solution (high water, wood on the current), with the HUD hidden.
   'tide-bell': async (page) => {
     const root = '[data-tide-bell]';
@@ -260,8 +280,9 @@ try {
   await vite.listen();
   // WebGL games need a GL backend in headless Chromium; software SwiftShader is enough for a still frame.
   const glArgs = selectedSlugs.includes('pebble-putt') ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
-  browser = await chromium.launch({ headless: true, args: glArgs, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
+  browser = await chromium.launch({ headless: true, args: [...glArgs, ...MUTE_ARGS], ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  await context.addInitScript(silenceSpeech); // a speaking game (Plus Pals) must not talk on the machine taking the pictures
   const page = await context.newPage();
   await page.addInitScript(() => {
     // Fixed only in this ephemeral capture profile, making the mines reveal reproducible.
@@ -272,7 +293,7 @@ try {
     await page.goto(`http://127.0.0.1:${port}/play/${slug}${slug === 'ashfall' ? '?ashfall-debug' : ''}`, { waitUntil: 'networkidle' });
     await page.locator('[data-stage]').waitFor({ state: 'visible' });
     await page.waitForFunction(() => !document.querySelector('[data-stage][aria-busy]'));
-    const target = page.locator(slug === 'merge-2048' ? '.merge-game' : slug === 'capital-quiz' ? '.game-stage [data-cq]' : '.game-stage canvas').first();
+    const target = page.locator(slug === 'merge-2048' ? '.merge-game' : slug === 'capital-quiz' ? '.game-stage [data-cq]' : slug === 'plus-pals' ? '.game-stage [data-plus-pals]' : '.game-stage canvas').first();
     await target.waitFor({ state: 'visible' });
     await page.locator('.game-stage [tabindex]').first().focus({ timeout: 1500 }).catch(() => {});
     await safeInteraction[slug](page, target);
@@ -290,6 +311,7 @@ try {
       : slug === 'shove-pond' ? await page.screenshot({ type: 'png', clip: await page.evaluate(() => document.querySelector('[data-shove-pond]').__sp.clip()) })
       : slug === 'pebble-putt' ? await pebblePuttIcon(page)
       : slug === 'frost-glide' ? await page.screenshot({ type: 'png', clip: await page.evaluate(() => { const fg = document.querySelector('[data-frost-glide]').__fg; return fg.clip(fg.state.x, fg.state.y, 2.4); }) })
+      : slug === 'plus-pals' ? await plusPalsIcon(page)
       : (slug === 'fruit-merge' || slug === 'midnight-kitchen') ? await readFile(coverPath) : source;
     await writeComposite(composer, iconSource, path.join(outputDir, `${slug}-icon.jpg`), 96, 96, { icon: true, position: slug === 'fruit-merge' || slug === 'ant-raid' ? 'center center' : frame.iconPosition ?? frame.position, mime: (slug === 'fruit-merge' || slug === 'midnight-kitchen') ? 'image/jpeg' : 'image/png' });
     console.log(`Captured ${slug}`);

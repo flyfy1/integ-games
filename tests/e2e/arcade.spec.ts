@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { silence } from './silence';
+
+// Some cabinets speak (Plus Pals reads its sums): record it instead of saying it on the machine running the tests.
+test.beforeEach(async ({ context }) => { await silence(context); });
 const allSlugs = (JSON.parse(readFileSync(new URL('../../src/core/catalog-data.json', import.meta.url), 'utf8')) as string[][]).map((row) => row[0]);
 const continuous = ['block-drop', 'snake', 'stack', 'flap', 'breakout', 'invaders', 'runner', 'platformer', 'drive', 'fruit-merge', 'bubble', 'knife', 'arena', 'ashfall'];
 test('all catalog routes render without a page error', async ({ page }) => {
@@ -87,7 +91,7 @@ test('every cabinet can pause, restart, and accept its primary keyboard input', 
   const primaryKey: Record<string, string> = {
     'merge-2048': 'ArrowLeft', 'block-drop': 'ArrowDown', snake: 'ArrowDown', mines: 'Enter', solitaire: 'd', sudoku: '4',
     'word-grid': 'Space', memory: 'Enter', stack: 'Space', flap: 'Space', breakout: 'ArrowLeft', invaders: 'Space', runner: 'ArrowUp',
-    platformer: 'ArrowUp', drive: 'ArrowRight', 'fruit-merge': 'Space', bubble: 'Space', 'hex-puzzle': '1', knife: 'Space', arena: 'ArrowRight', 'capital-quiz': '1', 'pad-pals': 'Space', 'tank-clash': 'Space', 'tank-brawl-opus': 'Space', 'pelican-bike': 'Space', 'midnight-kitchen': 'Enter', 'lantern-works': 'Enter', 'ant-raid': 'Enter', 'tide-bell': 'ArrowRight', 'frost-glide': 'ArrowDown', 'shove-pond': 'ArrowUp', 'pebble-putt': 'Space'
+    platformer: 'ArrowUp', drive: 'ArrowRight', 'fruit-merge': 'Space', bubble: 'Space', 'hex-puzzle': '1', knife: 'Space', arena: 'ArrowRight', 'capital-quiz': '1', 'pad-pals': 'Space', 'tank-clash': 'Space', 'tank-brawl-opus': 'Space', 'pelican-bike': 'Space', 'midnight-kitchen': 'Enter', 'lantern-works': 'Enter', 'ant-raid': 'Enter', 'tide-bell': 'ArrowRight', 'frost-glide': 'ArrowDown', 'shove-pond': 'ArrowUp', 'pebble-putt': 'Space', 'plus-pals': 'Enter'
   };
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
