@@ -2,30 +2,38 @@ import type { GameController, GameModule, GameServices } from '../../core/game-t
 import { createAudio } from './audio';
 import { createI18n, defaultLang, isLang, type I18n, type Lang } from './i18n';
 import { iconSvg } from './icons';
-import { LEVELS, levelById, type LevelDef } from './levels';
+import { CHAPTERS, LEVELS, levelById, levelCode, type LevelDef } from './levels';
+import { clearedCount, nextLevel, resumeLevel, SKIP_LIMIT, starsOf, totalStars, unlockedIds } from './progress';
 import { createRenderer } from './render';
+import { clearPayload, createReporter, startPayload } from './report';
 import { DXY, parseLevel, slide, solve, starsFor, startState, type Dir, type Level, type State } from './rules';
 import { analyze, distanceOf, hintFrom, type Analysis } from './solver';
+import { clock, createTracker, emptyStat, sanitizeStats, statsExport, statsRows, type LevelStat, type Stats, type Tracker } from './stats';
 import { STYLES } from './styles';
 
 /**
- * Frost Glide shell: stage, HUD, level menu, input and the frame loop. Rules live in rules.ts (pure), the hint and
- * the "out of reach" check in solver.ts, the picture in render.ts and the sound in audio.ts. Every move is applied
- * to the sim at once and the renderer plays the slide after it, so a buffered key or a fast swipe is never lost.
+ * Frost Glide shell: stage, HUD, chaptered level menu, stats view, input and the frame loop. Rules live in rules.ts
+ * (pure), the hint and the "out of reach" check in solver.ts, the unlock rule in progress.ts, the per-level stats
+ * in stats.ts (reported by report.ts), the picture in render.ts and the sound in audio.ts. Every move is applied to
+ * the sim at once and the renderer plays the slide after it, so a buffered key or a fast swipe is never lost.
+ *
+ * The save is keyed by level id (a hash of the rows). `stats` was added later: a save without it reads as empty.
  */
-type Save = { v: 1; best: Record<string, number>; last?: string; lang?: Lang };
+type Save = { v: 1; best: Record<string, number>; last?: string; lang?: Lang; stats: Stats };
 const SAVE_KEY = 'save';
 function loadSave(services: GameServices): Save {
   const raw = services.storage.get<Partial<Save> | null>(SAVE_KEY, null);
   const best: Record<string, number> = {};
   if (raw && typeof raw.best === 'object' && raw.best) for (const [k, v] of Object.entries(raw.best)) if (typeof v === 'number' && v > 0 && levelById(k)) best[k] = v;
-  return { v: 1, best, last: typeof raw?.last === 'string' && levelById(raw.last) ? raw.last : undefined, lang: isLang(raw?.lang) ? raw!.lang : undefined };
+  return { v: 1, best, last: typeof raw?.last === 'string' && levelById(raw.last) ? raw.last : undefined, lang: isLang(raw?.lang) ? raw!.lang : undefined, stats: sanitizeStats(raw?.stats, id => !!levelById(id)) };
 }
 
 type Play = {
   level: LevelDef; board: Level; state: State; start: State;
   history: { state: State; moves: number }[]; moves: number;
   analysis: Analysis | null; won: boolean; stuckShown: boolean; hints: number;
+  /** Stats for this visit to the level (null on an ad-hoc board, which leaves no trace). */
+  stat: LevelStat | null; tracker: Tracker | null;
 };
 
 const KEY_DIR: Record<string, Dir> = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R', w: 'U', s: 'D', a: 'L', d: 'R', W: 'U', S: 'D', A: 'L', D: 'R' };
@@ -36,13 +44,8 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, 
   if (html) el.innerHTML = html;
   return el;
 };
-/** A level is open once the one before it (or it) has been cleared; the first is always open. */
-export const unlockedIds = (best: Record<string, number>) => {
-  const open = new Set<string>();
-  LEVELS.forEach((l, i) => { if (i === 0 || best[LEVELS[i - 1].id] !== undefined || best[l.id] !== undefined) open.add(l.id); });
-  return open;
-};
-export const totalStars = (best: Record<string, number>) => LEVELS.reduce((n, l) => n + (best[l.id] === undefined ? 0 : starsFor(best[l.id], l.par)), 0);
+export { totalStars, unlockedIds };
+const LOCK = '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="2" fill="currentColor"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>';
 
 export const frostGlide: GameModule = {
   meta: {
@@ -55,6 +58,7 @@ export const frostGlide: GameModule = {
     let save = loadSave(services);
     let i18n: I18n = createI18n(save.lang ?? defaultLang());
     const reduced = () => services.isReducedMotion;
+    const now = () => performance.now();
     const writeSave = () => { try { services.storage.set(SAVE_KEY, save); } catch { /* storage full or blocked: play on */ } };
 
     const root = h('div', { class: 'fg', tabindex: '0', role: 'application', 'aria-label': 'Frost Glide', 'data-frost-glide': '' });
@@ -66,7 +70,7 @@ export const frostGlide: GameModule = {
     const title = h('div', { class: 'fg-title' });
     const counter = h('div', { class: 'fg-count', 'aria-live': 'polite' });
     top.append(title, counter);
-    const tip = h('div', { class: 'fg-tip' });
+    const tip = h('div', { class: 'fg-tip', hidden: true });
     head.append(top, tip);
     const banner = h('div', { class: 'fg-banner', role: 'status', hidden: true });
     const bar = h('div', { class: 'fg-bar' });
@@ -121,22 +125,49 @@ export const frostGlide: GameModule = {
     function hud() {
       if (!play) return;
       const lv = play.level;
-      title.innerHTML = `<small>${i18n.t('level', { n: lv.index + 1, total: LEVELS.length })}</small><strong></strong>`;
-      title.querySelector('strong')!.textContent = lv.name[i18n.lang];
+      title.innerHTML = '<small></small><strong></strong>';
+      title.querySelector('small')!.textContent = levelKicker(lv);
+      title.querySelector('strong')!.textContent = levelTitle(lv);
       counter.innerHTML = `<span>${i18n.t('moves', { n: `<b>${play.moves}</b>` })}</span><span class="fg-par">${i18n.t('par', { n: lv.par })}</span>`;
       undoBtn.disabled = !play.history.length;
     }
-    function showTip(lv: LevelDef) {
-      // Tips are our own static level data (levels.ts), with <b> marks for the tinted words.
-      tip.innerHTML = `${iconSvg(lv.icon)}<span>${lv.tip[i18n.lang]}</span>`;
+    /** A level's name, or "Level 3-4" when it has none: the same wording in the HUD, the win card and the menu. */
+    const levelTitle = (lv: LevelDef) => lv.name?.[i18n.lang] || (lv.index < 0 ? i18n.t('testBoard') : i18n.t('levelN', { code: levelCode(lv) }));
+    /** The small line over the title: "3-4 · chapter name"; just the chapter name where the title is the number already. */
+    function levelKicker(lv: LevelDef) {
+      const ch = CHAPTERS[lv.chapter]; if (!ch) return '';
+      return lv.name ? `${levelCode(lv)} · ${ch.name[i18n.lang]}` : ch.name[i18n.lang];
     }
+    function showTip(lv: LevelDef) {
+      // Only some levels carry a tip. Without one the box is gone and the board takes the room (layout() measures the head).
+      const text = lv.tip?.[i18n.lang];
+      tip.hidden = !text;
+      // Tips are our own static level data (level-data.ts), with <b> marks for the tinted words.
+      tip.innerHTML = text ? `${iconSvg(lv.icon ?? 'slide')}<span>${text}</span>` : '';
+    }
+
+    // ---------------------------------------------------------------- stats (stats.ts) and the anonymous reports (report.ts)
+    const reporter = createReporter(() => { if (!destroyed) writeSave(); });
+    /** The clock of the level on screen runs only while it is really being played. */
+    const syncClock = () => play?.tracker?.setActive(!destroyed && !paused && card.hidden && !(typeof document !== 'undefined' && document.hidden));
+    /** A level's record joins the save the first time something happens on it, so merely opening a level stores nothing. */
+    const keep = (p: Play) => { if (p.stat && p.level.index >= 0) save.stats[p.level.id] = p.stat; };
+    const saveStats = () => { if (!play?.tracker) return; play.tracker.flush(); if (save.stats[play.level.id]) writeSave(); };
+    const onHidden = () => { syncClock(); saveStats(); };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', onHidden);
     const clearTimers = () => { for (const t of [cardTimer, stuckTimer, winTimer]) if (t) clearTimeout(t); cardTimer = stuckTimer = winTimer = null; };
 
     function startLevel(lv: LevelDef) {
       closeCard(); hideBanner(); clearTimers();
+      play?.tracker?.flush(); // the level being left keeps its time (written with the save just below)
       const board = parseLevel(lv.rows);
       const start = startState(board);
-      play = { level: lv, board, state: start, start, history: [], moves: 0, analysis: analyze(board), won: false, stuckShown: false, hints: 0 };
+      const stat = lv.index >= 0 ? save.stats[lv.id] ?? emptyStat() : null;
+      play = { level: lv, board, state: start, start, history: [], moves: 0, analysis: analyze(board), won: false, stuckShown: false, hints: 0, stat, tracker: stat && createTracker(stat, save.best[lv.id] !== undefined, now) };
+      syncClock();
+      // An event an earlier page load could not deliver gets one more try when its level is opened again.
+      if (stat && save.stats[lv.id]) reporter.retry(lv.id, lv.par, stat, save.best[lv.id] !== undefined);
       if (lv.index >= 0) { save.last = lv.id; writeSave(); }
       showTip(lv);
       hud();
@@ -153,6 +184,12 @@ export const frostGlide: GameModule = {
       if (!r) { renderer.nope(dir); audio.cue('nope'); return false; }
       play.history.push({ state: play.state, moves: play.moves });
       play.state = { x: r.x, y: r.y, m: r.m, g: r.g }; play.moves++;
+      if (play.tracker && play.stat && play.tracker.move()) {
+        // A new attempt. On a level not cleared yet it is the anonymous `start` (the reporter sends it once only).
+        keep(play);
+        if (play.tracker.counting) reporter.report(play.stat, startPayload(play.level.id, play.level.par));
+        if (!r.win) writeSave();
+      }
       renderer.move(r, dir, now);
       hideBanner();
       if (r.win) win();
@@ -175,6 +212,7 @@ export const frostGlide: GameModule = {
       if (!play || !play.history.length) return;
       closeCard(); clearTimers();
       const prev = play.history.pop()!;
+      if (play.tracker?.counting) { play.tracker.undo(); keep(play); saveStats(); }
       play.state = prev.state; play.moves = prev.moves; play.won = false;
       renderer.snap(play.state, performance.now());
       audio.cue('undo'); hideBanner(); hud(); checkStuck();
@@ -185,6 +223,7 @@ export const frostGlide: GameModule = {
       if (play.moves === 0 && play.state === play.start) return;
       // Reset is a step in the history too, so an accidental reset is one undo away.
       play.history.push({ state: play.state, moves: play.moves });
+      if (play.tracker) { const counted = play.tracker.counting; play.tracker.reset(); if (counted) { keep(play); saveStats(); } }
       play.state = play.start; play.moves = 0; play.won = false; play.stuckShown = false;
       renderer.snap(play.state, performance.now());
       audio.cue('undo'); hideBanner(); hud();
@@ -197,6 +236,7 @@ export const frostGlide: GameModule = {
       const hnt = hintFrom(play.board, play.state, play.analysis);
       if (!hnt.move) { showBanner(i18n.t('stuck'), true); audio.cue('stuck'); return; }
       play.hints++;
+      if (play.tracker?.counting) { play.tracker.hint(); keep(play); saveStats(); }
       renderer.showHint(hnt.move, now);
       showBanner(i18n.t('hintGo', { dir: i18n.t(`dir${hnt.move}`), n: hnt.left }), false);
       audio.cue('tap');
@@ -207,14 +247,20 @@ export const frostGlide: GameModule = {
       play.won = true;
       const lv = play.level, moves = play.moves, hints = play.hints;
       const prevBest = save.best[lv.id];
-      if (lv.index >= 0 && (prevBest === undefined || moves < prevBest)) { save.best[lv.id] = moves; writeSave(); }
+      if (lv.index >= 0) {
+        // The first clear freezes the level's stats and is the anonymous `clear`.
+        const first = play.tracker?.win(moves) ?? null;
+        if (first && play.stat) { keep(play); reporter.report(play.stat, clearPayload(lv.id, lv.par, first)); }
+        if (prevBest === undefined || moves < prevBest) save.best[lv.id] = moves;
+        writeSave();
+      }
       hud();
       services.reportScore(totalStars(save.best));
-      services.reportComplete(LEVELS.filter(l => save.best[l.id] !== undefined).length / LEVELS.length);
+      services.reportComplete(clearedCount(save.best) / LEVELS.length);
       services.reportEnd?.({ result: 'win', value: moves });
       const wait = Math.max(0, renderer.busyUntil - performance.now());
       winTimer = setTimeout(() => { winTimer = null; audio.cue('win'); }, wait);
-      pendingCard = () => showWinCard(lv, moves, hints);
+      pendingCard = () => showWinCard(lv, moves, hints, prevBest === undefined);
       if (cardTimer) clearTimeout(cardTimer);
       cardTimer = setTimeout(() => flushCard(), wait + (reduced() ? 150 : 750));
     }
@@ -230,28 +276,62 @@ export const frostGlide: GameModule = {
       if (withUndo && play?.history.length) { const b = h('button', { class: 'fg-chip', 'data-act': 'undo' }); b.textContent = i18n.t('stuckUndo'); banner.append(b); }
       banner.hidden = false;
     }
-    function closeCard() { if (cardTimer) { clearTimeout(cardTimer); cardTimer = null; } pendingCard = null; card.hidden = true; card.replaceChildren(); root.dataset.screen = 'play'; }
+    function closeCard() { if (cardTimer) { clearTimeout(cardTimer); cardTimer = null; } pendingCard = null; card.hidden = true; card.replaceChildren(); root.dataset.screen = 'play'; syncClock(); }
     function openCard(el: HTMLElement, name: string) {
       card.replaceChildren(el); card.hidden = false; root.dataset.screen = name;
+      syncClock();
       const first = card.querySelector<HTMLElement>('.primary') ?? card.querySelector<HTMLElement>('.fg-level.current') ?? card.querySelector<HTMLElement>('button:not(:disabled)') ?? root;
-      first.focus({ preventScroll: true }); first.scrollIntoView?.({ block: 'nearest' });
+      // The level list is long: it opens with the level being played in the middle of its scroll area.
+      first.focus({ preventScroll: true }); reveal(first, name === 'menu');
     }
-    function showWinCard(lv: LevelDef, moves: number, hints: number) {
-      const last = lv.index === LEVELS.length - 1, stars = starsFor(moves, lv.par);
+    /**
+     * Brings a button of a card into view by scrolling the card's own list only. (scrollIntoView would also scroll
+     * the page under the game.) `center` puts it in the middle, otherwise it moves just far enough.
+     */
+    function reveal(el: HTMLElement, center = false) {
+      const sc = el.closest<HTMLElement>('.fg-scroll'); if (!sc) return;
+      const a = el.getBoundingClientRect(), b = sc.getBoundingClientRect(), pad = 8;
+      if (center) sc.scrollTop += (a.top + a.height / 2) - (b.top + b.height / 2);
+      else if (a.top < b.top + pad) sc.scrollTop += a.top - b.top - pad;
+      else if (a.bottom > b.bottom - pad) sc.scrollTop += a.bottom - b.bottom + pad;
+    }
+    /** Where "Next" leads: the next level in play order, or (only with an old, patchy save) the first one still to clear. */
+    function nextTarget(lv: LevelDef): LevelDef | undefined {
+      const n = nextLevel(lv, LEVELS);
+      return n && !unlockedIds(save.best).has(n.id) ? resumeLevel(save.best, LEVELS) : n;
+    }
+    function showWinCard(lv: LevelDef, moves: number, hints: number, firstClear: boolean) {
+      const stars = starsFor(moves, lv.par), ch = CHAPTERS[lv.chapter];
+      const cleared = clearedCount(save.best), left = LEVELS.length - cleared;
+      const next = nextTarget(lv);
+      // The all-clear message belongs to the clear that finishes the set, and to the final level once all is done.
+      const allClear = lv.index >= 0 && left === 0 && (firstClear || !next);
       const box = h('div', { class: 'fg-panel win' });
-      box.innerHTML = `<p class="fg-kicker">${i18n.t('level', { n: lv.index + 1, total: LEVELS.length })} · <span></span></p><h2>${i18n.t(last ? 'allClear' : stars === 3 ? 'perfect' : 'clear')}</h2>`
+      box.innerHTML = `<p class="fg-kicker"></p><h2>${i18n.t(allClear ? 'allClear' : stars === 3 ? 'perfect' : 'clear')}</h2>`
         + `<div class="fg-stars" role="img" aria-label="${stars} / 3">${[0, 1, 2].map(i => `<span${i < stars ? ' class="lit"' : ''}>★</span>`).join('')}</div>`
         + `<p class="fg-result">${i18n.t('result', { n: moves, par: lv.par })}</p><p class="fg-sub fg-remark"></p>`;
-      box.querySelector('.fg-kicker span')!.textContent = lv.name[i18n.lang];
+      box.querySelector('.fg-kicker')!.textContent = lv.name && ch ? `${levelCode(lv)} · ${levelTitle(lv)}` : levelTitle(lv);
       const remark = [i18n.t(stars === 3 ? 'remarkPerfect' : 'remarkMore')];
       if (hints) remark.push(hints === 1 ? i18n.t('hintsUsed1') : i18n.t('hintsUsed', { n: hints }));
       box.querySelector('.fg-remark')!.textContent = remark.join(' · ');
-      if (last) { const total = h('p', { class: 'fg-sub' }); total.textContent = i18n.t('totalStars', { n: totalStars(save.best), total: LEVELS.length * 3 }); box.append(total); }
+      const line = (cls: string, text: string) => { const p = h('p', { class: cls }); p.textContent = text; box.append(p); };
+      if (ch && lv.pos === ch.levels.length - 1) {
+        // The last level of a chapter: say so, and how the chapter stands.
+        const open = ch.levels.length - clearedCount(save.best, ch.levels), vars = { n: ch.index + 1, name: ch.name[i18n.lang], stars: starsOf(save.best, ch.levels), total: ch.levels.length * 3, left: open };
+        line('fg-sub fg-chapterdone', i18n.t(open === 0 ? 'chapterDone' : open === 1 ? 'chapterEnd1' : 'chapterEnd', vars));
+      }
+      if (allClear) line('fg-sub fg-total', i18n.t('totalStars', { n: totalStars(save.best), total: LEVELS.length * 3 }));
+      else if (!next && left > 0) line('fg-sub fg-total', i18n.t(left === 1 ? 'leftToClear1' : 'leftToClear', { n: left }));
       const row = h('div', { class: 'fg-row' });
       const again = h('button', { class: 'fg-btn2', 'data-act': 'replay' }); again.textContent = i18n.t('replay');
-      const go = h('button', { class: 'fg-btn2 primary', 'data-act': last ? 'levels' : 'next' }); go.textContent = last ? `${i18n.t('levels')} ☰` : `${i18n.t('next')} →`;
+      const go = h('button', { class: 'fg-btn2 primary', 'data-act': next ? 'next' : 'levels' }); go.textContent = next ? `${i18n.t('next')} →` : `${i18n.t('levels')} ☰`;
       row.append(again, go); box.append(row);
       openCard(box, 'win');
+    }
+    /** Why a level is locked: how many earlier levels still have to be cleared. */
+    function lockReason(lv: LevelDef) {
+      const before = LEVELS.slice(0, lv.index).filter(l => save.best[l.id] === undefined).length, need = Math.max(1, before - (SKIP_LIMIT - 1));
+      return i18n.t(need === 1 ? 'lockedWhy1' : 'lockedWhy', { code: levelCode(lv), n: need });
     }
     function showMenu() {
       const open = unlockedIds(save.best);
@@ -261,28 +341,87 @@ export const frostGlide: GameModule = {
       const langBtn = h('button', { class: 'fg-chip', 'data-act': 'lang' }); langBtn.textContent = i18n.t('lang');
       const backBtn = h('button', { class: 'fg-chip', 'data-act': 'close' }); backBtn.textContent = i18n.t('back');
       const tools = h('div', { class: 'fg-tools' }); tools.append(langBtn, backBtn); mh.append(tools);
-      const sub = h('p', { class: 'fg-sub' }); sub.textContent = i18n.t('menuSub', { n: totalStars(save.best), total: LEVELS.length * 3 });
-      const grid = h('div', { class: 'fg-grid' });
-      for (const lv of LEVELS) {
-        const best = save.best[lv.id], isOpen = open.has(lv.id);
-        const b = h('button', { class: `fg-level${play?.level.id === lv.id ? ' current' : ''}${best !== undefined ? ' done' : ''}`, 'data-act': 'level', 'data-id': lv.id, disabled: !isOpen, title: isOpen ? lv.name[i18n.lang] : i18n.t('locked'), 'aria-label': `${i18n.t('level', { n: lv.index + 1, total: LEVELS.length })} · ${lv.name[i18n.lang]}` });
-        b.innerHTML = `<b>${lv.index + 1}</b><small>${best === undefined ? '' : '★'.repeat(starsFor(best, lv.par))}</small>`;
-        grid.append(b);
+      const sub = h('p', { class: 'fg-sub fg-menusub' }); sub.textContent = i18n.t('menuSub', { n: totalStars(save.best), total: LEVELS.length * 3, done: clearedCount(save.best), levels: LEVELS.length });
+      const scroll = h('div', { class: 'fg-scroll' });
+      for (const ch of CHAPTERS) {
+        const sec = h('section', { class: 'fg-chapter', 'aria-label': `${i18n.t('chapterN', { n: ch.index + 1 })} · ${ch.name[i18n.lang]}` });
+        const hh = h('h3'); hh.innerHTML = `<span><small>${i18n.t('chapterN', { n: ch.index + 1 })}</small> <b></b></span><i>★ ${starsOf(save.best, ch.levels)}/${ch.levels.length * 3}</i>`;
+        hh.querySelector('b')!.textContent = ch.name[i18n.lang];
+        sec.append(hh);
+        const blurb = ch.blurb?.[i18n.lang];
+        if (blurb) { const p = h('p', { class: 'fg-blurb' }); p.textContent = blurb; sec.append(p); }
+        const grid = h('div', { class: 'fg-grid' });
+        for (const lv of ch.levels) {
+          const best = save.best[lv.id], isOpen = open.has(lv.id), stars = best === undefined ? 0 : starsFor(best, lv.par);
+          const label = [levelCode(lv), lv.name?.[i18n.lang], isOpen ? (best === undefined ? '' : `${stars} / 3 ★`) : i18n.t('locked')].filter(Boolean).join(' · ');
+          // A locked level stays a live button (aria-disabled, not disabled), so a tap can say why it is locked.
+          const b = h('button', { class: `fg-level${play?.level.id === lv.id ? ' current' : ''}${best !== undefined ? ' done' : ''}${isOpen ? '' : ' locked'}`, 'data-act': 'level', 'data-id': lv.id, 'aria-disabled': isOpen ? undefined : 'true', title: isOpen ? levelTitle(lv) : i18n.t('locked'), 'aria-label': label });
+          b.innerHTML = `<b>${levelCode(lv)}</b><small>${isOpen ? '★'.repeat(stars) : LOCK}</small>`;
+          grid.append(b);
+        }
+        sec.append(grid); scroll.append(sec);
       }
-      const keys = h('p', { class: 'fg-keys' }); keys.textContent = i18n.t('keys');
-      box.append(mh, sub, grid, keys);
+      const foot = h('div', { class: 'fg-foot' });
+      const note = h('p', { class: 'fg-keys fg-note', role: 'status' }); note.textContent = i18n.t('keys');
+      const statsBtn = h('button', { class: 'fg-link', 'data-act': 'stats' }); statsBtn.textContent = i18n.t('stats');
+      foot.append(note, statsBtn);
+      box.append(mh, sub, scroll, foot);
       openCard(box, 'menu');
+    }
+    /** The owner's readout: what this device did on every level, with a Copy button for the whole table as JSON. */
+    const statsData = () => { play?.tracker?.flush(); return statsExport(statsRows(LEVELS, save.best, save.stats)); };
+    function showStats() {
+      const rows = statsData().levels;
+      const box = h('div', { class: 'fg-panel stats' });
+      const mh = h('div', { class: 'fg-menuhead' });
+      mh.innerHTML = `<div><p class="fg-kicker">${i18n.t('title')}</p><h2>${i18n.t('statsTitle')}</h2></div>`;
+      const copyBtn = h('button', { class: 'fg-chip', 'data-act': 'copy' }); copyBtn.textContent = i18n.t('copy');
+      const backBtn = h('button', { class: 'fg-chip', 'data-act': 'levels' }); backBtn.textContent = i18n.t('back');
+      const tools = h('div', { class: 'fg-tools' }); tools.append(copyBtn, backBtn); mh.append(tools);
+      const sub = h('p', { class: 'fg-sub fg-menusub' }); sub.textContent = i18n.t('statsSub');
+      const scroll = h('div', { class: 'fg-scroll', tabindex: '-1' });
+      const cols = ['stLevel', 'stPar', 'stMoves', 'stTime', 'stHints', 'stUndos', 'stResets', 'stTries'] as const;
+      const dash = '–';
+      const body = rows.map((r) => {
+        const e = r.first ?? r.open, touched = !!e && (r.attempts > 0 || e.ms > 0 || e.hints > 0 || e.undos > 0 || e.resets > 0);
+        const moves = r.first ? (r.best !== null && r.best < r.first.moves ? `${r.first.moves} <small>(${r.best})</small>` : String(r.first.moves)) : r.best !== null ? String(r.best) : dash;
+        const cells = [r.level, r.par, moves, ...(e && touched ? [clock(e.ms), e.hints, e.undos, e.resets] : [dash, dash, dash, dash]), r.attempts || dash];
+        return `<tr class="${r.cleared ? 'done' : touched ? 'open' : 'idle'}">${cells.map((c, i) => (i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`)).join('')}</tr>`;
+      }).join('');
+      scroll.innerHTML = `<table class="fg-table"><thead><tr>${cols.map(c => `<th scope="col">${i18n.t(c)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+      box.append(mh, sub, scroll);
+      openCard(box, 'stats');
+    }
+    function copyStats(btn: HTMLElement) {
+      const text = JSON.stringify(statsData(), null, 1);
+      const say = (ok: boolean) => { btn.textContent = i18n.t(ok ? 'copied' : 'copyFailed'); };
+      const fallback = () => {
+        // No clipboard API (an insecure origin, an old browser): the old selection trick.
+        try {
+          const ta = h('textarea', { readonly: true, 'aria-hidden': 'true', style: 'position:fixed;left:-999px;top:0;opacity:0' }); ta.value = text;
+          root.append(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); btn.focus({ preventScroll: true }); say(ok);
+        } catch { say(false); }
+      };
+      try { const p = navigator.clipboard?.writeText(text); if (p) p.then(() => say(true), fallback); else fallback(); } catch { fallback(); }
     }
 
     card.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!el) return;
       audio.unlock(); audio.cue('tap');
       const act = el.dataset.act;
-      if (act === 'next' && play) { const n = LEVELS[play.level.index + 1]; if (n) startLevel(n); }
+      if (act === 'next' && play) { const n = nextTarget(play.level); if (n) startLevel(n); }
       else if (act === 'replay' && play) startLevel(play.level);
       else if (act === 'levels') showMenu();
       else if (act === 'close') { closeCard(); root.focus({ preventScroll: true }); }
-      else if (act === 'level') { const lv = levelById(el.dataset.id ?? ''); if (lv) startLevel(lv); }
+      else if (act === 'stats') showStats();
+      else if (act === 'copy') copyStats(el);
+      else if (act === 'level') {
+        const lv = levelById(el.dataset.id ?? ''); if (!lv) return;
+        if (unlockedIds(save.best).has(lv.id)) { startLevel(lv); return; }
+        const note = card.querySelector<HTMLElement>('.fg-note');
+        if (note) { note.textContent = lockReason(lv); note.classList.remove('warn'); void note.offsetWidth; note.classList.add('warn'); }
+        audio.cue('nope');
+      }
       else if (act === 'lang') { save.lang = i18n.lang === 'en' ? 'zh' : 'en'; writeSave(); i18n = createI18n(save.lang); labels(); if (play) showTip(play.level); hud(); hideBanner(); showMenu(); layout(); }
     });
     bar.addEventListener('click', (e) => {
@@ -302,16 +441,19 @@ export const frostGlide: GameModule = {
         const buttons = [...card.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
         const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
         const k = e.key.toLowerCase();
-        if (dir) {
+        if (dir && root.dataset.screen === 'stats' && (dir === 'U' || dir === 'D')) {
+          e.preventDefault(); card.querySelector<HTMLElement>('.fg-scroll')?.scrollBy?.({ top: dir === 'U' ? -120 : 120 }); // the table has no buttons to walk: up and down scroll it
+        } else if (dir) {
           e.preventDefault();
           const next = i < 0 ? buttons[0] : nearestIn(buttons, buttons[i], dir) ?? buttons[i];
           next?.focus({ preventScroll: true });
-          next?.scrollIntoView?.({ block: 'nearest' });
+          if (next) reveal(next);
         } else if (e.key === 'Enter' || e.key === ' ') {
           // A real key on a focused button clicks it natively; the gamepad bridge's synthetic keys need a hand.
           if (e.isTrusted && document.activeElement && card.contains(document.activeElement)) return;
           e.preventDefault(); (i >= 0 ? buttons[i] : card.querySelector<HTMLButtonElement>('.primary') ?? buttons[0])?.click();
-        } else if (k === 'z' || e.key === 'Backspace') { e.preventDefault(); if (root.dataset.screen === 'win') undo(); else closeCard(); }
+        } else if (root.dataset.screen === 'stats' && (k === 'z' || k === 'l' || e.key === 'Backspace' || e.key === 'Escape')) { e.preventDefault(); showMenu(); } // back to the level list
+        else if (k === 'z' || e.key === 'Backspace') { e.preventDefault(); if (root.dataset.screen === 'win') undo(); else { closeCard(); root.focus({ preventScroll: true }); } }
         else if (k === 'r' && root.dataset.screen === 'win' && play) { e.preventDefault(); startLevel(play.level); }
         else if (k === 'l' || e.key === 'Escape') { if (root.dataset.screen === 'menu') { e.preventDefault(); closeCard(); root.focus({ preventScroll: true }); } }
         return;
@@ -351,11 +493,18 @@ export const frostGlide: GameModule = {
       /** 1-based number of the level on screen. */
       get level() { return play ? play.level.index + 1 : 0; },
       get total() { return LEVELS.length; },
+      /** Chapter-position of the level on screen ("3-4"), and the 1-based numbers of the levels that are open. */
+      get code() { return play && play.level.index >= 0 ? levelCode(play.level) : ''; },
+      get open() { const ids = unlockedIds(save.best); return LEVELS.filter(l => ids.has(l.id)).map(l => l.index + 1); },
+      get chapters() { return CHAPTERS.map(c => c.levels.length); },
+      /** The per-level stats table, as the stats view's Copy button gives it. */
+      stats: () => statsData(),
       get state() { return play?.state; }, get moves() { return play?.moves; }, get won() { return play?.won; },
       get screen() { return root.dataset.screen; }, get cell() { return renderer.cell; }, get pending() { return renderer.pending; },
+      /** Start level n (1-based, play order) whether or not it is unlocked. */
       start: (n: number) => { const lv = LEVELS[n - 1]; if (lv) startLevel(lv); },
       /** Play an ad-hoc board that is not part of the set (level authors and tests); nothing about it is saved. */
-      adhoc: (rows: string[]) => startLevel({ rows, par: solve(parseLevel(rows))?.length ?? 0, name: { en: 'Test board', zh: '测试关' }, tip: { en: '', zh: '' }, icon: 'slide', id: 'adhoc', index: -1 }),
+      adhoc: (rows: string[]) => startLevel({ rows, par: solve(parseLevel(rows))?.length ?? 0, id: 'adhoc', index: -1, chapter: -1, pos: -1 }),
       /** A shortest solution from the current position, as a string of U D L R ('' when there is none). */
       solution: () => (play ? (solve(play.board, play.state) ?? []).join('') : ''),
       /** Page coordinates for a swipe in a direction, starting at the orb (for touch bots). */
@@ -364,17 +513,19 @@ export const frostGlide: GameModule = {
       clip: (x: number, y: number, tiles: number) => { const r = canvas.getBoundingClientRect(), c = renderer.center(x, y), s = renderer.cell * tiles; return { x: r.left + window.scrollX + c.x - s / 2, y: r.top + window.scrollY + c.y - s / 2, width: s, height: s }; }
     };
 
-    const firstOpen = LEVELS.find(l => save.best[l.id] === undefined);
-    const lastLevel = levelById(save.last ?? '');
-    startLevel(lastLevel && save.best[lastLevel.id] === undefined && unlockedIds(save.best).has(lastLevel.id) ? lastLevel : firstOpen ?? LEVELS[0]);
+    // Opening the game resumes at the first level still to clear (it is always open); the first level once all are done.
+    startLevel(resumeLevel(save.best, LEVELS));
     startLoop();
 
     return {
-      pause() { paused = true; audio.pause(); if (raf) cancelAnimationFrame(raf); raf = 0; },
-      resume() { paused = false; audio.resume(); startLoop(); },
+      pause() { paused = true; syncClock(); saveStats(); audio.pause(); if (raf) cancelAnimationFrame(raf); raf = 0; },
+      resume() { paused = false; syncClock(); audio.resume(); startLoop(); },
       restart() { if (play) startLevel(play.level); },
       destroy() {
+        syncClock(); saveStats();
         destroyed = true;
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onHidden);
+        window.removeEventListener('pagehide', onHidden);
         if (raf) cancelAnimationFrame(raf);
         clearTimers();
         observer?.disconnect(); window.removeEventListener('resize', layout);

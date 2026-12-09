@@ -1,4 +1,4 @@
-import type { Icon } from './levels';
+import type { Icon } from './level-data';
 
 /** Small lesson pictures (inline SVG, 48 x 48): one per idea, shown beside the level's tip. */
 const ORB = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="8" fill="#8fe9ff"/><circle cx="${x - 2.4}" cy="${y - 2.8}" r="3" fill="#fff" opacity=".8"/><ellipse cx="${x - 2.6}" cy="${y}" rx="1" ry="1.7" fill="#0b2540"/><ellipse cx="${x + 2.6}" cy="${y}" rx="1" ry="1.7" fill="#0b2540"/>`;

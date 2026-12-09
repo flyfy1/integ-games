@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LEVELS, levelId } from '../src/games/frost-glide/levels';
+import { CHAPTERS, LEVELS, levelCode, levelId } from '../src/games/frost-glide/levels';
 import { DIRS, isWon, parseLevel, replay, slide, solve, starsFor, startState, stateKey, withoutSwitches, type State } from '../src/games/frost-glide/rules';
 import { analyze, distanceOf, hintFrom } from '../src/games/frost-glide/solver';
 
@@ -130,18 +130,26 @@ describe('frost glide solver', () => {
 });
 
 describe('frost glide levels', () => {
-  it('ships at least one level, each with a name and a tip in both languages and its own id', () => {
+  it('ships at least one chapter of levels, each level with its own id; names and tips are optional but come in both languages', () => {
     expect(LEVELS.length).toBeGreaterThan(0);
     expect(new Set(LEVELS.map(l => l.id)).size).toBe(LEVELS.length);
-    for (const lv of LEVELS) {
-      expect(lv.id).toBe(levelId(lv.rows));
-      for (const text of [lv.name.en, lv.name.zh, lv.tip.en, lv.tip.zh]) expect(text.trim().length).toBeGreaterThan(0);
-      // Tips go into the page as markup: only <b> and <b class="..."> are allowed.
-      for (const tip of [lv.tip.en, lv.tip.zh]) expect(tip.replace(/<b( class="(gem|sw|amber|violet)")?>|<\/b>/g, '')).not.toMatch(/[<>]/);
+    expect(CHAPTERS.flatMap(c => c.levels)).toEqual(LEVELS);
+    for (const ch of CHAPTERS) {
+      expect(ch.levels.length).toBeGreaterThan(0);
+      for (const text of [ch.name.en, ch.name.zh, ...(ch.blurb ? [ch.blurb.en, ch.blurb.zh] : [])]) expect(text.trim().length).toBeGreaterThan(0);
     }
+    LEVELS.forEach((lv, i) => {
+      expect(lv.id).toBe(levelId(lv.rows));
+      expect(lv.index).toBe(i);
+      expect(CHAPTERS[lv.chapter].levels[lv.pos]).toBe(lv);
+      expect(levelCode(lv)).toBe(`${lv.chapter + 1}-${lv.pos + 1}`);
+      for (const text of [lv.name?.en, lv.name?.zh, lv.tip?.en, lv.tip?.zh]) if (text !== undefined) expect(text.trim().length).toBeGreaterThan(0);
+      // Tips go into the page as markup: only <b> and <b class="..."> are allowed.
+      for (const tip of [lv.tip?.en ?? '', lv.tip?.zh ?? '']) expect(tip.replace(/<b( class="(gem|sw|amber|violet)")?>|<\/b>/g, '')).not.toMatch(/[<>]/);
+    });
   });
 
-  it.each(LEVELS.map(l => [l.index + 1, l.name.en, l] as const))('level %i (%s) is solvable, its par is the optimum, and the solution wins when replayed', (_n, _name, lv) => {
+  it.each(LEVELS.map(l => [l.index + 1, levelCode(l), l] as const))('level %i (%s) is solvable, its par is the optimum, and the solution wins when replayed', (_n, _name, lv) => {
     const L = parseLevel(lv.rows);
     const sol = solve(L);
     expect(sol, 'no solution').not.toBeNull();
@@ -165,7 +173,7 @@ describe('frost glide levels', () => {
   });
 
   const withSwitch = LEVELS.filter(l => l.rows.some(r => r.includes('o')));
-  it.each(withSwitch.map(l => [l.index + 1, l.name.en, l] as const))('level %i (%s) cannot be solved without its switches', (_n, _name, lv) => {
+  it.each(withSwitch.map(l => [l.index + 1, levelCode(l), l] as const))('level %i (%s) cannot be solved without its switches', (_n, _name, lv) => {
     expect(parseLevel(lv.rows).hasSwitch).toBe(true);
     expect(solve(parseLevel(withoutSwitches(lv.rows)))).toBeNull();
   });

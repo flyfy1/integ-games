@@ -1,32 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GameServices, GameStorage } from '../src/core/game-types';
 import { actionsFor, gamepadProfiles, gamepadRepeat } from '../src/games/_shared/gamepad-bridge';
-import frostGlide, { totalStars, unlockedIds } from '../src/games/frost-glide';
+import { totalStars, unlockedIds } from '../src/games/frost-glide';
 import { LEVELS } from '../src/games/frost-glide/levels';
 import { parseLevel, slide, solve, startState, type Dir } from '../src/games/frost-glide/rules';
+import { KEY, mount, restore, storage } from './fixtures/frost-glide-mount';
 
-function storage(): GameStorage & { values: Map<string, unknown> } {
-  const values = new Map<string, unknown>();
-  return { values, get: <T>(k: string, f: T) => (values.has(k) ? (values.get(k) as T) : f), set: (k, v) => void values.set(k, v), remove: (k) => void values.delete(k) };
-}
-function services(store = storage(), reduced = true): GameServices {
-  return { storage: store, sound: { muted: true, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() }, random: () => 0.5, reportScore: vi.fn(), reportComplete: vi.fn(), reportEnd: vi.fn(), isReducedMotion: reduced };
-}
-type Handle = { level: number; total: number; moves: number; won: boolean; state: { x: number; y: number; m: number; g: number }; start(n: number): void; adhoc(rows: string[]): void; solution(): string; screen: string };
-const KEY: Record<Dir, string> = { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight' };
-const raf = globalThis.requestAnimationFrame;
-afterEach(() => { globalThis.requestAnimationFrame = raf; document.body.replaceChildren(); vi.useRealTimers(); });
-
-function mount(store = storage(), reduced = true) {
-  globalThis.requestAnimationFrame = (() => 1) as typeof requestAnimationFrame;
-  const host = document.createElement('div'); document.body.append(host);
-  const svc = services(store, reduced);
-  const ctl = frostGlide.mount(host, svc);
-  const root = host.querySelector<HTMLElement>('[data-frost-glide]')!;
-  const fg = (root as unknown as { __fg: Handle }).__fg;
-  const key = (k: string) => root.querySelector('canvas')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
-  return { host, root, fg, key, ctl, svc, store };
-}
+/**
+ * The shell against the shipped level set. Nothing here may depend on what that set contains (how many levels or
+ * chapters, which have names or tips): tests/frost-glide-chapters.test.ts covers those cases with its own set.
+ */
+afterEach(restore);
 const solutionOf = (i: number) => { const L = parseLevel(LEVELS[i].rows); return solve(L)!; };
 /** A direction that moves from the start of a level, and one that does not (if any). */
 function firstMoves(i: number) {
@@ -37,9 +20,8 @@ function firstMoves(i: number) {
 
 describe('frost glide shell', () => {
   it('opens straight into level 1 and takes a move from the first key', () => {
-    const { fg, key, root } = mount();
+    const { fg, key } = mount();
     expect(fg.level).toBe(1);
-    expect(root.querySelector('.fg-tip')!.textContent!.length).toBeGreaterThan(10);
     key(KEY[firstMoves(0).open[0]]);
     expect(fg.moves).toBe(1);
   });
@@ -90,7 +72,9 @@ describe('frost glide shell', () => {
       expect(fg.moves).toBe(0);
       expect(unlockedIds(save.best).has(LEVELS[1].id)).toBe(true);
     }
-    if (LEVELS.length > 2) expect(unlockedIds(save.best).has(LEVELS[2].id)).toBe(false);
+    // Two levels may be left behind: with one cleared, the next three are open and the one after is not.
+    if (LEVELS.length > 3) expect(unlockedIds(save.best).has(LEVELS[3].id)).toBe(true);
+    if (LEVELS.length > 4) expect(unlockedIds(save.best).has(LEVELS[4].id)).toBe(false);
   });
 
   it('wins with moving pictures too: slides queue up behind the animation and the card follows the last one', () => {
@@ -120,7 +104,8 @@ describe('frost glide shell', () => {
     key('Enter');
     expect(fg.screen).toBe('menu');
     expect(root.querySelectorAll('.fg-level')).toHaveLength(LEVELS.length);
-    expect(root.querySelectorAll('.fg-level:disabled')).toHaveLength(0);
+    expect(root.querySelectorAll('.fg-level.locked')).toHaveLength(0);
+    expect(root.querySelectorAll('.fg-level.done')).toHaveLength(LEVELS.length);
   });
 
   it('gives a hint that is the first move of a shortest solution', () => {
@@ -160,11 +145,12 @@ describe('frost glide shell', () => {
     expect(fg.screen).toBe('menu');
     const buttons = [...root.querySelectorAll<HTMLButtonElement>('.fg-level')];
     expect(buttons).toHaveLength(LEVELS.length);
-    expect(buttons[0].disabled).toBe(false);
-    if (LEVELS.length > 1) expect(buttons[1].disabled).toBe(true);
-    const tipBefore = root.querySelector('.fg-tip')!.textContent;
+    expect(buttons.map(b => b.classList.contains('locked'))).toEqual(LEVELS.map((_, i) => i >= 3));
+    expect(buttons.every(b => !b.disabled)).toBe(true); // a locked level stays tappable, to say why
+    const undoBefore = root.querySelector('.fg-undo b')!.textContent, titleBefore = root.querySelector('.fg-title')!.textContent;
     root.querySelector<HTMLElement>('[data-act=lang]')!.click();
-    expect(root.querySelector('.fg-tip')!.textContent).not.toBe(tipBefore);
+    expect(root.querySelector('.fg-undo b')!.textContent).not.toBe(undoBefore);
+    expect(root.querySelector('.fg-title')!.textContent).not.toBe(titleBefore);
     expect(fg.screen).toBe('menu');
     // Both names of the game are on the level list, one per language.
     const names = new Set<string>([root.querySelector('.fg-menuhead h2')!.textContent!, root.getAttribute('aria-label')!]);
@@ -175,12 +161,19 @@ describe('frost glide shell', () => {
     expect(fg.screen).toBe('play');
   });
 
-  it('keeps old progress readable, resumes at the first open level and ignores junk in the save', () => {
+  it('keeps old progress readable, resumes at the first level still to clear and ignores junk in the save', () => {
     const store = storage();
     store.set('save', { v: 1, best: { [LEVELS[0].id]: LEVELS[0].par + 3, 'not-a-level': 3, [LEVELS[LEVELS.length - 1].id]: 'x' }, last: 'nope', lang: 'zh' });
     const { fg, root } = mount(store);
     expect(fg.level).toBe(Math.min(2, LEVELS.length));
     expect(root.querySelector('.fg-undo b')!.textContent).toBe('撤销');
+    // A save from before stats existed has none, and gets none for the level it had already cleared.
+    const again = mount(store);
+    again.fg.start(1);
+    again.solveIt();
+    const save = store.values.get('save') as { best: Record<string, number>; stats: Record<string, { first?: unknown; attempts: number }> };
+    expect(save.best[LEVELS[0].id]).toBe(LEVELS[0].par);
+    expect(save.stats[LEVELS[0].id].first).toBeUndefined();
   });
 
   it('mounts, pauses, restarts and destroys cleanly', () => {
