@@ -26,9 +26,10 @@ import (
 var validGames = map[string]bool{"merge-2048": true, "block-drop": true, "snake": true, "mines": true, "solitaire": true, "sudoku": true, "word-grid": true, "memory": true, "stack": true, "flap": true, "breakout": true, "invaders": true, "runner": true, "platformer": true, "drive": true, "fruit-merge": true, "bubble": true, "hex-puzzle": true, "knife": true, "arena": true, "ashfall": true}
 
 type server struct {
-	db    *sql.DB
-	auth  authConfig
-	rooms *roomHub
+	db     *sql.DB
+	auth   authConfig
+	rooms  *roomHub
+	puzzle *puzzleStats
 }
 type authConfig struct{ issuer, clientID, secret, callback, frontend string }
 type profile struct {
@@ -72,6 +73,11 @@ func (s *server) routes() http.Handler {
 		s.rooms = newRoomHub()
 	}
 	s.rooms.routes(m)
+	if s.puzzle == nil {
+		s.puzzle = newPuzzleStats()
+	}
+	m.HandleFunc("POST /api/puzzle-stats", s.puzzleEvent)
+	m.HandleFunc("GET /api/puzzle-stats", s.puzzleSummary)
 	return security(m)
 }
 
@@ -81,7 +87,8 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, subject T
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS scores(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, game_slug TEXT NOT NULL, best_score INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user_id, game_slug));
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
-CREATE INDEX IF NOT EXISTS scores_rank ON scores(best_score DESC);`)
+CREATE INDEX IF NOT EXISTS scores_rank ON scores(best_score DESC);
+` + puzzleSchema)
 	return err
 }
 
