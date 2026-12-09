@@ -10,8 +10,10 @@
  *   - --proxy-server=direct:// keeps a system proxy from resolving names instead (with the rule above, a browser
  *     that still went through a proxy could reach nothing at all, so a mistake here fails closed);
  *   - a throwaway self-signed certificate serves that port, accepted through --ignore-certificate-errors;
- *   - behind it, games.integ.life is the production build in dist/, and games-api.integ.life is piped, request and
- *     answer untouched, to the local backend.
+ *   - behind it, games.integ.life is the production build in dist/, and games-api.integ.life is forwarded to the
+ *     local backend: each request is sent on with the method, path, headers and body it came with, and the
+ *     backend's status, headers and body go back as they are. The forwarder answers nothing itself, so the CORS
+ *     answers are the Go handler's.
  * So the page really is on the production origin, the gate opens the way it does for a visitor (the site's own
  * analytics start-up sets its flag), and the browser does its own CORS preflight and POST against the real Go
  * handler. A visitor cannot do this to the real site: it takes launch flags on their own browser, and then their

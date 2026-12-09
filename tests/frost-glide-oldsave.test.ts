@@ -14,11 +14,15 @@ vi.mock('../src/games/frost-glide/report', async (original) => {
   return { ...real, createReporter: (saved: () => void, deps: ReportDeps = {}) => real.createReporter(saved, { base: 'https://api.test', ...deps, win: win as unknown as ReportDeps['win'], fetch: gate.fetch as typeof fetch }) };
 });
 
-/** The old build's levels in its own order: id, par (commit 9b4cb83) and where the board sits now. */
-const OLD: [id: string, par: number, now: string][] = [
-  ['61apve', 4, '1-1'], ['jnmtzl', 6, '1-3'], ['18g3iq4', 9, '1-8'], ['1uxy5rv', 8, '2-1'], ['1u18u3k', 11, '2-8'],
-  ['1q0aiqz', 13, '2-10'], ['f1ua8a', 6, '3-1'], ['6m0i0z', 12, '4-4'], ['1tz6xy7', 14, '4-7'], ['riwkt2', 18, '5-10']
-];
+/**
+ * The old build's levels in its own order: id and par (commit 9b4cb83). On 2026-12-09 they sat at 1-1, 1-3, 1-8, 2-1,
+ * 2-8, 2-10, 3-1, 4-4, 4-7 and 5-10; the tests work the places out from the set, so a re-order does not break them.
+ */
+const OLD: [id: string, par: number][] = [['61apve', 4], ['jnmtzl', 6], ['18g3iq4', 9], ['1uxy5rv', 8], ['1u18u3k', 11], ['1q0aiqz', 13], ['f1ua8a', 6], ['6m0i0z', 12], ['1tz6xy7', 14], ['riwkt2', 18]];
+/** What the skip rule should open for a set of cleared ids: every cleared level, and the first three uncleared. */
+const expectOpen = (cleared: Set<string>) => { const firstThree = LEVELS.filter(l => !cleared.has(l.id)).slice(0, 3); return LEVELS.filter(l => cleared.has(l.id) || firstThree.includes(l)).map(levelCode); };
+const ids = (count: number) => new Set(OLD.slice(0, count).map(o => o[0]));
+const firstUncleared = (cleared: Set<string>) => LEVELS.find(l => !cleared.has(l.id))!;
 const oldSave = (count: number) => {
   const store = storage();
   // At par, one over, twice par: three, two and one star.
@@ -33,21 +37,21 @@ afterEach(() => { gate.fetch = undefined; restore(); });
 describe('frost glide: a save from the 10-level build', () => {
   it('still finds its ten boards in the set of 50, by the same ids and pars', () => {
     expect(PRODUCTION_HOST).toBe('games.integ.life');
-    for (const [id, par, now] of OLD) {
-      const lv = levelById(id);
-      expect(lv && [levelCode(lv), lv.par], id).toEqual([now, par]);
-    }
+    for (const [id, par] of OLD) expect(levelById(id)?.par, id).toBe(par);
+    expect(new Set(OLD.map(o => levelById(o[0])!.index)).size).toBe(10);
+    expect(LEVELS).toHaveLength(50);
   });
 
   it('keeps all ten clears and their stars, resumes on the first level still to clear and opens what the skip rule allows', () => {
     const m = mount(oldSave(10));
-    expect(m.fg.code).toBe('1-2');
+    expect(m.fg.code).toBe(levelCode(firstUncleared(ids(10))));
     // Every cleared level stays open, wherever it sits; of the rest, the first three uncleared ones.
-    expect(codes(m.fg.open)).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '1-8', '2-1', '2-8', '2-10', '3-1', '4-4', '4-7', '5-10']);
+    expect(codes(m.fg.open)).toEqual(expectOpen(ids(10)));
+    expect(m.fg.open).toHaveLength(13);
     expect(m.saved().stats).toEqual({}); // the save is rewritten with an empty stats map, nothing else lost
     expect(Object.keys(m.saved().best)).toHaveLength(10);
     const rows = m.fg.stats().levels;
-    expect(rows.filter(r => r.cleared).map(r => r.level)).toEqual(OLD.map(o => o[2]));
+    expect(rows.filter(r => r.cleared).map(r => r.id).sort()).toEqual(OLD.map(o => o[0]).sort());
     expect(rows.filter(r => r.cleared && (r.first || r.open || r.attempts))).toEqual([]); // cleared before stats existed: no record of any kind
     m.key('l');
     expect(m.fg.screen).toBe('menu');
@@ -61,21 +65,21 @@ describe('frost glide: a save from the 10-level build', () => {
     m.q('[data-act=stats]')!.click();
     const table = m.all('.fg-table tbody tr').map(r => [...r.children].map(c => c.textContent));
     expect(table).toHaveLength(50);
-    expect(table[0]).toEqual(['1-1', '4', '4', '–', '–', '–', '–', '–']);
-    expect(table[49]).toEqual(['5-10', '18', '18', '–', '–', '–', '–', '–']);
+    // An old clear shows its best moves and no time, hints, undos, resets or tries.
+    for (const [id, par] of OLD) { const lv = levelById(id)!; expect(table[lv.index], id).toEqual([levelCode(lv), String(par), String(m.saved().best[id]), '–', '–', '–', '–', '–']); }
   });
 
   it('gives the next clear a first-clear record and reports it; an old clear played again gets neither', async () => {
     const f = vi.fn(async (..._request: unknown[]) => ({ status: 204 }) as Response); gate.fetch = f;
     const m = mount(oldSave(10));
-    const fresh = LEVELS[1];
+    const fresh = firstUncleared(ids(10));
     m.solveIt();
     expect(m.fg.won).toBe(true);
     await tick();
     expect(m.saved().stats![fresh.id]).toMatchObject({ attempts: 1, first: { moves: fresh.par, attempts: 1, hints: 0, undos: 0, resets: 0 }, sent: { start: true, clear: true } });
     expect(bodies(f).map(b => [b.level, b.event])).toEqual([[fresh.id, 'start'], [fresh.id, 'clear']]);
-    // 1-8 was cleared in the old build at twice par. Beating it now improves the best and counts a try; it has no
-    // first clear to record (its real first clear was not measured) and nothing is sent for it.
+    // Old level 3 was cleared in the old build at twice par. Beating it now improves the best and counts a try; it
+    // has no first clear to record (its real first clear was not measured) and nothing is sent for it.
     const old = levelById('18g3iq4')!;
     expect(m.saved().best[old.id]).toBe(18);
     m.fg.start(old.index + 1); m.solveIt();
@@ -83,13 +87,15 @@ describe('frost glide: a save from the 10-level build', () => {
     expect(m.saved().best[old.id]).toBe(9);
     expect(m.saved().stats![old.id]).toEqual({ attempts: 1, ms: 0, hints: 0, undos: 0, resets: 0 });
     expect(f).toHaveBeenCalledTimes(2);
-    // "Next" from that island does not lead into the locked stretch behind it.
+    // "Next" from that island does not lead into a locked stretch behind it.
     m.key('Enter'); m.key('Enter');
-    expect(m.fg.code).toBe('1-4');
+    expect(m.fg.screen).toBe('play');
+    expect(m.fg.open).toContain(m.fg.level);
     // A reload keeps it all and sends nothing again.
+    const resume = levelCode(firstUncleared(new Set([...ids(10), fresh.id])));
     m.ctl.destroy();
     const again = mount(m.store);
-    expect(again.fg.code).toBe('1-4');
+    expect(again.fg.code).toBe(resume);
     again.fg.start(old.index + 1); again.fg.start(fresh.index + 1);
     await tick();
     expect(f).toHaveBeenCalledTimes(2);
@@ -98,11 +104,12 @@ describe('frost glide: a save from the 10-level build', () => {
 
   it('takes a save with only the first three old levels cleared', () => {
     const m = mount(oldSave(3));
-    expect(m.fg.code).toBe('1-2');
-    expect(codes(m.fg.open)).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '1-8']);
+    const first = firstUncleared(ids(3));
+    expect(m.fg.code).toBe(levelCode(first));
+    expect(codes(m.fg.open)).toEqual(expectOpen(ids(3)));
+    expect(m.fg.open).toHaveLength(6);
     m.solveIt(); m.key('Enter'); m.key('Enter');
-    expect(m.fg.code).toBe('1-3'); // cleared long ago, but Next is simply the next level in play order
-    m.solveIt(); m.key('Enter'); m.key('Enter');
-    expect(m.fg.code).toBe('1-4');
+    expect(m.fg.level).toBe(first.index + 2); // Next is simply the next level in play order, cleared long ago or not
+    expect(m.fg.open).toContain(m.fg.level);
   });
 });

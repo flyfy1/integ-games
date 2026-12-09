@@ -385,14 +385,14 @@ behind on the server as a retired board.
    level's first-clear record. Time runs from the moment the level is on screen and playable, so thinking before the
    first slide counts; it stops while a menu, the stats view or the win card is over the board, while the tab is
    hidden or the game paused, and at 30 minutes per level. An attempt starts with the first slide after the level is
-   opened, reset or won: a level that was only looked at has time and no attempt. Copy puts the table on the
-   clipboard as JSON.
+   opened, reset or won: a level that was only looked at (for a second or more) has time and no attempt, and one
+   passed through faster leaves no record. Copy puts the table on the clipboard as JSON.
 2. **Anonymous reports** (`report.ts` → `POST /api/puzzle-stats`, `backend/puzzle_stats.go`). Two events per level
    per device: `start` at the first slide on a level not cleared yet, and `clear` at the first clear, carrying that
    first-clear record (moves, ms, hints, undos, resets) and the par. No account, cookie or device id is sent, so two
    events cannot be tied to one player. They leave only from `https://games.integ.life` with the site analytics
    started, which leaves out localhost, previews, embeds and the owner's `?internal=1` devices. An event the backend
-   did not take is tried again on later page loads, three times at most.
+   did not take is tried again on later page loads: three requests in all, then it is given up.
 3. **The readout** (`scripts/frost-glide-stats.ts`) prints the server's aggregate in play order beside the model
    score, lists the levels whose measured rank is far from their place in play order, and names ids the server has
    that the set does not:

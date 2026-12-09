@@ -8,7 +8,7 @@ import { createRenderer } from './render';
 import { clearPayload, createReporter, startPayload } from './report';
 import { DXY, parseLevel, slide, solve, starsFor, startState, type Dir, type Level, type State } from './rules';
 import { analyze, distanceOf, hintFrom, type Analysis } from './solver';
-import { clock, createTracker, emptyStat, sanitizeStats, statsExport, statsRows, type LevelStat, type Stats, type Tracker } from './stats';
+import { clock, createTracker, emptyStat, LOOK_MS, sanitizeStats, statsExport, statsRows, type LevelStat, type Stats, type Tracker } from './stats';
 import { STYLES } from './styles';
 
 /**
@@ -152,8 +152,11 @@ export const frostGlide: GameModule = {
     const syncClock = () => play?.tracker?.setActive(!destroyed && !paused && card.hidden && !(typeof document !== 'undefined' && document.hidden));
     /** A level's record joins the save the first time something happens on it. */
     const keep = (p: Play) => { if (p.stat && p.level.index >= 0) save.stats[p.level.id] = p.stat; };
-    /** Brings the record of the level on screen up to now. Time spent looking at a level is kept too, slide or no slide. */
-    const settle = () => { if (!play?.tracker || !play.stat) return false; play.tracker.flush(); if (play.stat.ms > 0) keep(play); return !!save.stats[play.level.id]; };
+    /**
+     * Brings the record of the level on screen up to now. Time spent looking at a level is kept too, slide or no
+     * slide, once it comes to a second: a level merely passed through on the way to another leaves no record.
+     */
+    const settle = () => { if (!play?.tracker || !play.stat) return false; play.tracker.flush(); if (play.stat.ms >= LOOK_MS) keep(play); return !!save.stats[play.level.id]; };
     const saveStats = () => { if (settle()) writeSave(); };
     const onHidden = () => { syncClock(); saveStats(); };
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onHidden);

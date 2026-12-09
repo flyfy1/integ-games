@@ -15,11 +15,13 @@
  * Time is active time on the level, thinking included: it runs from the moment the level is on screen and playable,
  * before any slide, for as long as it stays so (no menu, stats view or win card over it, the tab visible, the game
  * not paused), on every visit until the first clear. A level's total stops at 30 minutes. Looking is not an attempt:
- * a level that was only studied has time and no attempts, and no `start` is reported for it.
+ * a level that was only studied (for a second or more) has time and no attempts, and no `start` is reported for it.
  */
 import { levelCode, type LevelDef } from './levels';
 
 export const MAX_MS = 30 * 60 * 1000;
+/** A level that was only looked at gets a record once it was on screen this long (the shell decides, see index.ts). */
+export const LOOK_MS = 1000;
 export type Effort = { ms: number; hints: number; undos: number; resets: number };
 export type FirstClear = Effort & { moves: number; attempts: number };
 export type LevelStat = Effort & { attempts: number; first?: FirstClear; sent?: { start?: true; clear?: true }; tries?: { start?: number; clear?: number } };

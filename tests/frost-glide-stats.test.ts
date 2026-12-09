@@ -359,8 +359,10 @@ describe('frost glide stats: through the game', () => {
     clockAt();
     const f = answer(204); gate.win = prodWin(); gate.fetch = f;
     const m = mount();
-    t = 800; m.ctl.pause(); m.ctl.resume(); // the level was looked at and its time written down
-    expect(m.saved().stats![id(1)]).toEqual({ attempts: 0, ms: 800, hints: 0, undos: 0, resets: 0 });
+    t = 999; m.ctl.pause(); m.ctl.resume();
+    expect(m.saved().stats).toEqual({}); // under a second on screen: passed through, no record
+    t = 1000; m.ctl.pause(); m.ctl.resume(); // the level was looked at and its time written down
+    expect(m.saved().stats![id(1)]).toEqual({ attempts: 0, ms: 1000, hints: 0, undos: 0, resets: 0 });
     expect(f).not.toHaveBeenCalled(); // a level merely displayed is not an attempt: nothing is sent
     t = 1000; m.key('ArrowRight');
     expect(bodies(f)).toEqual([{ game: 'frost-glide', level: id(1), event: 'start', par: 2 }]);
