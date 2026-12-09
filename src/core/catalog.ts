@@ -21,7 +21,7 @@ export const catalog: readonly CatalogGame[] = catalogRows.map(([slug, title, ca
 export const noControllerSlugs: ReadonlySet<string> = new Set(['midnight-kitchen', 'ant-raid', 'lantern-works', 'capital-quiz', 'pebble-putt']);
 export function showsController(slug: string): boolean { return !noControllerSlugs.has(slug); }
 
-export const featuredSlugs = ['shove-pond', 'tide-bell', 'pebble-putt', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'ashfall', 'pelican-bike', 'tank-brawl-opus', 'arena', 'block-drop', 'fruit-merge', 'merge-2048', 'capital-quiz', 'tank-clash', 'pad-pals'] as const;
+export const featuredSlugs = ['shove-pond', 'tide-bell', 'frost-glide', 'pebble-putt', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'ashfall', 'pelican-bike', 'tank-brawl-opus', 'arena', 'block-drop', 'fruit-merge', 'merge-2048', 'capital-quiz', 'tank-clash', 'pad-pals'] as const;
 const featuredSet = new Set<string>(featuredSlugs);
 
 export function isListed(slug: string): boolean { return featuredSet.has(slug); }
@@ -29,7 +29,8 @@ export function isListed(slug: string): boolean { return featuredSet.has(slug); 
 /** Card lines with a voice for the polished games; every other card shows its mechanic. */
 export const taglines: Readonly<Record<string, string>> = {
   'shove-pond': 'Friendship-tested. Results vary.',
-  'tide-bell': 'A raincoat, a bell, and a sea that does as it is told.'
+  'tide-bell': 'A raincoat, a bell, and a sea that does as it is told.',
+  'frost-glide': 'A small lantern on a big lake. It stops when the ice says so.'
 };
 
 const NUMBER_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];

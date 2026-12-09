@@ -73,3 +73,18 @@ Limits:
 - Balance is script-tuned and bot-tuned only, with no human playtest.
 - Audio was never heard by ear.
 - It has not been tried on a physical phone or controller.
+
+## Frost Glide (2026-12-09)
+
+New seventeenth listed game (Puzzle & Strategy, after Tide Bell): a sliding-maze puzzle ported from a single-file prototype. A lantern spirit slides on ice until something stops it; ten levels add star shards (collect them all to open the light gate) and switches that swap amber and violet gates. Undo, reset (itself undoable), a solver hint, an "out of reach" notice, three stars per level (par, within 1.5 × par, any clear), level list, EN/zh, keyboard, swipe, tap-a-side, and a gamepad profile.
+
+Evidence:
+- `tests/frost-glide-rules.test.ts`: direct rule tests (stops at walls, shard pickup, gate swap mid-slide, closed exit passed over, open exit stops you), and for every shipped level: solvable, stored par equals the solver's optimum, the solution wins when replayed, levels with a switch are unsolvable without it, and the hint always lowers the distance to the gate by one. Nothing in the tests names a level, a par or a solution, so the set in `levels.ts` can be replaced as data.
+- `tests/frost-glide-shell.test.ts`: every level cleared through the mounted game from key events, saves, unlocks, reports, lifecycle, queued input under animation, language switch, controller profile.
+- The ported `slide` and `solve` were compared with the prototype's own code on every reachable state of the ten levels (2,587 states): no difference.
+- `scripts/frost-glide-playtest.mjs` cleared all ten levels at par through the real UI with keyboard (desktop 1280×900) and with real touch swipes (360×640, Pixel 7 and iPhone 13 emulation in Chromium), then checked the level list, the language switch, hint, undo, and that progress survives a reload.
+
+Limits:
+- Audio was never heard by ear, and no physical phone or controller was used; the gamepad profile is unit-tested only.
+- Levels and pars come from the prototype's generator and solver; no human playtest of difficulty.
+- Cover and icon were captured under reduced motion, so they show no trail or particles.

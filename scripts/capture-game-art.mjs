@@ -17,14 +17,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outputDir = path.join(root, 'public', 'game-art');
 const slugs = [
   'merge-2048', 'block-drop', 'snake', 'mines', 'solitaire', 'sudoku', 'word-grid', 'memory', 'stack', 'flap',
-  'breakout', 'invaders', 'runner', 'platformer', 'drive', 'fruit-merge', 'bubble', 'hex-puzzle', 'knife', 'arena', 'ashfall', 'pad-pals', 'tank-clash', 'tank-brawl-opus', 'pelican-bike', 'capital-quiz', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'tide-bell', 'shove-pond', 'pebble-putt'
+  'breakout', 'invaders', 'runner', 'platformer', 'drive', 'fruit-merge', 'bubble', 'hex-puzzle', 'knife', 'arena', 'ashfall', 'pad-pals', 'tank-clash', 'tank-brawl-opus', 'pelican-bike', 'capital-quiz', 'midnight-kitchen', 'lantern-works', 'ant-raid', 'tide-bell', 'shove-pond', 'pebble-putt', 'frost-glide'
 ];
 const selectedSlugs = process.env.ONLY ? process.env.ONLY.split(',').filter((slug) => slugs.includes(slug)) : slugs;
 if (!selectedSlugs.length) throw new Error('ONLY did not contain a known game slug');
 
 const framing = {
   'merge-2048': { fit: 'contain', position: 'center center' },
-  'midnight-kitchen': { iconPosition: '2% center' }, 'shove-pond': { position: 'center 50%', iconPosition: 'center center' }, 'tide-bell': { position: 'center center', iconPosition: 'center center' }, 'ant-raid': { position: 'center center', iconPosition: '64% center' }, 'lantern-works': { position: 'center 55%', iconPosition: 'center center' }, 'block-drop': { fit: 'contain', position: 'center center', iconPosition: 'center 70%' }, 'capital-quiz': { fit: 'contain', position: 'center center', iconPosition: 'center 38%' }, 'pelican-bike': { position: 'center 60%', iconPosition: '18% 80%' }, snake: { position: 'center 58%' }, mines: { position: 'center center' },
+  'midnight-kitchen': { iconPosition: '2% center' }, 'shove-pond': { position: 'center 50%', iconPosition: 'center center' }, 'tide-bell': { position: 'center center', iconPosition: 'center center' }, 'frost-glide': { fit: 'contain', position: 'center center', iconPosition: 'center center' }, 'ant-raid': { position: 'center center', iconPosition: '64% center' }, 'lantern-works': { position: 'center 55%', iconPosition: 'center center' }, 'block-drop': { fit: 'contain', position: 'center center', iconPosition: 'center 70%' }, 'capital-quiz': { fit: 'contain', position: 'center center', iconPosition: 'center 38%' }, 'pelican-bike': { position: 'center 60%', iconPosition: '18% 80%' }, snake: { position: 'center 58%' }, mines: { position: 'center center' },
   solitaire: { position: 'center 42%' }, sudoku: { position: 'center 48%' }, 'word-grid': { position: 'center 44%' }, memory: { position: 'center 52%' },
   stack: { position: 'center 84%' }, flap: { position: 'center 52%' }, breakout: { position: 'center 36%' }, invaders: { position: 'center 20%' },
   runner: { position: 'center 84%', delay: 900 }, platformer: { position: 'center 70%' }, drive: { position: 'center 56%' },
@@ -58,6 +58,19 @@ const safeInteraction = {
       const el = document.querySelector(selector);
       el.__tb.start('4-5');
       for (const d of 'DRRDDRUURRLLDLUDDR') el.dispatchEvent(new KeyboardEvent('keydown', { key: { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight' }[d], bubbles: true }));
+    }, root);
+    await page.waitForTimeout(400);
+  },
+  // Frost Glide: the last level part-way through its shortest solution (shards and gates in play), with the HUD hidden.
+  'frost-glide': async (page) => {
+    const root = '[data-frost-glide]';
+    await page.waitForFunction((selector) => !!document.querySelector(selector)?.__fg, root);
+    await page.addStyleTag({ content: '.fg-head,.fg-bar,.fg-banner{display:none!important}' });
+    await page.evaluate((selector) => {
+      const el = document.querySelector(selector), fg = el.__fg;
+      fg.start(fg.total);
+      const moves = fg.solution();
+      for (const d of moves.slice(0, Math.floor(moves.length * 0.4))) el.dispatchEvent(new KeyboardEvent('keydown', { key: { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight' }[d], bubbles: true }));
     }, root);
     await page.waitForTimeout(400);
   },
@@ -276,6 +289,7 @@ try {
       : slug === 'tide-bell' ? await page.screenshot({ type: 'png', clip: await page.evaluate(() => document.querySelector('[data-tide-bell]').__tb.clip(5, 2, 1.6, -0.1)) })
       : slug === 'shove-pond' ? await page.screenshot({ type: 'png', clip: await page.evaluate(() => document.querySelector('[data-shove-pond]').__sp.clip()) })
       : slug === 'pebble-putt' ? await pebblePuttIcon(page)
+      : slug === 'frost-glide' ? await page.screenshot({ type: 'png', clip: await page.evaluate(() => { const fg = document.querySelector('[data-frost-glide]').__fg; return fg.clip(fg.state.x, fg.state.y, 2.4); }) })
       : (slug === 'fruit-merge' || slug === 'midnight-kitchen') ? await readFile(coverPath) : source;
     await writeComposite(composer, iconSource, path.join(outputDir, `${slug}-icon.jpg`), 96, 96, { icon: true, position: slug === 'fruit-merge' || slug === 'ant-raid' ? 'center center' : frame.iconPosition ?? frame.position, mime: (slug === 'fruit-merge' || slug === 'midnight-kitchen') ? 'image/jpeg' : 'image/png' });
     console.log(`Captured ${slug}`);

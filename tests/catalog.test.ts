@@ -3,8 +3,8 @@ import { arcade, catalog, categoryInfo, countWord, featuredSlugs, findGame, game
 
 describe('arcade catalog', () => {
   it('contains exactly the 30 launch cabinets with unique slugs', () => {
-    expect(catalog).toHaveLength(32);
-    expect(new Set(catalog.map((game) => game.slug)).size).toBe(32);
+    expect(catalog).toHaveLength(33);
+    expect(new Set(catalog.map((game) => game.slug)).size).toBe(33);
   });
 
   it('spells the arcade count instead of typing it', () => {
@@ -19,8 +19,8 @@ describe('arcade catalog', () => {
 
   it('lists the featured cabinets in order and keeps the rest installed but hidden', () => {
     expect(arcade.map((game) => game.slug)).toEqual([...featuredSlugs]);
-    expect(arcade).toHaveLength(16);
-    expect(new Set(featuredSlugs).size).toBe(16);
+    expect(arcade).toHaveLength(17);
+    expect(new Set(featuredSlugs).size).toBe(17);
     expect(isListed('ashfall')).toBe(true);
     expect(isListed('snake')).toBe(false);
     expect(findGame('snake')?.title).toBe('Neon Snake');
