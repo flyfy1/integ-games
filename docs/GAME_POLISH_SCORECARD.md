@@ -81,7 +81,7 @@ New seventeenth listed game (Puzzle & Strategy, after Tide Bell): a sliding-maze
 Evidence:
 - `tests/frost-glide-rules.test.ts`: direct rule tests (stops at walls, shard pickup, gate swap mid-slide, closed exit passed over, open exit stops you), and for every shipped level: solvable, stored par equals the solver's optimum, the solution wins when replayed, levels with a switch are unsolvable without it, and the hint always lowers the distance to the gate by one. Nothing in the tests names a level, a par or a solution, so the set in `levels.ts` can be replaced as data.
 - `tests/frost-glide-shell.test.ts`: every level cleared through the mounted game from key events, saves, unlocks, reports, lifecycle, queued input under animation, language switch, controller profile.
-- The ported `slide` and `solve` were compared with the prototype's own code on every reachable state of the ten levels (2,587 states): no difference.
+- The ported `slide` and `solve` were compared with the prototype's own code on every reachable state of the original ten-level set (2,587 states; the level set was retuned afterwards and is covered by the unit tests): no difference.
 - `scripts/frost-glide-playtest.mjs` cleared all ten levels at par through the real UI with keyboard (desktop 1280×900) and with real touch swipes (360×640, Pixel 7 and iPhone 13 emulation in Chromium), then checked the level list, the language switch, hint, undo, and that progress survives a reload.
 
 Limits:
