@@ -148,11 +148,13 @@ export const frostGlide: GameModule = {
 
     // ---------------------------------------------------------------- stats (stats.ts) and the anonymous reports (report.ts)
     const reporter = createReporter(() => { if (!destroyed) writeSave(); });
-    /** The clock of the level on screen runs only while it is really being played. */
+    /** The clock of the level on screen runs while it can be played: thinking counts, a card over the board does not. */
     const syncClock = () => play?.tracker?.setActive(!destroyed && !paused && card.hidden && !(typeof document !== 'undefined' && document.hidden));
-    /** A level's record joins the save the first time something happens on it, so merely opening a level stores nothing. */
+    /** A level's record joins the save the first time something happens on it. */
     const keep = (p: Play) => { if (p.stat && p.level.index >= 0) save.stats[p.level.id] = p.stat; };
-    const saveStats = () => { if (!play?.tracker) return; play.tracker.flush(); if (save.stats[play.level.id]) writeSave(); };
+    /** Brings the record of the level on screen up to now. Time spent looking at a level is kept too, slide or no slide. */
+    const settle = () => { if (!play?.tracker || !play.stat) return false; play.tracker.flush(); if (play.stat.ms > 0) keep(play); return !!save.stats[play.level.id]; };
+    const saveStats = () => { if (settle()) writeSave(); };
     const onHidden = () => { syncClock(); saveStats(); };
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('pagehide', onHidden);
@@ -160,7 +162,7 @@ export const frostGlide: GameModule = {
 
     function startLevel(lv: LevelDef) {
       closeCard(); hideBanner(); clearTimers();
-      play?.tracker?.flush(); // the level being left keeps its time (written with the save just below)
+      saveStats(); // the level being left keeps its time
       const board = parseLevel(lv.rows);
       const start = startState(board);
       const stat = lv.index >= 0 ? save.stats[lv.id] ?? emptyStat() : null;
@@ -369,7 +371,7 @@ export const frostGlide: GameModule = {
       openCard(box, 'menu');
     }
     /** The owner's readout: what this device did on every level, with a Copy button for the whole table as JSON. */
-    const statsData = () => { play?.tracker?.flush(); return statsExport(statsRows(LEVELS, save.best, save.stats)); };
+    const statsData = () => { settle(); return statsExport(statsRows(LEVELS, save.best, save.stats)); };
     function showStats() {
       const rows = statsData().levels;
       const box = h('div', { class: 'fg-panel stats' });

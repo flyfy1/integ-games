@@ -372,3 +372,58 @@ Columns: walk = the random walker's expected moves; tricks and bits as defined a
 - scores: 7, 9, 12, 18, 22, 24, 26, 32, 37, 40, 16, 21, 25, 32, 37, 43, 58, 51, 53, 64, 20, 30, 34, 39, 44, 51, 55, 59, 62, 67, 40, 50, 55, 58, 64, 68, 71, 78, 81, 85, 70, 63, 76, 71, 77, 85, 91, 96, 98, 103
 - pars: 4, 3, 6, 8, 7, 10, 6, 9, 11, 10, 8, 5, 9, 8, 8, 14, 8, 11, 13, 13, 6, 7, 6, 12, 6, 8, 13, 10, 14, 12, 7, 13, 13, 12, 14, 12, 14, 13, 18, 19, 13, 13, 14, 12, 18, 17, 15, 19, 16, 18
 - par/score over the set: Pearson 0.88, Spearman 0.87
+
+## Measuring real difficulty
+
+The score above is a model. Three things measure what players actually do, and they share one vocabulary: a level
+is named by its **id, a hash of its rows** (`levelId` in `levels.ts`), not by its place. Moving a level to another
+chapter keeps its numbers; changing one tile of it makes a new id that starts from nothing, and the old id stays
+behind on the server as a retired board.
+
+1. **The Stats view in the game** (level list → Stats; `stats.ts`). One device, kept in the game's save. Per level:
+   attempts, and up to the first clear the active time, hints, undos and resets; the first clear freezes them as that
+   level's first-clear record. Time runs from the moment the level is on screen and playable, so thinking before the
+   first slide counts; it stops while a menu, the stats view or the win card is over the board, while the tab is
+   hidden or the game paused, and at 30 minutes per level. An attempt starts with the first slide after the level is
+   opened, reset or won: a level that was only looked at has time and no attempt. Copy puts the table on the
+   clipboard as JSON.
+2. **Anonymous reports** (`report.ts` → `POST /api/puzzle-stats`, `backend/puzzle_stats.go`). Two events per level
+   per device: `start` at the first slide on a level not cleared yet, and `clear` at the first clear, carrying that
+   first-clear record (moves, ms, hints, undos, resets) and the par. No account, cookie or device id is sent, so two
+   events cannot be tied to one player. They leave only from `https://games.integ.life` with the site analytics
+   started, which leaves out localhost, previews, embeds and the owner's `?internal=1` devices. An event the backend
+   did not take is tried again on later page loads, three times at most.
+3. **The readout** (`scripts/frost-glide-stats.ts`) prints the server's aggregate in play order beside the model
+   score, lists the levels whose measured rank is far from their place in play order, and names ids the server has
+   that the set does not:
+
+   ```sh
+   npx vite-node scripts/frost-glide-stats.ts                          # the production API
+   npx vite-node scripts/frost-glide-stats.ts -- http://127.0.0.1:8177 # a local backend
+   npx vite-node scripts/frost-glide-stats.ts -- copied.json           # one device: the Stats view's Copy
+   npx vite-node scripts/frost-glide-stats.ts -- copied.json --min 1 --far 2
+   ```
+
+   Observed difficulty there is the median time to the first clear, ties split by the lower clear rate
+   (clears ÷ starts). Only levels with at least `--min` first clears (default 5) are ranked, and a level's place in
+   play order is counted among those levels only. Both numbers come from players who got through, so a level many
+   give up on looks easier by time than it is: read the clear rate beside it. A rate can pass 100%, because the two
+   events are sent separately.
+
+What the numbers cannot say:
+
+- **A level cleared before stats existed never gets a first-clear record**, on the device or on the server. Its
+  real first clear was not measured, so the game records only later attempts for it and reports nothing. This covers
+  every clear in a save from the 10-level build (now 1-1, 1-3, 1-8, 2-1, 2-8, 2-10, 3-1, 4-4, 4-7, 5-10).
+- Time is time with the level on screen, not attention: someone who leaves the tab open and visible is counted
+  until the 30-minute stop. Use the median, as the readout does.
+- Until 2026-12-09 the clock started at the first slide of a visit. That build was never published; first-clear
+  records it wrote (a browser that played it on a dev server) lack the thinking time and stay as they are.
+- Bots and curious people can post to a public endpoint. The backend bounds each number and the row counts; the
+  readout shows junk ids apart, but junk posted under a real id is not detectable.
+
+Checks that join the two halves (both need a backend started locally, neither touches production):
+`scripts/frost-glide-report-check.ts` sends the events the game builds from node and compares the aggregate;
+`scripts/frost-glide-report-roundtrip.mjs` plays a level in a real browser on the production origin, mapped to this
+machine, and checks the preflight, the two POSTs and the row. `scripts/frost-glide-oldsave-probe.mjs` opens the game
+with a save from the 10-level build.

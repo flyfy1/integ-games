@@ -12,8 +12,10 @@
  *   sent                        which anonymous events the backend took (204), so a reload does not send them again
  *   tries                       how many page loads sent each event; after three without a 204 it is given up
  *
- * Time is active play time: from the first slide of a visit to the level, while the level is on screen (no menu or
- * win card over it), the tab is visible and the game is not paused. A level's total stops at 30 minutes.
+ * Time is active time on the level, thinking included: it runs from the moment the level is on screen and playable,
+ * before any slide, for as long as it stays so (no menu, stats view or win card over it, the tab visible, the game
+ * not paused), on every visit until the first clear. A level's total stops at 30 minutes. Looking is not an attempt:
+ * a level that was only studied has time and no attempts, and no `start` is reported for it.
  */
 import { levelCode, type LevelDef } from './levels';
 
@@ -51,7 +53,10 @@ export type Tracker = {
   /** A slide was made. True when it started a new attempt. */
   move(): boolean;
   undo(): void; reset(): void; hint(): void;
-  /** The level is being played right now (on screen, tab visible, not paused) or not: the clock follows. */
+  /**
+   * The level is on screen and playable right now (no card over it, tab visible, not paused) or not: the clock
+   * follows, whether or not a slide has been made. A new tracker is not active until it is told so.
+   */
   setActive(on: boolean): void;
   /** Adds the time since the last flush to the record (call before saving). */
   flush(): void;
@@ -67,7 +72,7 @@ export type Tracker = {
  */
 export function createTracker(stat: LevelStat, cleared: boolean, now: () => number): Tracker {
   let counting = !cleared && !stat.first;
-  let inAttempt = false, begun = false, active = true;
+  let inAttempt = false, active = false;
   let since: number | null = null;
   const flush = () => {
     if (since === null) return;
@@ -80,7 +85,6 @@ export function createTracker(stat: LevelStat, cleared: boolean, now: () => numb
     move() {
       const fresh = !inAttempt;
       if (fresh) { inAttempt = true; stat.attempts++; }
-      if (!begun) { begun = true; if (active) since = now(); }
       return fresh;
     },
     undo() { if (counting) stat.undos++; },
@@ -90,12 +94,12 @@ export function createTracker(stat: LevelStat, cleared: boolean, now: () => numb
       if (on === active) return;
       if (!on) { flush(); since = null; }
       active = on;
-      if (on && begun) since = now();
+      if (on) since = now();
     },
     flush,
     win(moves) {
       flush();
-      since = null; begun = false; inAttempt = false;
+      inAttempt = false;
       if (!counting) return null;
       counting = false;
       stat.first = { moves, attempts: Math.max(1, stat.attempts), ms: stat.ms, hints: stat.hints, undos: stat.undos, resets: stat.resets };

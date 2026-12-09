@@ -121,7 +121,7 @@ export const CHAPTER_DATA: ChapterData[] = [
       },
       {
         rows: ['##########', '#.....#..#', '#........#', '#*..#....#', '##..S....#', '##...E...#', '#........#', '#....*...#', '#.*..#*..#', '##########'], par: 13,
-        name: { en: 'The Long Way', zh: '绕远路' }, icon: 'hint',
+        name: { en: 'The Long Way', zh: '绕远路' }, icon: 'gem',
         tip: {
           en: 'The shortest route often takes a detour: four shards, and the order is everything.',
           zh: '最短的路往往要“多绕一下”：四颗星屑，顺序决定一切。'

@@ -24,30 +24,39 @@ const id = (n: number) => LEVELS[n - 1].id;
 afterEach(() => { gate.win = undefined; gate.fetch = undefined; delete (document as unknown as Record<string, unknown>).hidden; vi.unstubAllGlobals(); restore(); });
 
 describe('frost glide stats: the tracker', () => {
-  const at = () => { let now = 0; const stat = emptyStat(); return { stat, tr: createTracker(stat, false, () => now), go: (ms: number) => { now += ms; } }; };
+  /** A tracker on a fresh record; `shown` puts the level on screen at once, as the shell does when it can be played. */
+  const at = (shown = true) => { let now = 0; const stat = emptyStat(), tr = createTracker(stat, false, () => now); if (shown) tr.setActive(true); return { stat, tr, go: (ms: number) => { now += ms; } }; };
 
-  it('counts time from the first slide, and only while the level is being played', () => {
-    const { stat, tr, go } = at();
-    go(5000); // looking at the board before the first slide is not play time
+  it('counts time from the moment the level can be played, thinking included, and only while it can', () => {
+    const { stat, tr, go } = at(false);
+    go(3000); tr.flush(); // a new tracker waits to be told the level is on screen
+    expect(stat.ms).toBe(0);
+    tr.setActive(true);
+    go(5000); // studying the board before the first slide: counted, it is the best sign of a hard level
+    tr.flush(); expect(stat.ms).toBe(5000);
+    expect(stat.attempts).toBe(0); // but looking is not an attempt
     expect(tr.move()).toBe(true);
     go(1000); tr.setActive(false); // paused, hidden or a menu over the board
     go(60000); tr.setActive(true);
     go(2000); tr.setActive(false); tr.setActive(false); // told twice: counted once
     go(9000); tr.setActive(true); tr.setActive(true);
     go(500); tr.flush();
-    expect(stat.ms).toBe(3500);
+    expect(stat.ms).toBe(8500);
     go(250);
-    expect(tr.win(7)).toEqual({ moves: 7, attempts: 1, ms: 3750, hints: 0, undos: 0, resets: 0 });
+    expect(tr.win(7)).toEqual({ moves: 7, attempts: 1, ms: 8750, hints: 0, undos: 0, resets: 0 });
     go(4000); tr.flush();
-    expect(stat.ms).toBe(3750); // nothing is added after the clear
+    expect(stat.ms).toBe(8750); // nothing is added after the clear
   });
 
-  it('does not start the clock while inactive, and never counts time before the first slide of a visit', () => {
-    const { stat, tr, go } = at();
-    tr.setActive(false); go(100); tr.move(); go(5000); // a slide that arrives while paused does not start it
+  it('does not run while inactive whatever is slid, and keeps the time of a level that was only looked at', () => {
+    const { stat, tr, go } = at(false);
+    go(100); tr.move(); go(5000); // a slide alone does not start the clock: being on screen does
     tr.flush(); expect(stat.ms).toBe(0);
     tr.setActive(true); go(700); tr.flush();
     expect(stat.ms).toBe(700);
+    const look = at();
+    look.go(42000); look.tr.setActive(false); look.go(9000); look.tr.flush();
+    expect(look.stat).toEqual({ attempts: 0, ms: 42000, hints: 0, undos: 0, resets: 0 });
   });
 
   it('stops a level\'s time at 30 minutes and ignores a clock that runs backwards', () => {
@@ -78,10 +87,10 @@ describe('frost glide stats: the tracker', () => {
     const stat: LevelStat = { attempts: 2, ms: 4000, hints: 1, undos: 3, resets: 1 };
     let now = 0;
     const tr = createTracker(stat, false, () => now);
-    tr.move(); now += 1500;
+    tr.setActive(true); tr.move(); now += 1500;
     expect(tr.win(9)).toEqual({ moves: 9, attempts: 3, ms: 5500, hints: 1, undos: 3, resets: 1 });
     const old = emptyStat(), legacy = createTracker(old, true, () => now);
-    legacy.move(); legacy.undo(); legacy.hint(); now += 900;
+    legacy.setActive(true); now += 20000; legacy.move(); legacy.undo(); legacy.hint(); now += 900;
     expect(legacy.win(5)).toBeNull();
     expect(old).toEqual({ attempts: 1, ms: 0, hints: 0, undos: 0, resets: 0 });
   });
@@ -230,10 +239,10 @@ describe('frost glide stats: through the game', () => {
   it('keeps active play time across pause, a hidden tab and the menu, and records the first clear only', () => {
     clockAt();
     const m = mount();
-    t = 4000; m.key('ArrowRight'); // the first slide starts the clock
-    expect(m.saved().stats![id(1)]).toMatchObject({ attempts: 1, ms: 0 });
+    t = 4000; m.key('ArrowRight'); // four seconds of thinking, then the first slide: the attempt starts, the clock was running
+    expect(m.saved().stats![id(1)]).toMatchObject({ attempts: 1 });
     t = 5000; m.ctl.pause();
-    expect(m.saved().stats![id(1)].ms).toBe(1000); // a pause writes the time down
+    expect(m.saved().stats![id(1)].ms).toBe(5000); // a pause writes the time down, the thinking with it
     t = 65000; m.ctl.resume();
     t = 66000; hide(true);
     t = 96000; hide(false);
@@ -242,45 +251,55 @@ describe('frost glide stats: through the game', () => {
     t = 127500; m.key('h'); m.key('z'); m.key('ArrowRight'); m.key('r'); // a hint, an undo, a slide and a reset
     t = 128000; m.key('ArrowRight'); m.key('ArrowDown');
     expect(m.fg.won).toBe(true);
-    const first = { moves: 2, attempts: 2, ms: 4000, hints: 1, undos: 1, resets: 1 };
-    expect(m.saved().stats![id(1)]).toEqual({ attempts: 2, ms: 4000, hints: 1, undos: 1, resets: 1, first });
+    const first = { moves: 2, attempts: 2, ms: 8000, hints: 1, undos: 1, resets: 1 };
+    expect(m.saved().stats![id(1)]).toEqual({ attempts: 2, ms: 8000, hints: 1, undos: 1, resets: 1, first });
     expect(m.saved().best[id(1)]).toBe(2);
     // Playing it again changes the attempts and nothing else.
     m.key('Enter'); m.key('r');
     t = 200000; m.key('h'); m.key('ArrowRight'); t = 260000; m.key('z'); m.key('ArrowRight'); m.key('ArrowDown');
     expect(m.fg.won).toBe(true);
-    expect(m.saved().stats![id(1)]).toEqual({ attempts: 3, ms: 4000, hints: 1, undos: 1, resets: 1, first });
+    expect(m.saved().stats![id(1)]).toEqual({ attempts: 3, ms: 8000, hints: 1, undos: 1, resets: 1, first });
   });
 
-  it('keeps the totals of an uncleared level over a reload and a change of level, and stores nothing for a level only looked at', () => {
+  it('keeps the totals of an uncleared level over a reload and a change of level, and the time of a level only looked at, without an attempt', () => {
     clockAt();
     const m = mount();
+    expect(m.saved().stats).toEqual({}); // a level that has just appeared has no record yet
     t = 1000; m.key('ArrowRight'); t = 3000; m.key('z');
-    t = 4000; m.fg.start(2); // leaving the level writes its time
-    expect(m.saved().stats![id(1)]).toEqual({ attempts: 1, ms: 3000, hints: 0, undos: 1, resets: 0 });
+    t = 4000; m.fg.start(2); // leaving the level writes its time: on screen from 0 to 4 s
+    expect(m.saved().stats![id(1)]).toEqual({ attempts: 1, ms: 4000, hints: 0, undos: 1, resets: 0 });
     expect(m.saved().stats![id(2)]).toBeUndefined();
-    t = 9000; m.ctl.destroy();
+    t = 9000; m.ctl.destroy(); // 1-2 was studied for five seconds and left untouched
+    expect(m.saved().stats![id(2)]).toEqual({ attempts: 0, ms: 5000, hints: 0, undos: 0, resets: 0 });
     const again = mount(m.store);
     expect(again.fg.level).toBe(1);
     t = 20000; again.key('ArrowRight'); t = 20500; again.key('ArrowDown');
-    expect(again.saved().stats![id(1)].first).toEqual({ moves: 2, attempts: 2, ms: 3500, hints: 0, undos: 1, resets: 0 });
-    expect(Object.keys(again.saved().stats!)).toEqual([id(1)]);
+    expect(again.saved().stats![id(1)].first).toEqual({ moves: 2, attempts: 2, ms: 15500, hints: 0, undos: 1, resets: 0 });
+    expect(Object.keys(again.saved().stats!)).toEqual([id(1), id(2)]);
+    // The studied level shows its time in the table and still counts no try.
+    again.key('Enter'); again.key('Enter'); again.key('l'); again.q('[data-act=stats]')!.click(); // win card, Next, level list, Stats
+    expect([...again.all('.fg-table tbody tr')[1].children].map(c => c.textContent)).toEqual(['1-2', '2', '–', '0:05', '0', '0', '0', '–']);
   });
 
   it('counts the time of a level that is closed with the tab', () => {
     clockAt();
     const m = mount();
     t = 100; m.key('ArrowRight'); t = 2600; window.dispatchEvent(new Event('pagehide'));
-    expect(m.saved().stats![id(1)].ms).toBe(2500);
+    expect(m.saved().stats![id(1)].ms).toBe(2600);
+    t = 9000; window.dispatchEvent(new Event('pagehide')); // the page was not hidden after all: the clock went on
+    expect(m.saved().stats![id(1)].ms).toBe(9000);
   });
 
   it('leaves no stats for an ad-hoc board and reports nothing for it', () => {
+    clockAt();
     gate.win = prodWin(); gate.fetch = answer(204);
     const m = mount();
-    m.fg.adhoc(['S..', '##E']);
-    m.key('h'); m.key('ArrowRight'); m.key('z'); m.key('ArrowRight'); m.key('ArrowDown');
+    t = 1500; m.fg.adhoc(['S..', '##E']);
+    t = 2000; m.key('h'); m.key('ArrowRight'); m.key('z'); m.key('ArrowRight'); t = 60000; m.key('ArrowDown');
     expect(m.fg.won).toBe(true);
-    expect(m.saved().stats).toEqual({});
+    t = 90000; m.ctl.pause();
+    // Only level 1, which was on screen for a second and a half before the test board replaced it.
+    expect(m.saved().stats).toEqual({ [id(1)]: { attempts: 0, ms: 1500, hints: 0, undos: 0, resets: 0 } });
     expect(gate.fetch).not.toHaveBeenCalled();
   });
 
@@ -300,22 +319,24 @@ describe('frost glide stats: through the game', () => {
     expect(m.all('.fg-table thead th').map(c => c.textContent)).toEqual(['Level', 'Par', 'Moves', 'Time', 'Hints', 'Undos', 'Resets', 'Tries']);
     const rows = m.all('.fg-table tbody tr').map(r => [...r.children].map(c => c.textContent));
     expect(rows).toHaveLength(LEVELS.length);
-    expect(rows[0]).toEqual(['1-1', '2', '2', '1:15', '0', '0', '0', '1']);
-    expect(rows[1]).toEqual(['1-2', '2', '–', '0:03', '1', '0', '0', '1']);
+    expect(m.q('.fg-panel.stats .fg-menusub')!.textContent).toContain('thinking before the first move included');
+    expect(rows[0]).toEqual(['1-1', '2', '2', '1:16', '0', '0', '0', '1']);
+    expect(rows[1]).toEqual(['1-2', '2', '–', '0:07', '1', '0', '0', '1']);
     expect(rows[2]).toEqual(['2-1', '2', '–', '–', '–', '–', '–', '–']);
     m.q('[data-act=copy]')!.click();
     await tick();
     const copied = JSON.parse(writeText.mock.calls[0][0]);
     expect(copied).toMatchObject({ game: 'frost-glide', v: 1 });
     expect(copied.levels).toHaveLength(LEVELS.length);
-    expect(copied.levels[0]).toEqual({ id: id(1), level: '1-1', n: 1, chapter: 1, name: 'Named One', par: 2, cleared: true, best: 2, attempts: 1, first: { moves: 2, attempts: 1, ms: 75000, hints: 0, undos: 0, resets: 0 }, open: null });
-    expect(copied.levels[1]).toMatchObject({ id: id(2), level: '1-2', par: 2, cleared: false, open: { ms: 3000, hints: 1, undos: 0, resets: 0 } });
+    expect(copied.levels[0]).toEqual({ id: id(1), level: '1-1', n: 1, chapter: 1, name: 'Named One', par: 2, cleared: true, best: 2, attempts: 1, first: { moves: 2, attempts: 1, ms: 76000, hints: 0, undos: 0, resets: 0 }, open: null });
+    expect(copied.levels[1]).toMatchObject({ id: id(2), level: '1-2', par: 2, cleared: false, open: { ms: 7000, hints: 1, undos: 0, resets: 0 } });
     expect(m.q('[data-act=copy]')!.textContent).toBe('Copied');
     expect(m.fg.stats().levels).toEqual(copied.levels);
     m.key('z'); // back to the level list, then to the board
     expect(m.fg.screen).toBe('menu');
     m.q('[data-act=lang]')!.click(); m.q('[data-act=stats]')!.click();
     expect(m.q('.fg-panel.stats h2')!.textContent).toBe('关卡统计');
+    expect(m.q('.fg-panel.stats .fg-menusub')!.textContent).toContain('动手前的思考也算');
     expect(m.all('.fg-table thead th').map(c => c.textContent)).toEqual(['关卡', '最优', '步数', '用时', '提示', '撤销', '重来', '尝试']);
     m.q('.fg-panel.stats [data-act=levels]')!.click();
     expect(m.fg.screen).toBe('menu');
@@ -338,7 +359,9 @@ describe('frost glide stats: through the game', () => {
     clockAt();
     const f = answer(204); gate.win = prodWin(); gate.fetch = f;
     const m = mount();
-    expect(f).not.toHaveBeenCalled(); // opening a level sends nothing
+    t = 800; m.ctl.pause(); m.ctl.resume(); // the level was looked at and its time written down
+    expect(m.saved().stats![id(1)]).toEqual({ attempts: 0, ms: 800, hints: 0, undos: 0, resets: 0 });
+    expect(f).not.toHaveBeenCalled(); // a level merely displayed is not an attempt: nothing is sent
     t = 1000; m.key('ArrowRight');
     expect(bodies(f)).toEqual([{ game: 'frost-glide', level: id(1), event: 'start', par: 2 }]);
     m.key('z'); m.key('ArrowRight'); m.key('r'); m.key('ArrowRight'); // more slides and a second attempt: no second start
@@ -346,7 +369,7 @@ describe('frost glide stats: through the game', () => {
     await tick();
     expect(bodies(f)).toEqual([
       { game: 'frost-glide', level: id(1), event: 'start', par: 2 },
-      { game: 'frost-glide', level: id(1), event: 'clear', par: 2, moves: 2, ms: 2600, hints: 0, undos: 1, resets: 1 }
+      { game: 'frost-glide', level: id(1), event: 'clear', par: 2, moves: 2, ms: 3600, hints: 0, undos: 1, resets: 1 }
     ]);
     expect(f.mock.calls.every(c => c[0] === 'https://api.test/api/puzzle-stats')).toBe(true);
     expect(m.saved().stats![id(1)].sent).toEqual({ start: true, clear: true });
