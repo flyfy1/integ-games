@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameServices } from '../src/core/game-types';
 import { MONSTER_COUNT, dotLayout, monsterSvg, palSvg } from '../src/games/plus-pals/art';
-import { createAudio, mergeLine, noteOf, type PalsAudio } from '../src/games/plus-pals/audio';
+import { REFUSAL_GAP_MS, STUCK_GAP_MS, createAudio, noteOf, type PalsAudio, type VoiceLog } from '../src/games/plus-pals/audio';
 import { createBoard } from '../src/games/plus-pals/board';
 import type { BoardOptions, Move, Puzzle, Refusal, State } from '../src/games/plus-pals/types';
 
@@ -12,7 +12,7 @@ function services(over: Partial<GameServices> = {}): GameServices {
     reportScore: vi.fn(), reportComplete: vi.fn(), isReducedMotion: true, ...over
   } as GameServices;
 }
-const fakeAudio = () => ({ cue: vi.fn(), say: vi.fn(), sayMerge: vi.fn(), sayNumber: vi.fn(), setVoice: vi.fn(), stop: vi.fn() }) satisfies PalsAudio;
+const fakeAudio = () => ({ cue: vi.fn(), say: vi.fn(), sayMerge: vi.fn(), sayNumber: vi.fn(), preload: vi.fn(), react: vi.fn(), setVoice: vi.fn(), stop: vi.fn() }) satisfies PalsAudio;
 
 const P = (over: Partial<Puzzle> = {}): Puzzle => ({
   cols: 3, rows: 2, pieces: [{ value: 1, cell: 0 }, { value: 2, cell: 2 }, { value: 4, cell: 4 }], monsters: [3], cap: 5, adjacency: false, scissors: 0, ...over
@@ -206,11 +206,11 @@ describe('plus pals board: refusals', () => {
     t.tap(t.pal(3)); t.tap(t.mon(1));
     expect(t.refused).toEqual(['too-many']);
     expect(t.mon(1).dataset.mood).toBe('no');
-    expect(t.audio.say).toHaveBeenCalledWith('Too many!', 'en');
+    expect(t.audio.react).toHaveBeenCalledWith('tooMany', 'en');
     t.board.setOptions({ lang: 'zh' });
     t.tap(t.pal(1)); t.tap(t.mon(1));
     expect(t.refused).toEqual(['too-many', 'too-few']);
-    expect(t.audio.say).toHaveBeenLastCalledWith('太少啦', 'zh');
+    expect(t.audio.react).toHaveBeenLastCalledWith('tooFew', 'zh');
     expect(t.board.getState()).toBe(before);
     expect(t.root.querySelectorAll('[data-pp-pal]').length).toBe(3);
     vi.advanceTimersByTime(2000);
@@ -224,6 +224,45 @@ describe('plus pals board: refusals', () => {
     t.tap(t.pal(1)); t.tap(t.pal(2));
     expect(t.audio.say).not.toHaveBeenCalled();
     expect(t.audio.sayMerge).not.toHaveBeenCalled();
+    expect(t.audio.react).not.toHaveBeenCalled();
+  });
+
+  it('every refusal with a recorded line asks for it; a move that makes no sense gets the cue only', () => {
+    const big = mount(P({ pieces: [{ value: 4, cell: 0 }, { value: 2, cell: 1 }], monsters: [4] }));
+    big.tap(big.pal(1)); big.tap(big.pal(2));
+    expect(big.refused).toEqual(['too-big']);
+    expect(big.audio.react).toHaveBeenLastCalledWith('tooBig', 'en');
+    const far = mount(P({ adjacency: true }));
+    far.tap(far.pal(1)); far.tap(far.pal(2));
+    expect(far.refused).toEqual(['not-adjacent']);
+    expect(far.audio.react).toHaveBeenLastCalledWith('notNext', 'en');
+    const fed = mount(P({ pieces: [{ value: 3, cell: 0 }, { value: 3, cell: 1 }, { value: 4, cell: 2 }], monsters: [3, 4] }));
+    fed.tap(fed.pal(1)); fed.tap(fed.mon(1));
+    fed.tap(fed.pal(2)); fed.tap(fed.mon(1));
+    expect(fed.refused).toEqual(['already-fed']);
+    expect(fed.audio.react).toHaveBeenLastCalledWith('full', 'en');
+  });
+
+  it('a fed monster says yum, except the last one: the win has its own line', () => {
+    vi.useFakeTimers();
+    const t = mount(P({ pieces: [{ value: 3, cell: 0 }, { value: 4, cell: 1 }], monsters: [3, 4] }));
+    t.tap(t.pal(1)); t.tap(t.mon(1));
+    expect(t.audio.react.mock.calls).toEqual([['yum', 'en']]);
+    t.tap(t.pal(2)); t.tap(t.mon(2));
+    vi.advanceTimersByTime(2000);
+    expect(t.audio.react.mock.calls).toEqual([['yum', 'en']]);
+    expect(t.wins.length).toBe(1);
+  });
+
+  it('the first golden ten of a board gets its line, queued behind the sum sentence; a second ten only sparkles', () => {
+    const t = mount(P({ cap: 10, cols: 2, rows: 2, pieces: [{ value: 1, cell: 0 }, { value: 9, cell: 1 }, { value: 2, cell: 2 }, { value: 8, cell: 3 }], monsters: [10, 10] }));
+    t.tap(t.pal(1)); t.tap(t.pal(2));
+    expect(t.audio.sayMerge).toHaveBeenLastCalledWith(9, 1, 'en');
+    expect(t.audio.react.mock.calls).toEqual([['madeTen', 'en', true]]);
+    expect(t.audio.sayMerge.mock.invocationCallOrder[0]).toBeLessThan(t.audio.react.mock.invocationCallOrder[0]);
+    t.tap(t.pal(3)); t.tap(t.pal(4));
+    expect(t.audio.sayMerge).toHaveBeenCalledTimes(2);
+    expect(t.audio.react).toHaveBeenCalledTimes(1);
   });
 
   it('a locked board ignores taps, drags and clicks', () => {
@@ -510,35 +549,79 @@ describe('plus pals art', () => {
 });
 
 describe('plus pals audio', () => {
-  function speech() {
-    const spoken: { text: string; lang: string; rate: number }[] = [];
-    const synth = { cancel: vi.fn(), speak: vi.fn((u: { text: string; lang: string; rate: number }) => spoken.push(u)), getVoices: () => [{ lang: 'en-US', name: 'A', localService: true }, { lang: 'zh-CN', name: 'B', localService: true }] };
+  /** The test seam of the recorded voice, and a speechSynthesis that must never be touched. */
+  function voice() {
+    const log: VoiceLog = { said: [], preloaded: [] };
+    vi.stubGlobal('__ppVoice', log);
+    const synth = { cancel: vi.fn(), speak: vi.fn(), getVoices: vi.fn(() => []) };
     vi.stubGlobal('speechSynthesis', synth);
-    vi.stubGlobal('SpeechSynthesisUtterance', class { text: string; lang = ''; rate = 1; pitch = 1; volume = 1; voice: unknown = null; constructor(t: string) { this.text = t; } });
-    return { spoken, synth };
+    vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+    return { log, synth, keys: () => log.said.map(l => `${l.lang}/${l.key}`) };
   }
+  const robotSilent = (synth: { cancel: unknown; speak: unknown; getVoices: unknown }) => { for (const fn of [synth.speak, synth.cancel, synth.getVoices]) expect(fn).not.toHaveBeenCalled(); };
 
-  it('says the sum sentence in both languages, slowly, cancelling the line before', () => {
-    const { spoken, synth } = speech();
+  it('says the recorded sentence in the language asked for, and never the browser voice', () => {
+    const { synth, keys } = voice();
     const audio = createAudio(services());
     audio.sayMerge(3, 2, 'zh'); audio.sayMerge(3, 2, 'en'); audio.sayNumber(7, 'en');
-    expect(spoken.map(u => u.text)).toEqual(['3 加 2 等于 5', '3 plus 2 is 5', '7']);
-    expect(spoken.map(u => u.lang)).toEqual(['zh-CN', 'en-US', 'en-US']);
-    expect(spoken[0].rate).toBeLessThan(1);
-    expect(synth.cancel).toHaveBeenCalledTimes(3);
-    expect(mergeLine(8, 2, 'en')).toBe('8 plus 2 is 10');
+    audio.say('5 分成 2 和 3', 'zh'); audio.say('5 is 2 and 3', 'en');
+    audio.say('Push two pals together. Then feed the monster!', 'en'); audio.say('把两只团子推到一起，再喂给小怪兽！', 'zh');
+    expect(keys()).toEqual(['zh/sum.3.2', 'en/sum.3.2', 'en/n.7', 'zh/split.5.2', 'en/split.5.2', 'en/teach.1-1', 'zh/teach.1-1']);
+    audio.say('A line nobody recorded.', 'en'); audio.sayMerge(15, 9, 'en'); audio.stop();
+    expect(keys().length).toBe(7);
+    robotSilent(synth);
   });
 
-  it('is silent when the voice is off or the arcade is muted, and where speech does not exist', () => {
-    const { spoken } = speech();
+  it('a reaction is one of its recordings, not the one heard last', () => {
+    const { log } = voice();
     const audio = createAudio(services());
-    audio.setVoice(false); audio.say('hello', 'en');
+    for (let i = 0; i < 6; i += 1) audio.react('yum', 'en');
+    const said = log.said.map(l => l.key);
+    expect(said.every(key => /^yum\.[123]$/.test(key))).toBe(true);
+    for (let i = 1; i < said.length; i += 1) expect(said[i]).not.toBe(said[i - 1]);
+  });
+
+  it('does not repeat a refusal within a few seconds, nor the stuck line within its own gap', () => {
+    vi.useFakeTimers();
+    const { log } = voice();
+    const audio = createAudio(services());
+    const kinds = () => log.said.map(l => l.key.replace(/\.\d$/, ''));
+    audio.react('tooMany', 'en'); audio.react('tooMany', 'en'); audio.react('tooFew', 'en'); audio.react('tooMany', 'en');
+    expect(kinds()).toEqual(['tooMany', 'tooFew']);
+    vi.advanceTimersByTime(REFUSAL_GAP_MS);
+    audio.react('tooMany', 'en');
+    expect(kinds()).toEqual(['tooMany', 'tooFew', 'tooMany']);
+    audio.react('stuck', 'en', true); audio.react('stuck', 'en', true);
+    vi.advanceTimersByTime(STUCK_GAP_MS - 1); audio.react('stuck', 'en', true);
+    expect(kinds().filter(k => k === 'stuck').length).toBe(1);
+    vi.advanceTimersByTime(1); audio.react('stuck', 'en', true);
+    expect(kinds().filter(k => k === 'stuck').length).toBe(2);
+    // Lines that are earned are never held back.
+    audio.react('yum', 'en'); audio.react('yum', 'en'); audio.react('point', 'en'); audio.react('point', 'en');
+    expect(kinds().slice(-4)).toEqual(['yum', 'yum', 'point', 'point']);
+  });
+
+  it('is silent, and fetches nothing ahead, when the voice is off or the arcade is muted', () => {
+    const { log, synth } = voice();
+    const audio = createAudio(services());
+    audio.setVoice(false);
+    audio.say('Too many!', 'en'); audio.sayMerge(1, 1, 'en'); audio.sayNumber(3, 'en'); audio.react('yum', 'en'); audio.preload(['sum.1.1'], 'en');
+    expect(log).toEqual({ said: [], preloaded: [] });
     audio.setVoice(true);
-    const muted = createAudio(services({ sound: { muted: true, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() } }));
-    muted.sayMerge(1, 1, 'en');
-    expect(spoken).toEqual([]);
+    audio.sayMerge(1, 1, 'en'); audio.preload(['sum.1.2'], 'zh');
+    expect(log.said.map(l => l.key)).toEqual(['sum.1.1']);
+    expect(log.preloaded).toEqual(['zh/sum.1.2']);
+    const sound = { muted: true, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() };
+    const muted = createAudio(services({ sound }));
+    muted.sayMerge(1, 1, 'en'); muted.say('Too many!', 'en'); muted.sayNumber(3, 'en'); muted.react('wellDone', 'en', true); muted.preload(['sum.1.1'], 'en');
+    expect(log.said.length).toBe(1);
+    expect(log.preloaded.length).toBe(1);
+    sound.muted = false; // the mute is asked every time
+    muted.sayMerge(2, 2, 'en');
+    expect(log.said.map(l => l.key)).toEqual(['sum.1.1', 'sum.2.2']);
+    robotSilent(synth);
     vi.unstubAllGlobals();
-    expect(() => { audio.say('hello', 'en'); audio.sayMerge(1, 2, 'zh'); audio.stop(); }).not.toThrow();
+    expect(() => { audio.say('hello', 'en'); audio.sayMerge(1, 2, 'zh'); audio.react('yum', 'zh'); audio.preload(['n.1'], 'zh'); audio.stop(); }).not.toThrow();
   });
 
   it('falls back to the arcade cues without WebAudio, and plays nothing when muted', () => {

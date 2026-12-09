@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameServices, GameStorage } from '../src/core/game-types';
-import { createAudio } from '../src/games/plus-pals/audio';
+import { createAudio, type VoiceLog } from '../src/games/plus-pals/audio';
 import { createI18n } from '../src/games/plus-pals/i18n';
 import { applyMove, initialState, isWon, legalMoves } from '../src/games/plus-pals/rules';
-import { isStuck, par } from '../src/games/plus-pals/solver';
+import { distance, isStuck, par } from '../src/games/plus-pals/solver';
 import type { Move, Puzzle, State } from '../src/games/plus-pals/types';
 import { createClock } from '../src/games/plus-pals/versus-clock';
 import {
@@ -262,19 +262,20 @@ function storage(): GameStorage & { values: Map<string, unknown> } {
   const values = new Map<string, unknown>();
   return { values, get: <T>(k: string, f: T) => (values.has(k) ? (values.get(k) as T) : f), set: (k, v) => void values.set(k, structuredClone(v)), remove: (k) => void values.delete(k) };
 }
-function services(store = storage()): GameServices {
+function services(store = storage(), muted = true): GameServices {
   let seed = 4242;
   return {
-    storage: store, sound: { muted: true, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() },
+    storage: store, sound: { muted, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() },
     random: () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 2 ** 32; },
     reportScore: vi.fn(), reportComplete: vi.fn(), reportEnd: vi.fn(), track: vi.fn(), isReducedMotion: true
   };
 }
-function open(store = storage(), saved?: Partial<Setup>) {
+/** `loud`: the voice is on and the arcade is not muted, as for a family that plays with sound. */
+function open(store = storage(), saved?: Partial<Setup>, loud = false) {
   if (saved) store.set(SETUP_KEY, setupOf(saved));
   const host = document.createElement('div'); document.body.append(host);
-  const svc = services(store), exit = vi.fn();
-  const close = openVersus(host, { services: svc, audio: createAudio(svc), i18n: createI18n('en'), tier: 'sprout', dots: true, voice: false, exit });
+  const svc = services(store, !loud), exit = vi.fn();
+  const close = openVersus(host, { services: svc, audio: createAudio(svc), i18n: createI18n('en'), tier: 'sprout', dots: true, voice: loud, exit });
   const root = host.querySelector<HTMLElement>('[data-ppv]')!;
   const v = (root as unknown as { __ppv: VersusDebug }).__ppv;
   const click = (selector: string) => { const el = root.querySelector<HTMLElement>(selector); if (!el) throw new Error(`no ${selector}`); el.click(); };
@@ -528,6 +529,93 @@ describe('plus pals versus: the screen', () => {
     again.click('[data-v=resume]');
     vi.advanceTimersByTime(COUNTDOWN);
     expect(again.v.match!.phase).toBe('play');
+  });
+
+  /** The recorded voice's test seam, and a speechSynthesis nobody may touch. */
+  function voice() {
+    const log: VoiceLog = { said: [], preloaded: [] };
+    vi.stubGlobal('__ppVoice', log);
+    const synth = { speak: vi.fn(), cancel: vi.fn(), getVoices: vi.fn(() => []) };
+    vi.stubGlobal('speechSynthesis', synth);
+    return { log, synth, said: () => log.said.map(l => l.key.replace(/^(?!n\.)([a-zA-Z]+)\.\d$/, '$1')) };
+  }
+
+  it('voice, two-player race: only the lines of the match are spoken, and neither board says a word', () => {
+    vi.useFakeTimers();
+    const { log, synth, said } = voice();
+    const { v, click } = open(undefined, { mode: 'race', target: 3 }, true);
+    expect(log.preloaded.map(k => k.replace(/^en\/|\.\d$/g, ''))).toEqual(['ready', 'ready', 'go', 'go', 'point', 'point', 'point', 'soClose', 'soClose', 'youWin', 'youWin']);
+    click('[data-v=start]');
+    for (let round = 1; round <= 3; round += 1) {
+      untilPlay(v, round);
+      for (const side of [0, 1] as const) upToLastMove(v, side); // both boards merge away: silently
+      v.boards[0]!.applyMove(upToLastMove(v, 0));
+    }
+    vi.advanceTimersByTime(3000);
+    // "Ready?" once a match, "go" every round, a point for each round but the last, which is the win.
+    expect(said()).toEqual(['ready', 'go', 'point', 'go', 'point', 'go', 'youWin']);
+    expect(log.preloaded.some(k => /\/(sum|split|n)\./.test(k))).toBe(false); // silent boards fetch no sentences
+    expect(synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('voice, take turns: the shared board says its sums, a fed monster is a point (not a yum), the last one is the win', () => {
+    vi.useFakeTimers();
+    const { log, said } = voice();
+    const { v, click } = open(undefined, { mode: 'turns', target: 3 }, true);
+    click('[data-v=start]');
+    expect(log.preloaded.some(k => /^en\/sum\./.test(k))).toBe(true);
+    let feeds = 0, merges = 0;
+    for (let guard = 0; guard < 80 && v.match!.phase !== 'over'; guard += 1) {
+      if (v.match!.phase !== 'play') { vi.advanceTimersByTime(3000); continue; }
+      const move = demoMove(v.boards[0]!.getState())!;
+      expect(v.boards[0]!.applyMove(move)).toBe(true);
+      if (move.t === 'feed') feeds += 1; else if (move.t === 'merge') merges += 1;
+      vi.advanceTimersByTime(1200);
+    }
+    vi.advanceTimersByTime(3000);
+    const lines = said();
+    expect(lines.filter(k => k === 'point')).toHaveLength(feeds - 1);
+    expect(lines.filter(k => k.startsWith('sum.'))).toHaveLength(merges);
+    expect(lines.at(-1)).toBe('youWin');
+    expect(lines.filter(k => /^(yum|wellDone|ready|go|soClose)$/.test(k))).toEqual([]);
+  });
+
+  it('voice, robot: the player\'s board speaks, a round the robot takes is "so close" only when it was, and losing the match is too', () => {
+    vi.useFakeTimers();
+    const { log, said } = voice();
+    const { v, click } = open(undefined, { mode: 'robot', robot: 'easy', target: 3 }, true);
+    click('[data-v=start]');
+    const botWins = () => { for (let i = 0; i < 400 && v.match!.phase === 'play'; i += 1) vi.advanceTimersByTime(500); };
+    // Round 1: the player takes it.
+    untilPlay(v, 1);
+    expect(said()).toEqual(['ready', 'go']);
+    v.boards[0]!.applyMove(upToLastMove(v, 0));
+    vi.advanceTimersByTime(700);
+    expect(said().at(-1)).toBe('point');
+    expect(said().some(k => k.startsWith('sum.'))).toBe(true);
+    // Round 2: the player never moves and the robot gets there: nothing is said about it.
+    untilPlay(v, 2);
+    log.said.length = 0;
+    const far = distance(v.boards[0]!.getState()) > 2;
+    botWins();
+    expect(v.match!.score).toEqual([1, 1]);
+    vi.advanceTimersByTime(700);
+    expect(said().filter(k => k === 'point')).toEqual([]);
+    expect(said().filter(k => k === 'soClose')).toHaveLength(far ? 0 : 1);
+    // Round 3: the player is one feed away when the robot finishes.
+    untilPlay(v, 3);
+    upToLastMove(v, 0);
+    log.said.length = 0;
+    botWins();
+    vi.advanceTimersByTime(700);
+    expect(said()).toEqual(['soClose']);
+    // Round 4: the robot takes the match: the card says "So close!", and so does the voice, once.
+    untilPlay(v, 4);
+    log.said.length = 0;
+    botWins();
+    expect(v.match).toMatchObject({ phase: 'over', winner: 1 });
+    vi.advanceTimersByTime(3000);
+    expect(said().filter(k => !k.startsWith('sum.'))).toEqual(['soClose']);
   });
 
   it('teardown leaves no timers, boards or listeners behind, at any point of a match', () => {

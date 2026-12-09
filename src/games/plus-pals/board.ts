@@ -4,6 +4,7 @@ import type { PalsAudio } from './audio';
 import { BOARD_STYLES } from './board-styles';
 import { adjacent, applyMove, emptyCells, initialState, isWon } from './rules';
 import type { BoardHandle, BoardOptions, MonsterMood, Move, Piece, Refusal, State } from './types';
+import type { ReactionKey } from './voice-clips';
 
 /**
  * The Plus Pals board: monsters along the top, the pals on their grid below, in whatever box the host gives it.
@@ -34,6 +35,8 @@ const TICK = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-h
 const CROSS = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="#fff" stroke-width="4.200" stroke-linecap="round"/></svg>`;
 /** The pal being poured into another shrinks a little, so the one that grows stays readable. */
 const SHRINK = 0.8;
+/** What the voice says to a refused move. A bad cut and a move that makes no sense get the cue only. */
+const REFUSAL_LINE: Partial<Record<Refusal, ReactionKey>> = { 'too-many': 'tooMany', 'too-few': 'tooFew', 'too-big': 'tooBig', 'not-adjacent': 'notNext', 'already-fed': 'full', 'no-scissors': 'noSnips' };
 const CONFETTI = ['#ff7d9c', '#ffd24d', '#70dcc8', '#82cdf7', '#c9a6f8', '#8fe08c'];
 
 export function createBoard(host: HTMLElement, services: GameServices, audio: PalsAudio, options: BoardOptions): BoardHandle {
@@ -44,6 +47,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   let picked: number | null = null;
   let locked = false, won = false, celebrated = false, dead = false, armed = false, stuck = false;
   let stuckTimer: Timer | null = null;
+  let tenSaid = false;
   /** The cut the last hint pointed at: the chooser opens on it, so the hint also answers "where do I cut?". */
   let hintedCut: { piece: number; left: number } | null = null;
   let press: Press | null = null;
@@ -275,7 +279,11 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     if (!av || !bv) { sync(false); return; }
     ghost(av);
     bv.el.dataset.value = String(sum); bv.el.setAttribute('aria-label', String(sum));
-    if (opts.voice) audio.sayMerge(bVal, aVal, opts.lang);
+    if (opts.voice) {
+      audio.sayMerge(bVal, aVal, opts.lang);
+      // The first golden ten of a board gets its own line, after the sentence; later tens only sparkle.
+      if (sum === 10 && !tenSaid) { tenSaid = true; audio.react('madeTen', opts.lang, true); }
+    }
     const flying = new Set<HTMLElement>();
     const land = () => { av.el.remove(); flying.forEach(d => d.remove()); bv.shown = sum; if (pals.get(bId) === bv) drawPal(bv); };
     const pop = () => {
@@ -323,8 +331,11 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   function animFeed(pid: number, mid: number): number {
     const pv = pals.get(pid), mv = mons.get(mid)!;
     if (pv) ghost(pv);
+    // The last monster says nothing: the win has its own line.
+    const last = isWon(state);
     const chomp = () => {
       pv?.el.remove(); drawMon(mv, 'happy'); fx(mv.el, rm ? 'fx-flash' : 'fx-chomp', 760); audio.cue('munch');
+      if (opts.voice && !last) audio.react('yum', opts.lang);
       burst(mv.x, mv.y + L.mon * 0.1, 'crumb');
     };
     const rest = () => { pv?.el.remove(); drawMon(mv, baseMood(mv)); };
@@ -369,6 +380,8 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   }
   function refuse(why: Refusal, move: Move) {
     audio.cue('refuse');
+    const line = REFUSAL_LINE[why];
+    if (opts.voice && line) audio.react(line, opts.lang);
     if (move.t === 'merge') {
       const a = pals.get(move.a), b = pals.get(move.b);
       if (a) place(a);
@@ -392,7 +405,6 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       if (mv) {
         if (why === 'too-many' || why === 'too-few') {
           drawMon(mv, 'no', 1000); fx(mv.el, 'fx-no', 1050);
-          if (opts.voice) audio.say(opts.lang === 'zh' ? (why === 'too-many' ? '太多啦' : '太少啦') : (why === 'too-many' ? 'Too many!' : 'Too few!'), opts.lang);
         } else fx(mv.el, 'fx-boop', 360);
       }
     } else {

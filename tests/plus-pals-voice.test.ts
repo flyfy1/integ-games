@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GameServices } from '../src/core/game-types';
+import { createAudio } from '../src/games/plus-pals/audio';
 import { LEVELS } from '../src/games/plus-pals/levels';
 import { applyMove, initialState, legalMoves } from '../src/games/plus-pals/rules';
 import type { Lang, Puzzle, State } from '../src/games/plus-pals/types';
@@ -279,6 +281,67 @@ describe('plus pals voice: playback', () => {
     expect(audio.started[0].stopped).toBe(false);
   });
 
+  it('a waiting line also waits for a sentence that is still being fetched, and goes at once when that one never comes', async () => {
+    const audio = fakeAudio();
+    const said: string[] = [];
+    const voice = createClipVoice('en', { createContext: audio.createContext, fetch: okFetch(), random: () => 0, onSay: line => said.push(`${line.lang}/${line.key}:${line.ready}`) });
+    await voice.preload(['yum.1']);
+    expect(voice.speaking).toBeNull();
+    voice.sayMerge(6, 4); // not preloaded: on its way
+    expect(voice.speaking).toBe('sum.6.4');
+    voice.say('yum', { queue: true });
+    expect(audio.started.length).toBe(0);
+    await settle();
+    expect(audio.started.length).toBe(1); // the sentence, not the reaction
+    expect(voice.speaking).toBe('sum.6.4');
+    audio.started[0].end();
+    expect(audio.started.length).toBe(2);
+    expect(voice.speaking).toBe('yum.1');
+    audio.started[1].end();
+    expect(voice.speaking).toBeNull();
+    expect(said).toEqual(['en/sum.6.4:false', 'en/yum.1:true']); // in the order they sound, each once
+
+    const broken = createClipVoice('en', { createContext: audio.createContext, fetch: vi.fn(async (url: RequestInfo | URL) => (String(url).includes('sum.') ? new Response('', { status: 404 }) : new Response(new Uint8Array(64)))), random: () => 0 });
+    await broken.preload(['yum.1']);
+    broken.sayMerge(1, 1);
+    broken.say('yum', { queue: true });
+    await settle();
+    expect(audio.started.length).toBe(3);
+    expect(broken.speaking).toBe('yum.1');
+    broken.stop();
+    expect(broken.speaking).toBeNull();
+  });
+
+  it('in the game a reaction never talks over a sum sentence, a sentence cuts anything, and a reaction cuts a reaction', async () => {
+    const audio = fakeAudio();
+    vi.stubGlobal('AudioContext', function AudioContext() { return audio.ctx; });
+    vi.stubGlobal('fetch', okFetch());
+    const speak = vi.fn();
+    vi.stubGlobal('speechSynthesis', { speak, cancel: speak, getVoices: speak });
+    const game = createAudio({ sound: { muted: false, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() } } as unknown as GameServices);
+    game.preload(['sum.3.2', 'sum.5.5', ...reactionClipKeys(['yum', 'madeTen', 'wellDone', 'tooMany'])], 'en');
+    await settle(); await settle();
+    game.sayMerge(3, 2, 'en');
+    game.react('yum', 'en'); // not queued by the caller: the sentence still wins
+    expect(audio.started.map(s => s.stopped)).toEqual([false]);
+    audio.started[0].end();
+    expect(audio.started.map(s => s.stopped)).toEqual([false, false]);
+    game.react('tooMany', 'en'); // a reaction over a reaction: at once
+    expect(audio.started.map(s => s.stopped)).toEqual([false, true, false]);
+    game.react('wellDone', 'en', true); // queued: waits even for a reaction
+    expect(audio.started.length).toBe(3);
+    game.sayMerge(5, 5, 'en'); // a sentence cuts the reaction and drops the line that waited
+    expect(audio.started.map(s => s.stopped)).toEqual([false, true, true, false]);
+    game.react('madeTen', 'en', true);
+    game.react('wellDone', 'en', true); // only one line waits: the newest
+    audio.started[3].end();
+    expect(audio.started.length).toBe(5);
+    audio.started[4].end();
+    expect(audio.started.length).toBe(5);
+    game.stop();
+    expect(speak).not.toHaveBeenCalled();
+  });
+
   it('stays silent when muted or switched off, and fetches nothing while off', async () => {
     const audio = fakeAudio(), fetch = okFetch();
     let muted = true;
@@ -322,20 +385,6 @@ describe('plus pals voice: playback', () => {
     expect(audio.started.length + broken.started.length).toBe(0);
     expect(speak).not.toHaveBeenCalled();
     for (const voice of [offline, notFound, none]) expect(() => { voice.stop(); voice.unlock(); voice.dispose(); voice.say('yum'); }).not.toThrow();
-  });
-
-  it('reads the line with the browser voice only when the caller allows it', async () => {
-    const speak = vi.fn();
-    vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn() });
-    vi.stubGlobal('SpeechSynthesisUtterance', class { lang = ''; rate = 1; pitch = 1; constructor(public text: string) {} });
-    const voice = createClipVoice('en', { createContext: () => null, fallbackSpeech: true });
-    expect(voice.sayMerge(3, 2)).toBe(true);
-    expect(speak.mock.calls[0][0].text).toBe('Three plus two is five.');
-    expect(voice.say('teach.1-1', { text: 'Push two pals together.' })).toBe(true);
-    expect(speak.mock.calls[1][0].text).toBe('Push two pals together.');
-    const muted = createClipVoice('en', { createContext: () => null, fallbackSpeech: true, muted: () => true });
-    expect(muted.sayMerge(3, 2)).toBe(false);
-    expect(speak).toHaveBeenCalledTimes(2);
   });
 
   it('picks a reaction recording, never the same one twice running', async () => {

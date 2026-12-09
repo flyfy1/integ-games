@@ -1,10 +1,13 @@
 import type { Lang } from './types';
 import { VOICE_CLIPS, VOICE_DIR } from './voice-manifest';
-import { REACTIONS, isReaction, numberKey, numberText, reactionCount, splitKey, splitText, sumKey, sumText } from './voice-lines';
+import { isReaction, numberKey, reactionCount, splitKey, sumKey } from './voice-lines';
 
 export { VOICE_CLIPS, VOICE_DIR } from './voice-manifest';
 export { REACTIONS, REACTION_KEYS, keyForText, keysForPuzzle, keysForState, numberKey, reactionClipKeys, splitKey, sumKey, teachKey } from './voice-lines';
 export type { ReactionKey } from './voice-lines';
+
+/** A sum or a cut sentence: the lines a reaction must not talk over. */
+export const isSentence = (key: string) => key.startsWith('sum.') || key.startsWith('split.');
 
 /**
  * Plus Pals' recorded voice: one small mp3 per line in `public/plus-pals-voice/<lang>/<key>.mp3`, played through
@@ -17,13 +20,11 @@ export type { ReactionKey } from './voice-lines';
  *
  * Only the active language is ever fetched, and only the clips that are asked for. A new line cuts the one before
  * it. Nothing here throws: a missing clip, no network, no WebAudio or a muted arcade all end in silence (and a
- * `false` from `say`), unless `fallbackSpeech` lets the browser's own voice read the line instead.
+ * `false` from `say`). The browser's own speechSynthesis is never used: no robot voice mid-game.
  */
 export type ClipVoiceOptions = {
   /** The arcade mute, asked every time a line is about to sound. */
   muted?: () => boolean;
-  /** Read a line with `speechSynthesis` when its clip cannot be played. Off by default: no robot voice mid-game. */
-  fallbackSpeech?: boolean;
   /** Where the site lives; defaults to Vite's BASE_URL. */
   baseUrl?: string;
   /** 0–1, default 1. The clips are all recorded at one level. */
@@ -36,13 +37,17 @@ export type ClipVoiceOptions = {
   createContext?: () => AudioContext | null;
   fetch?: typeof fetch;
   random?: () => number;
+  /**
+   * Every line that is really asked to sound: it has a recording and the voice is on and not muted. `ready` tells
+   * whether its clip was already in memory. Called before anything plays, also where there is no WebAudio, so a
+   * test can see what the game says without a sound being made.
+   */
+  onSay?: (line: { key: string; lang: Lang; ready: boolean }) => void;
 };
 
 export type SayOptions = {
   /** Wait for the line that is playing to end instead of cutting it (one line can wait; a newer one replaces it). */
   queue?: boolean;
-  /** The words for `fallbackSpeech` when the key alone does not tell them (teach lines). */
-  text?: string;
 };
 
 export type ClipVoice = {
@@ -52,6 +57,8 @@ export type ClipVoice = {
   setEnabled(on: boolean): void;
   /** True when this language has a recording for the key (a reaction name such as 'tooMany' counts). */
   has(key: string): boolean;
+  /** The key of the line that is sounding (or on its way to), e.g. 'sum.3.2' or 'yum.2'; null in silence. */
+  readonly speaking: string | null;
   /** How long the clip lasts in ms; 0 when there is none. */
   duration(key: string): number;
   /** Fetch and decode these clips now, nearest first. Unknown keys are skipped. Resolves when done; never rejects. */
@@ -73,7 +80,7 @@ type Entry = { buffer: Promise<AudioBuffer | null>; ready: AudioBuffer | null };
 const UNLOCK_EVENTS = ['pointerdown', 'touchend', 'keydown', 'click'] as const;
 
 export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): ClipVoice {
-  const { muted = () => false, fallbackSpeech = false, volume = 1, keep = 96, lateMs = 1500, random = Math.random } = options;
+  const { muted = () => false, volume = 1, keep = 96, lateMs = 1500, random = Math.random } = options;
   let base = options.baseUrl ?? import.meta.env?.BASE_URL ?? '/';
   if (!base.endsWith('/')) base += '/';
   const fetcher = options.fetch ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : undefined);
@@ -82,6 +89,8 @@ export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): Cli
   let ctx: AudioContext | null = null, ctxFailed = false, listening = false;
   let playing: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   let waiting: { key: string; options?: SayOptions } | null = null;
+  /** The line that is sounding or still being fetched to sound; a queued line waits for it. */
+  let busy: string | null = null;
   /** Goes up on every say/stop, so a clip that finishes loading knows whether it is still wanted. */
   let turn = 0;
   const cache = new Map<string, Entry>();
@@ -166,23 +175,29 @@ export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): Cli
       } else was.source.stop();
     } catch { /* already over */ }
   }
-  function play(c: AudioContext, buffer: AudioBuffer): boolean {
+  /** Line `mine` is over (it ended, or it never came): the line that waited for it goes next. */
+  function done(mine: number) {
+    if (mine !== turn) return;
+    busy = null;
+    const next = waiting; waiting = null;
+    if (next) say(next.key, { ...next.options, queue: false });
+  }
+  function play(c: AudioContext, buffer: AudioBuffer, mine: number): boolean {
     try {
       silence();
       const source = c.createBufferSource(), gain = c.createGain();
       source.buffer = buffer;
       gain.gain.value = Math.max(0, Math.min(1, volume));
       source.connect(gain); gain.connect(c.destination);
-      const mine = { source, gain };
+      const node = { source, gain };
       source.onended = () => {
         try { source.disconnect(); gain.disconnect(); } catch { /* gone */ }
-        if (playing !== mine) return;
+        if (playing !== node) return;
         playing = null;
-        const next = waiting; waiting = null;
-        if (next) say(next.key, { ...next.options, queue: false });
+        done(mine);
       };
       source.start();
-      playing = mine;
+      playing = node;
       return true;
     } catch { return false; }
   }
@@ -193,9 +208,12 @@ export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): Cli
   function start(buffer: AudioBuffer, mine: number, askedAt: number): boolean {
     const c = ctx;
     if (!c || muted() || !enabled) return false;
-    if (c.state === 'running') return play(c, buffer);
+    if (c.state === 'running') return play(c, buffer, mine);
     try {
-      void c.resume?.().then(() => { if (mine === turn && !disposed && c.state === 'running' && now() - askedAt <= lateMs && !muted() && enabled) play(c, buffer); }).catch(() => {});
+      void c.resume?.().then(() => {
+        if (mine !== turn || disposed) return;
+        if (!(c.state === 'running' && now() - askedAt <= lateMs && !muted() && enabled && play(c, buffer, mine))) done(mine);
+      }).catch(() => done(mine));
     } catch { return false; }
     return true;
   }
@@ -209,53 +227,36 @@ export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): Cli
     lastVariant.set(key, pick);
     return `${key}.${pick + 1}`;
   }
-  function textOf(key: string): string {
-    const [kind, x, y] = key.split('.'), a = Number(x), b = Number(y);
-    if (kind === 'sum' && a > 0 && b > 0) return sumText(a, b, current);
-    if (kind === 'split' && a > b && b > 0) return splitText(a, b, current);
-    if (kind === 'n' && a > 0) return numberText(a, current);
-    if (isReaction(kind)) return REACTIONS[kind][current][Math.max(0, a - 1)] ?? '';
-    return '';
-  }
-  function speakInstead(key: string, text?: string): boolean {
-    if (!fallbackSpeech || muted() || !enabled) return false;
-    try {
-      const synth = (globalThis as { speechSynthesis?: SpeechSynthesis }).speechSynthesis;
-      const Utter = (globalThis as { SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance }).SpeechSynthesisUtterance;
-      const words = text || textOf(key);
-      if (!synth || !Utter || !words) return false;
-      synth.cancel();
-      const u = new Utter(words);
-      u.lang = current === 'zh' ? 'zh-CN' : 'en-US'; u.rate = 0.85; u.pitch = 1.1;
-      synth.speak(u);
-      return true;
-    } catch { return false; }
-  }
   function hush() {
-    turn += 1; waiting = null;
+    turn += 1; waiting = null; busy = null;
     silence();
-    if (fallbackSpeech) try { (globalThis as { speechSynthesis?: SpeechSynthesis }).speechSynthesis?.cancel(); } catch { /* unsupported */ }
   }
 
   function say(asked: string, opts?: SayOptions): boolean {
     try {
       if (disposed || !enabled || muted()) return false;
-      if (opts?.queue && playing) {
-        if (!known(isReaction(asked) ? `${asked}.1` : asked) && !fallbackSpeech) return false;
+      if (opts?.queue && busy) {
+        if (!known(isReaction(asked) ? `${asked}.1` : asked)) return false;
         waiting = { key: asked, options: opts };
         return true;
       }
       const key = resolveKey(asked);
-      turn += 1; waiting = null;
+      turn += 1; waiting = null; busy = null;
       const mine = turn, askedAt = now();
-      if (!known(key) || !context() || !fetcher) { silence(); return speakInstead(key, opts?.text); }
-      const ready = cache.get(`${current}/${key}`)?.ready;
-      if (ready) return start(ready, mine, askedAt) || speakInstead(key, opts?.text);
+      const ready = known(key) ? cache.get(`${current}/${key}`)?.ready : undefined;
+      if (known(key)) try { options.onSay?.({ key, lang: current, ready: !!ready }); } catch { /* a listener's trouble is not the voice's */ }
+      if (!known(key) || !context() || !fetcher) { silence(); return false; }
+      if (ready) {
+        if (!start(ready, mine, askedAt)) return false;
+        if (mine === turn) busy = key;
+        return true;
+      }
       silence();
+      busy = key;
       void load(key).then(buffer => {
         if (mine !== turn || disposed) return;
-        if (buffer && now() - askedAt <= lateMs) start(buffer, mine, askedAt);
-        else if (!buffer) speakInstead(key, opts?.text);
+        if (buffer && now() - askedAt <= lateMs && start(buffer, mine, askedAt)) return;
+        done(mine);
       });
       return true;
     } catch { return false; }
@@ -265,6 +266,7 @@ export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): Cli
     get lang() { return current; },
     setLang(next) { if (next === current) return; hush(); current = next; lastVariant.clear(); },
     setEnabled(on) { enabled = on; if (!on) hush(); },
+    get speaking() { return busy; },
     has: key => known(isReaction(key) ? `${key}.1` : key),
     duration: key => clips()[isReaction(key) ? `${key}.1` : key] ?? 0,
     async preload(keys) {

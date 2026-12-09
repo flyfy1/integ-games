@@ -10,6 +10,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+import { MUTE_ARGS, silenceSpeech } from './silence-speech.mjs';
 
 const base = process.env.BASE ?? 'http://localhost:5393';
 const out = process.env.OUT ?? '/tmp/agent-tasks/plus-pals/versus/shots';
@@ -25,16 +26,12 @@ const sizes = (process.env.SIZES ?? Object.keys(all).join(',')).split(',');
 mkdirSync(out, { recursive: true });
 
 const problems = [];
-// Silent on purpose: Chromium's speechSynthesis talks through the machine's speakers even when headless.
-const browser = await chromium.launch({ args: ['--mute-audio'] });
+// Silent on purpose: MUTE_ARGS for WebAudio (cues and the recorded voice), and no speechSynthesis (see silence-speech.mjs).
+const browser = await chromium.launch({ args: MUTE_ARGS });
 
 for (const name of sizes) {
   const ctx = await browser.newContext({ viewport: all[name], hasTouch: true, isMobile: true, locale, deviceScaleFactor: 2 });
-  await ctx.addInitScript(() => {
-    window.__spoken = [];
-    const stub = { speak: u => { window.__spoken.push(String(u?.text ?? '')); }, cancel() {}, pause() {}, resume() {}, getVoices: () => [], speaking: false, pending: false, paused: false, addEventListener() {}, removeEventListener() {} };
-    Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => stub });
-  });
+  await ctx.addInitScript(silenceSpeech);
   const page = await ctx.newPage();
   // The arcade's comment widget lives on another origin and is no part of this game.
   await page.route(/discuss\.integ\.life/, r => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));

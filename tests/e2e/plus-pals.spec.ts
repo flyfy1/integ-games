@@ -3,9 +3,18 @@ import { silence } from './silence';
 
 type Move = { t: 'merge'; a: number; b: number } | { t: 'feed'; piece: number; monster: number } | { t: 'split'; piece: number; left: number; cell: number };
 type Handle = { solve(): number; step(): boolean; hintMove: Move | null; holding: boolean; level: string | null; won: boolean; start(id: string): void };
-// The game reads its sums aloud: record the lines instead of speaking them on the machine running the tests.
+// The game reads its sums aloud with recorded clips. The browser is launched muted (playwright.config.ts); `silence`
+// gives the game's own list of the clips it asked to play, and a speechSynthesis stub that must never be called.
 test.beforeEach(async ({ context }) => { await silence(context); });
-const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
+type Said = { key: string; lang: string; ready: boolean };
+const said = (page: Page) => page.evaluate(() => (window as unknown as { __ppVoice: { said: Said[] } }).__ppVoice.said);
+const robotVoice = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
+/** Every voice clip the page asks the network for, as "<lang>/<key>". */
+function clipRequests(page: Page): string[] {
+  const clips: string[] = [];
+  page.on('request', (request) => { const hit = /\/plus-pals-voice\/([a-z]+\/[^/?]+)\.mp3/.exec(request.url()); if (hit) clips.push(hit[1]); });
+  return clips;
+}
 const centre = async (page: Page, selector: string) => { const box = await page.locator(selector).boundingBox(); if (!box) throw new Error(`no ${selector}`); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
 /** The solver's next move, done by dragging on the real board. */
 async function dragMove(page: Page) {
@@ -31,7 +40,10 @@ async function open(page: Page) {
 test('Plus Pals: from the play button to a win card and on to the next level, with no reading and no scrolling', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  const clips = clipRequests(page);
   const root = await open(page);
+  // Before a puzzle opens the game has fetched one clip at most: the line the first level starts with.
+  await expect.poll(() => clips).toEqual(['en/teach.1-1']);
   await root.locator('[data-act=play]').click();
   await expect(root).toHaveAttribute('data-screen', 'play');
   await expect(root.locator('.pp-boardhost')).toBeVisible();
@@ -42,7 +54,13 @@ test('Plus Pals: from the play button to a win card and on to the next level, wi
   const first = await pp(page, (h) => h.level);
   // The first level shows its own move: a hand on the board, before the child has done anything.
   await expect(root.locator('.ppb-hand')).toBeVisible();
-  expect(await spoken(page)).toHaveLength(1); // the teaching line, and it stayed inside the test
+  expect(await said(page)).toMatchObject([{ key: 'teach.1-1', lang: 'en', ready: true }]); // the recorded teaching line, already in memory
+  // The level's few clips were fetched ahead, in this language only: the teach line first, then what a merge can say.
+  await expect.poll(() => clips.length).toBeGreaterThan(8);
+  expect(clips[0]).toBe('en/teach.1-1');
+  expect(clips).toEqual(expect.arrayContaining(['en/n.3', 'en/sum.1.2', 'en/sum.2.1', 'en/wellDone.1']));
+  expect(clips.filter((clip) => !clip.startsWith('en/'))).toEqual([]);
+  expect(clips.length).toBeLessThan(24);
   // One drag (the two pals), one feed (the sum into the monster), on the real board.
   await dragMove(page);
   await expect(root.locator('[data-act=undo]')).toBeEnabled();
@@ -50,7 +68,12 @@ test('Plus Pals: from the play button to a win card and on to the next level, wi
   await expect(root.locator('.ppb-hand')).toBeVisible(); // now the hand shows the way to the monster
   await dragMove(page);
   await expect(root).toHaveAttribute('data-screen', 'win');
-  expect((await spoken(page)).some((line) => /1.*2.*3|2.*1.*3/.test(line))).toBe(true); // "1 plus 2 is 3"
+  // "One plus two is three" was in memory when the pals met; the win brought "well done"; one monster, so no "yum".
+  const lines = await said(page);
+  expect(lines.map((line) => line.key.replace(/^([a-zA-Z]+)\.\d$/, '$1'))).toEqual(['teach.1-1', expect.stringMatching(/^sum\.(1\.2|2\.1)$/), 'wellDone']);
+  expect(lines[1].ready).toBe(true);
+  expect(lines.every((line) => line.lang === 'en')).toBe(true);
+  expect(await robotVoice(page)).toEqual([]); // the browser's own voice is never used
   // The board is in a world (a place behind it), and nothing of it is cut off.
   await expect(root.locator('.pp-playscreen > .pp-scene')).toHaveCount(1);
   await expect(root.locator('.pp-stars i.on')).toHaveCount(3);
@@ -65,6 +88,42 @@ test('Plus Pals: from the play button to a win card and on to the next level, wi
   await next.click();
   await expect(root).toHaveAttribute('data-screen', /play|map/);
   if ((await root.getAttribute('data-screen')) === 'play') expect(await pp(page, (h) => h.level)).not.toBe(first);
+  expect(errors).toEqual([]);
+});
+
+test('Plus Pals: the arcade mute silences the voice, and the voice follows the language', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const clips = clipRequests(page);
+  const root = await open(page);
+  // Muted: a level is opened and played, nothing is asked to play and nothing is fetched.
+  // (On a phone the game covers the shell's bar while it is played, so the button is pressed without a pointer.)
+  const mute = page.locator('[data-action="mute"]').first();
+  await mute.dispatchEvent('click');
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  await pp(page, (h) => h.start('1-1'));
+  await expect(root).toHaveAttribute('data-screen', 'play');
+  await page.waitForTimeout(1100);
+  await dragMove(page);
+  await expect(root.locator('[data-pp-pal]')).toHaveCount(1);
+  expect(await said(page)).toEqual([]);
+  expect(clips.filter((clip) => clip !== 'en/teach.1-1')).toEqual([]); // (the first level's line was fetched with the home screen, before the mute)
+  // Sound back on, language switched to Chinese: the next lines are the Chinese recordings, and only those are fetched.
+  await mute.dispatchEvent('click');
+  await expect(mute).toHaveAttribute('aria-pressed', 'false');
+  await page.evaluate(() => (document.querySelector('[data-plus-pals]') as unknown as { __pp: { parent(): void } }).__pp.parent());
+  await root.locator('[data-act=lang][data-value=zh]').click();
+  await pp(page, (h) => h.start('1-2'));
+  await expect(root).toHaveAttribute('data-screen', 'play');
+  await page.waitForTimeout(700);
+  await dragMove(page);
+  await expect(root.locator('[data-pp-pal]')).toHaveCount(1);
+  const lines = await said(page);
+  expect(lines.map((line) => `${line.lang}/${line.key}`)).toEqual(['zh/sum.2.2']);
+  expect(lines[0].ready).toBe(true);
+  expect(clips.length).toBeGreaterThan(4);
+  expect(clips.filter((clip) => !clip.startsWith('zh/') && clip !== 'en/teach.1-1')).toEqual([]);
+  expect(await robotVoice(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -116,6 +175,7 @@ test('Plus Pals: map, sticker book, hold-to-open parent corner, Daily, Endless a
   await expect(root).toHaveAttribute('data-screen', 'versus');
   await root.locator('[data-ppv] [data-v=exit]').click();
   await expect(root).toHaveAttribute('data-screen', 'home');
+  expect(await robotVoice(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -145,6 +205,7 @@ test('Plus Pals: a cut goes through the scissors button and the chooser, and eve
   await page.mouse.click(ok.x, ok.y);
   await expect(root.locator('[data-pp-pal]')).toHaveCount(2);
   await expect(cut).toHaveAttribute('aria-pressed', 'false'); // the scissors are put down after one cut
+  expect((await said(page)).at(-1)!.key).toBe(`split.${move.left * 2}.${move.left}`); // "ten is five and five", recorded
   await expect(cut).toBeDisabled();
   for (let i = 0; i < 2; i += 1) { await page.waitForTimeout(600); await dragMove(page); } // the two halves hop apart first
   await expect(root).toHaveAttribute('data-screen', 'win');
@@ -164,5 +225,6 @@ test('Plus Pals: a cut goes through the scissors button and the chooser, and eve
     }
   }
   expect(skies.size).toBe(5);
+  expect(await robotVoice(page)).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -3,6 +3,7 @@ import type { GameServices, GameStorage } from '../src/core/game-types';
 import { readDaily } from '../src/games/_shared/daily';
 import { resultLine } from '../src/games/_shared/resultLine';
 import plusPals, { HOLD_MS } from '../src/games/plus-pals';
+import { STUCK_GAP_MS, type VoiceLog } from '../src/games/plus-pals/audio';
 import { MAX_STEP, TIER_CAP, TIER_LIMITS } from '../src/games/plus-pals/generate';
 import { LEVELS } from '../src/games/plus-pals/levels';
 import { levelAfter, nextUnplayed, ordered, parseSave, settingsOf, starsFor, topMissed, unlockedIds, worldComplete, worldOpen, type Save } from '../src/games/plus-pals/progress';
@@ -48,6 +49,23 @@ function mount(store = storage(), muted = true) {
   return { host, root, pp, click, press, finish, ctl, svc, store };
 }
 const first = () => ordered()[0];
+/**
+ * What the recorded voice is asked to say and to fetch (the game's test seam), with a speechSynthesis that fails the
+ * test if anything touches it: the robot voice is gone for good.
+ */
+function voice() {
+  const log: VoiceLog = { said: [], preloaded: [] };
+  vi.stubGlobal('__ppVoice', log);
+  const synth = { speak: vi.fn(), cancel: vi.fn(), getVoices: vi.fn(() => []) };
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+  return {
+    log, synth,
+    /** 'en/sum.2.1', and a reaction without the number of its recording: 'en/yum'. */
+    said: () => log.said.map(l => `${l.lang}/${l.key.replace(/^(?!n\.)([a-zA-Z]+)\.\d$/, '$1')}`),
+    robotSilent: () => { for (const fn of [synth.speak, synth.cancel, synth.getVoices]) expect(fn).not.toHaveBeenCalled(); }
+  };
+}
 const savedStars = (store: ReturnType<typeof storage>) => (store.values.get('save') as Save | undefined)?.stars ?? {};
 const pieceState = (l: LevelDef) => initialState(l);
 
@@ -148,24 +166,76 @@ describe('plus pals shell: the first minute', () => {
     expect(hand(root)).toBeNull();
   });
 
-  it('speaks the teaching line when the voice is on and the arcade is not muted, and stays silent when it is', () => {
-    const speak = vi.fn();
-    vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn(), getVoices: () => [] });
-    vi.stubGlobal('SpeechSynthesisUtterance', class { text: string; lang = ''; rate = 1; pitch = 1; volume = 1; voice = null; constructor(text: string) { this.text = text; } });
+  it('says the recorded teaching line, then the sum, then "well done"; fetches the level\'s clips first; and is silent when muted or switched off', () => {
+    const v = voice();
     const loud = mount(storage(), false);
+    const lang = loud.pp.lang;
+    // The home screen fetches one clip: the line the level behind the play button opens with.
+    expect(v.log.preloaded).toEqual([`${lang}/teach.1-1`]);
+    v.log.preloaded.length = 0;
     loud.click('[data-act=play]');
-    expect(speak).toHaveBeenCalledTimes(1);
-    expect((speak.mock.calls[0][0] as { text: string }).text).toBe(first().teach![loud.pp.lang as 'en' | 'zh']);
+    expect(v.said()).toEqual([`${lang}/teach.1-1`]);
+    // The teach line is first in line, then the monster's number and both orders of the one sum, then the reactions.
+    expect(v.log.preloaded.slice(0, 4)).toEqual([`${lang}/teach.1-1`, `${lang}/n.3`, `${lang}/sum.2.1`, `${lang}/sum.1.2`]);
+    expect(v.log.preloaded).toContain(`${lang}/wellDone.1`);
+    expect(v.log.preloaded.filter(k => /yum|notNext|noSnips|madeTen|ready|point/.test(k))).toEqual([]); // nothing this level cannot say
+    expect(v.log.preloaded.every(k => k.startsWith(`${lang}/`))).toBe(true);
+    loud.finish();
+    // One monster: no "yum" before the win.
+    expect(v.said()).toHaveLength(3);
+    expect(v.said()[1]).toMatch(new RegExp(`^${lang}/sum\\.(1\\.2|2\\.1)$`));
+    expect(v.said()[2]).toBe(`${lang}/wellDone`);
     loud.ctl.destroy();
-    speak.mockClear();
+    v.log.said.length = 0; v.log.preloaded.length = 0;
     const muted = mount(storage(), true);
-    muted.click('[data-act=play]'); muted.pp.step();
-    expect(speak).not.toHaveBeenCalled();
+    muted.click('[data-act=play]'); muted.finish();
+    expect(v.log).toEqual({ said: [], preloaded: [] });
     muted.ctl.destroy();
     const store = storage(); store.set('save', { v: 1, stars: {}, tier: 'sprout', voice: false });
     const off = mount(store, false);
-    off.click('[data-act=play]'); off.pp.step();
-    expect(speak).not.toHaveBeenCalled();
+    off.click('[data-act=play]'); off.finish();
+    expect(v.log).toEqual({ said: [], preloaded: [] });
+    v.robotSilent();
+  });
+
+  it('two monsters: the first one fed says yum, the last one leaves the word to "well done"; the next clips are fetched after every move', () => {
+    const lv = LEVELS.find(l => l.monsters.length === 2 && !l.teach && l.cap >= 10 && l.scissors === 0)!;
+    const v = voice();
+    const { pp, finish } = mount(storage(), false);
+    pp.start(lv.id);
+    expect(v.said()).toEqual([]); // no teaching line, nothing to say yet
+    expect(v.log.preloaded).toContain('en/yum.1');
+    const fetched = v.log.preloaded.length;
+    expect(pp.step()).toBe(true);
+    expect(v.log.preloaded.length).toBeGreaterThan(fetched);
+    finish();
+    const said = v.said();
+    expect(said.filter(k => k === 'en/yum')).toHaveLength(1);
+    expect(said.at(-1)).toBe('en/wellDone');
+    expect(said.filter(k => k === 'en/wellDone')).toHaveLength(1);
+    expect(said.indexOf('en/yum')).toBeLessThan(said.length - 1);
+    for (const line of said.slice(0, -1)) expect(line).toMatch(/^en\/(sum\.\d+\.\d+|yum|madeTen)$/);
+    v.robotSilent();
+  });
+
+  it('Daily and Endless fetch their puzzle\'s clips too, and the voice follows the language', () => {
+    const v = voice();
+    const { pp, click, finish } = mount(storage(), false);
+    pp.daily();
+    expect(v.log.preloaded.some(k => /^en\/sum\./.test(k))).toBe(true);
+    pp.endless();
+    const before = v.log.preloaded.length;
+    finish(); click('.pp-over [data-act=next]');
+    expect(v.log.preloaded.length).toBeGreaterThan(before);
+    expect(v.log.preloaded.every(k => k.startsWith('en/'))).toBe(true);
+    pp.parent(); click('[data-act=lang][data-value=zh]');
+    v.log.said.length = 0; v.log.preloaded.length = 0;
+    pp.start(first().id);
+    expect(v.said()).toEqual(['zh/teach.1-1']);
+    expect(v.log.preloaded.every(k => k.startsWith('zh/'))).toBe(true);
+    pp.step();
+    expect(v.said()[1]).toMatch(/^zh\/sum\./);
+    v.robotSilent();
   });
 
   it('leaves the win sound to the board: one fanfare per win', () => {
@@ -220,16 +290,19 @@ describe('plus pals shell: stars, hints and being stuck', () => {
   it('pulses undo and worries the monsters when no line can win any more, and never shows a losing screen', () => {
     const lv = LEVELS.find(l => l.monsters.length >= 2 && !l.adjacency) ?? LEVELS.find(l => l.pieces.length > 2);
     if (!lv) throw new Error('no such level');
-    const { root, pp, click, finish } = mount();
+    const v = voice();
+    const { root, pp, click, finish } = mount(storage(), false);
     pp.start(lv.id);
     const moods = () => [...root.querySelectorAll<HTMLElement>('[data-pp-monster]')].map(m => m.dataset.mood);
     expect(new Set(moods())).toEqual(new Set(['hungry']));
+    let dead: Move | null = null;
     // Squash everything into one pal: with two monsters (or a spare pal) nobody can be fed any more.
     for (let i = 0; i < 12 && !isStuck(pp.board!.getState()); i += 1) {
       const s = pp.board!.getState();
       const m = s.pieces.flatMap(a => s.pieces.map(b => ({ t: 'merge' as const, a: a.id, b: b.id }))).find(mv => mv.a !== mv.b && applyMove(s, mv).ok && isStuck((applyMove(s, mv) as { state: typeof s }).state))
         ?? s.pieces.flatMap(a => s.pieces.map(b => ({ t: 'merge' as const, a: a.id, b: b.id }))).find(mv => mv.a !== mv.b && applyMove(s, mv).ok);
       if (!m || !pp.board!.applyMove(m)) break;
+      dead = m;
     }
     expect(isStuck(pp.board!.getState())).toBe(true);
     const undo = root.querySelector<HTMLButtonElement>('[data-act=undo]')!;
@@ -241,6 +314,17 @@ describe('plus pals shell: stars, hints and being stuck', () => {
     vi.advanceTimersByTime(5000);
     expect(pp.screen).toBe('play');
     click('[data-act=hint]'); // nothing to hint: it points at undo instead of marking the level as hinted
+    // The voice offered the way back once, when the position turned stuck: not again for the looks since.
+    const stuckLines = () => v.said().filter(k => k === 'en/stuck').length;
+    expect(stuckLines()).toBe(1);
+    click('[data-act=undo]');
+    expect(pp.board!.applyMove(dead!)).toBe(true); // straight back into the dead end
+    expect(isStuck(pp.board!.getState())).toBe(true);
+    expect(stuckLines()).toBe(1); // too soon to say it again
+    click('[data-act=undo]');
+    vi.advanceTimersByTime(STUCK_GAP_MS);
+    expect(pp.board!.applyMove(dead!)).toBe(true);
+    expect(stuckLines()).toBe(2);
     while (pp.board!.canUndo()) click('[data-act=undo]');
     expect(undo.classList.contains('pulse')).toBe(false);
     expect(new Set(moods())).toEqual(new Set(['hungry']));
@@ -378,15 +462,20 @@ describe('plus pals shell: map, unlocks and stickers', () => {
   });
 
   it('keeps stickers as silhouettes until earned, then shows one big and says its number', () => {
-    const { root, pp, click, finish } = mount();
+    const v = voice();
+    const { root, pp, click, finish } = mount(storage(), false);
     click('[data-act=stickers]');
     expect(root.querySelectorAll('.pp-sticker')).toHaveLength(LEVELS.length);
     expect(root.querySelectorAll('.pp-sticker.ghost')).toHaveLength(LEVELS.length);
     click('.pp-sticker'); expect(pp.screen).toBe('stickers'); // a silhouette only wobbles
     pp.start(first().id); finish(); pp.stickers();
     expect(root.querySelectorAll('.pp-sticker:not(.ghost)')).toHaveLength(1);
+    v.log.said.length = 0;
     click('.pp-sticker:not(.ghost)');
     expect(pp.screen).toBe('sticker');
+    expect(v.said()).toEqual([`${pp.lang}/n.${first().monsters[0]}`]);
+    expect(v.log.preloaded).toContain(`${pp.lang}/n.${first().monsters[0]}`);
+    v.robotSilent();
     expect(root.querySelector('.pp-zoom-n')!.textContent).toBe(String(first().monsters[0]));
     click('.pp-over [data-act=close]');
     expect(pp.screen).toBe('stickers');

@@ -1,21 +1,35 @@
 import type { GameServices } from '../../core/game-types';
+import { LEVELS } from './levels';
 import type { Cue, Lang } from './types';
+import { createClipVoice, isSentence, keyForText, type ReactionKey } from './voice-clips';
 
 /**
  * Plus Pals sound. Cues are synthesised with WebAudio: a soft marimba (a sine with a short bright partial on top),
  * so nothing is harsh for small ears. A merge plays the note of its sum, so bigger numbers sound higher, and a ten
- * gets a small chord. The voice uses the browser's speechSynthesis and is silent where that is missing.
- * Every sound honours the arcade mute, the voice included: a muted arcade never speaks, and muting it while a line
- * is being spoken cuts the line at the next cue. Without WebAudio (tests, old browsers) the arcade's shared cues stand in.
+ * gets a small chord. The voice is recorded (voice-clips.ts): a line without a clip, or a clip that cannot be
+ * fetched, is silent. The browser's speechSynthesis is never used.
+ * Every sound honours the arcade mute, the voice included: a muted arcade never speaks (and fetches no clips), and
+ * muting it while a line is being spoken cuts the line at the next cue. Without WebAudio (tests, old browsers) the
+ * arcade's shared cues stand in and the voice is silent.
+ *
+ * Who speaks when, so that a child who hears this hundreds of times is not talked at:
+ *  - a sentence ("3 plus 2 is 5", "5 is 2 and 3", a teach line, a number) starts at once and cuts the line before it;
+ *  - a reaction never cuts a sum or a cut sentence: it waits for it, and only one line waits (the newest);
+ *  - the same refusal is said at most once in REFUSAL_GAP_MS, and "let's go back one" at most once in STUCK_GAP_MS:
+ *    the cue and the animation still answer every try.
  */
 export type PalsAudio = {
   /** `n` is optional: the sum for 'merge' (sets the pitch), the count so far for a counting 'tap'. */
   cue(kind: Cue, n?: number): void;
-  /** Speak a short line (speechSynthesis). No-op when voice is off or unsupported. Cancels the line before it. */
+  /** Say the recording of a line the game has as text (a teach line, "5 is 2 and 3"). Silent when there is none. Cuts the line before it. */
   say(text: string, lang: Lang): void;
   /** "3 plus 2 is 5" / "3 加 2 等于 5". */
   sayMerge(a: number, b: number, lang: Lang): void;
   sayNumber(n: number, lang: Lang): void;
+  /** Fetch these clips now (voice-clips `keysForPuzzle` / `keysForState` / `reactionClipKeys`). Nothing is fetched while muted or with the voice off. */
+  preload(keys: readonly string[], lang: Lang): void;
+  /** A recorded reaction ('yum', 'madeTen', 'stuck' …). `queue` lets the line that is playing finish first; a sum sentence is always let finish. */
+  react(key: ReactionKey, lang: Lang, queue?: boolean): void;
   setVoice(on: boolean): void;
   stop(): void;
 };
@@ -25,7 +39,20 @@ const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 /** The note of a number: up the C major scale from middle C, so 1 is C4, 8 is C5 and 20 is A6. */
 export const noteOf = (n: number) => { const k = Math.max(1, Math.min(24, Math.round(n))) - 1; return 60 + 12 * Math.floor(k / 7) + MAJOR[k % 7]; };
 
-export const mergeLine = (a: number, b: number, lang: Lang) => (lang === 'zh' ? `${a} 加 ${b} 等于 ${a + b}` : `${a} plus ${b} is ${a + b}`);
+/** A refusal line is not repeated sooner than this; neither is the stuck line within its own gap. */
+export const REFUSAL_GAP_MS = 4000, STUCK_GAP_MS = 10_000;
+const GAPS: Partial<Record<ReactionKey, number>> = { tooMany: REFUSAL_GAP_MS, tooFew: REFUSAL_GAP_MS, tooBig: REFUSAL_GAP_MS, notNext: REFUSAL_GAP_MS, full: REFUSAL_GAP_MS, noSnips: REFUSAL_GAP_MS, stuck: STUCK_GAP_MS };
+
+/**
+ * Test seam. A page or a test that puts `{ said: [], preloaded: [] }` at `globalThis.__ppVoice` before the game
+ * mounts gets every line that is asked to sound (`said`, in order, with its clip key) and every clip that is asked
+ * to be fetched ahead (`preloaded`, as "<lang>/<key>"). Nothing is recorded, and nothing costs anything, without it.
+ */
+export type VoiceLog = { said: { key: string; lang: Lang; ready: boolean; at: number }[]; preloaded: string[] };
+const voiceLog = (): VoiceLog | undefined => {
+  const log = (globalThis as { __ppVoice?: VoiceLog }).__ppVoice;
+  return log && Array.isArray(log.said) && Array.isArray(log.preloaded) ? log : undefined;
+};
 
 type Shared = Parameters<GameServices['sound']['play']>[0];
 const FALLBACK: Partial<Record<Cue, Shared>> = { merge: 'merge', gold: 'collect', win: 'success', refuse: 'fail', munch: 'collect', pick: 'tap', tap: 'tap', cut: 'tap', undo: 'tap', star: 'collect', sticker: 'collect', point: 'collect', countdown: 'tap', go: 'success' };
@@ -100,28 +127,11 @@ export function createAudio(services: GameServices): PalsAudio {
     }
   }
 
-  function speak(text: string, lang: Lang) {
-    if (!voiceOn || muted() || !text) return;
-    try {
-      const synth = (globalThis as { speechSynthesis?: SpeechSynthesis }).speechSynthesis;
-      const Utter = (globalThis as { SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance }).SpeechSynthesisUtterance;
-      if (!synth || !Utter) return;
-      synth.cancel();
-      const u = new Utter(text);
-      u.lang = lang === 'zh' ? 'zh-CN' : 'en-US';
-      const voices = synth.getVoices?.() ?? [];
-      const wanted = lang === 'zh' ? ['zh-cn', 'cmn', 'zh-tw', 'zh'] : ['en-us', 'en-gb', 'en'];
-      let best: SpeechSynthesisVoice | undefined;
-      for (const w of wanted) {
-        const hits = voices.filter(v => v.lang.toLowerCase().replace('_', '-').startsWith(w));
-        best = hits.find(v => v.localService) ?? hits[0];
-        if (best) break;
-      }
-      if (best) { u.voice = best; u.lang = best.lang; }
-      u.rate = 0.85; u.pitch = 1.1; u.volume = 1;
-      synth.speak(u);
-    } catch { /* no voice here: the game plays the same without it */ }
-  }
+  const clips = createClipVoice('en', {
+    muted,
+    onSay: line => voiceLog()?.said.push({ ...line, at: typeof performance !== 'undefined' ? performance.now() : Date.now() })
+  });
+  const saidAt = new Map<ReactionKey, number>();
 
   return {
     cue(kind, n) {
@@ -130,10 +140,30 @@ export function createAudio(services: GameServices): PalsAudio {
       if (!c) { const f = FALLBACK[kind]; if (f && n === undefined || f && kind === 'merge') services.sound.play(f as Shared); return; }
       try { play(kind, n, c.currentTime + 0.005); } catch { /* a failed note is not worth breaking a move */ }
     },
-    say: speak,
-    sayMerge(a, b, lang) { speak(mergeLine(a, b, lang), lang); },
-    sayNumber(n, lang) { speak(String(n), lang); },
-    setVoice(on) { voiceOn = on; if (!on) this.stop(); },
-    stop() { try { (globalThis as { speechSynthesis?: SpeechSynthesis }).speechSynthesis?.cancel(); } catch { /* unsupported */ } }
+    say(text, lang) {
+      if (!voiceOn || muted() || !text) return;
+      clips.setLang(lang);
+      const key = keyForText(text, lang, LEVELS);
+      if (key) clips.say(key);
+    },
+    sayMerge(a, b, lang) { if (voiceOn) { clips.setLang(lang); clips.sayMerge(a, b); } },
+    sayNumber(n, lang) { if (voiceOn) { clips.setLang(lang); clips.sayNumber(n); } },
+    preload(keys, lang) {
+      if (!voiceOn || muted() || !keys.length) return;
+      clips.setLang(lang);
+      voiceLog()?.preloaded.push(...keys.map(key => `${lang}/${key}`));
+      void clips.preload(keys);
+    },
+    react(key, lang, queue = false) {
+      if (!voiceOn || muted()) return;
+      clips.setLang(lang);
+      const gap = GAPS[key], now = Date.now(), last = saidAt.get(key);
+      if (gap && last !== undefined && now - last < gap && now >= last) return;
+      const speaking = clips.speaking;
+      saidAt.set(key, now);
+      clips.say(key, { queue: queue || (speaking !== null && isSentence(speaking)) });
+    },
+    setVoice(on) { voiceOn = on; clips.setEnabled(on); },
+    stop() { clips.stop(); }
   };
 }

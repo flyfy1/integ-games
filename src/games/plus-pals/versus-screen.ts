@@ -5,7 +5,7 @@ import { createBoard } from './board';
 import type { I18n } from './i18n';
 import { iconSvg } from './icons';
 import { isWon } from './rules';
-import { isStuck } from './solver';
+import { distance, isStuck } from './solver';
 import type { BoardHandle, Lang, Move, MonsterMood, Puzzle, State } from './types';
 import { CROWN, PICTO, STAR, plantSvg, robotSvg, type RobotMood } from './versus-art';
 import { createClock } from './versus-clock';
@@ -15,6 +15,7 @@ import {
   type Box, type Match, type Mode, type Setup, type Side
 } from './versus-match';
 import { VERSUS_STYLES } from './versus-styles';
+import { keysForPuzzle, reactionClipKeys, type ReactionKey } from './voice-clips';
 
 /**
  * Versus / 对战: the setup screen and the three ways to play a match on one device.
@@ -27,6 +28,11 @@ import { VERSUS_STYLES } from './versus-styles';
  * pausable clock, so `pause()` freezes the countdown, the robot and the gaps between rounds, and the teardown
  * leaves nothing running. The shell gives a host that covers the whole game and gets back the teardown function,
  * which also carries `pause` and `resume`.
+ *
+ * The voice: the lines of the match itself (ready, go, point, you win) belong to both players and are said once,
+ * by the screen. A board only speaks where one player listens to it: the shared board of take-turns and the
+ * player's own board against a robot. In the two-player race both boards stay silent, since two boards talking at
+ * once is noise. "So close!" is for the one player who lost to the robot.
  */
 type Tier = Setup['players'][0]['tier'];
 export type VersusContext = {
@@ -91,6 +97,10 @@ export function openVersus(host: HTMLElement, ctx: VersusContext): VersusHandle 
   const view = document.createElement('div'); view.style.display = 'contents';
   root.append(style, view);
   host.append(root);
+
+  /** A line of the match itself, when the voice is on. */
+  const speak = (key: ReactionKey, queue = false) => { if (ctx.voice) audio.react(key, lang, queue); };
+  if (ctx.voice) audio.preload(reactionClipKeys(['ready', 'go', 'point', 'soClose', 'youWin']), lang);
 
   const save = () => { try { services.storage.set(SETUP_KEY, setup); } catch { /* storage full or blocked: play on */ } };
   const track = (name: string, params: Record<string, number | string>) => { try { services.track?.(name, params); } catch { /* analytics is optional */ } };
@@ -232,6 +242,9 @@ export function openVersus(host: HTMLElement, ctx: VersusContext): VersusHandle 
     return {
       cue: (kind, n) => { if (game?.quiet[side] && (kind === 'win' || kind === 'gold')) return; audio.cue(kind, n); },
       say: (text, l) => audio.say(text, l), sayMerge: (a, b, l) => audio.sayMerge(a, b, l), sayNumber: (n, l) => audio.sayNumber(n, l),
+      preload: (keys, l) => audio.preload(keys, l),
+      // A monster fed is a point here, and the point has its own line; a board that is shown its answer only says the sums.
+      react: (key, l, queue) => { if (key === 'yum' || game?.quiet[side]) return; audio.react(key, l, queue); },
       setVoice: on => audio.setVoice(on), stop: () => audio.stop()
     };
   }
@@ -242,6 +255,8 @@ export function openVersus(host: HTMLElement, ctx: VersusContext): VersusHandle 
   }
   function mount(side: Side, puzzle: Puzzle, o: { flipped: boolean; seeds: number[]; voice: boolean; dots: boolean }): BoardHandle {
     const g = game!, at = q(`[data-bhost="${side}"]`, g.el)!;
+    // Only a board that speaks needs its sentences.
+    if (o.voice) audio.preload([...keysForPuzzle(puzzle), ...reactionClipKeys(['tooMany', 'tooFew', 'tooBig', ...(puzzle.cap >= 10 ? ['madeTen'] as const : [])])], lang);
     return createBoard(at, services, voiceOf(side), {
       puzzle, lang, showDots: o.dots, voice: o.voice, flipped: o.flipped, monsterSeeds: o.seeds,
       onChange: (state, move) => { if (game === g) onChange(side, state, move); }
@@ -294,12 +309,13 @@ export function openVersus(host: HTMLElement, ctx: VersusContext): VersusHandle 
       if (n > 0) {
         show(s => `<div class="ppv-count c${s}" data-count="${n}">${n}</div>`);
         audio.cue('countdown');
+        if (n === 3 && g.match.round === 1) speak('ready'); // once a match; every later round only gets its "go"
         clock.after(800, () => tick(n - 1));
         return;
       }
       g.match = reduce(g.match, { t: 'go' });
       show(() => `<div class="ppv-count go" data-count="go" aria-label="${esc(t('go'))}">${iconSvg('play', 64)}</div>`);
-      audio.cue('go');
+      audio.cue('go'); speak('go');
       g.locks = [false, g.match.mode === 'robot'];
       applyLocks();
       clock.after(650, () => { shown.forEach(el => el.remove()); shown = []; });
@@ -354,12 +370,17 @@ export function openVersus(host: HTMLElement, ctx: VersusContext): VersusHandle 
     g.locks = [true, true]; applyLocks(); drawUndo(0); drawUndo(1);
     if (robot) robotFace(side === 1 ? 'cheer' : 'oh', true);
     if (!(robot && side === 1)) hud(side, `<div class="ppv-plus c${side}" data-plus="${side}"><span>${STAR}</span><b>+1</b></div>`, 1700);
-    clock.after(rm ? 150 : 600, () => { drawScore(side); audio.cue('point'); });
+    // The last point of a match is followed by "you win", so it keeps quiet. A point of the robot's is no cheer for
+    // the player: they hear "so close" when they were a merge and a feed away, and nothing otherwise.
+    const left = robot && side === 1 && g.boards[0] ? distance(g.boards[0].getState()) : -1;
+    const line: ReactionKey | null = m.phase === 'over' ? null : !(robot && side === 1) ? 'point' : left > 0 && left <= 2 ? 'soClose' : null;
+    clock.after(rm ? 150 : 600, () => { drawScore(side); audio.cue('point'); if (line) speak(line); });
     if (m.phase === 'over') { clock.after(rm ? 900 : 2100, showEnd); return; }
     let waiting = 2;
     const done = () => { waiting -= 1; if (waiting === 0) clock.after(800, deal); };
     clock.after(2300, done);
-    clock.after(800, () => showAnswer(loser, done));
+    // The answer on the player's board is read aloud; it waits for "so close" to be over.
+    clock.after(line === 'soClose' && ctx.voice ? 2200 : 800, () => showAnswer(loser, done));
   }
   /** The loser's board plays out the rest of its puzzle, slowly, so losing shows how it goes. */
   function showAnswer(side: Side, done: () => void) {
@@ -425,7 +446,7 @@ export function openVersus(host: HTMLElement, ctx: VersusContext): VersusHandle 
     if (g.armed) { g.armed = false; g.boards[0]?.armScissors(false); }
     if (move.t === 'feed') {
       hud(0, `<div class="ppv-plus c${side}${side === 1 && g.seat === 'facing' ? ' ppv-rot' : ''}" data-plus="${side}"><span>${STAR}</span><b>+1</b></div>`, 1700);
-      clock.after(rm ? 150 : 500, () => { drawScore(side); audio.cue('point'); });
+      clock.after(rm ? 150 : 500, () => { drawScore(side); audio.cue('point'); if (m.phase !== 'over') speak('point'); });
     }
     drawTurn();
     if (m.phase === 'play') return;
@@ -469,6 +490,7 @@ export function openVersus(host: HTMLElement, ctx: VersusContext): VersusHandle 
     const g = game; if (!g || g.match.winner === null) return;
     const m = g.match, winner = m.winner!, robot = m.mode === 'robot', layout = layoutOf(m.mode, g.seat);
     audio.cue('win');
+    speak(robot && winner === 1 ? 'soClose' : 'youWin'); // what the card says: against the robot the card is the player's
     services.reportEnd?.({ result: robot ? (winner === 0 ? 'win' : 'lose') : 'win', value: m.score[winner] });
     track('pp_versus_end', { mode: m.mode, target: m.target, winner, lost: m.score[other(winner)], rounds: m.round });
     const pick = (list: readonly VKey[]) => t(list[Math.floor(services.random() * list.length)]);

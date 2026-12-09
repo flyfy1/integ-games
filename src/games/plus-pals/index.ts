@@ -17,6 +17,7 @@ import { SCENE_STYLES, sceneHtml, type SceneKind } from './scene';
 import { STYLES } from './styles';
 import type { BoardHandle, LevelDef, Move, Puzzle, Refusal, State } from './types';
 import { openVersus, type VersusHandle } from './versus-screen';
+import { keysForPuzzle, keysForState, numberKey, reactionClipKeys, teachKey, type ReactionKey } from './voice-clips';
 
 /**
  * Plus Pals shell: home, world map, level screen, win card, sticker book, parent corner, Daily and Endless.
@@ -31,6 +32,8 @@ type Play = {
   /** The very first level, not cleared yet: a hand shows each move by itself, and it costs no stars. */
   demo: boolean;
   hinted: boolean; undos: number; refusals: number; startedAt: number; won: boolean; armed: boolean;
+  /** Whether the position was stuck at the last look: the voice speaks only when it turns stuck. */
+  stuck: boolean;
 };
 export type WinFacts = { mode: Mode['kind']; stars: 1 | 2 | 3; moves: number; newSticker: boolean; worldDone: boolean; allDone: boolean; streak: number };
 
@@ -169,7 +172,14 @@ export const plusPals: GameModule = {
       const versus = btn('versus', 'versus', t('versus'), 'pp-versus-entry', 26);
       el.append(logo, go, menu, versus);
       show('home', el);
+      preloadTeach(next);
     }
+
+    /**
+     * A level's teaching line is said the moment the level opens, so it is the one clip fetched before its level:
+     * for the level the big play button (or the win card's "next") leads to.
+     */
+    function preloadTeach(lv: LevelDef | undefined) { if (lv?.teach) audio.preload([teachKey(lv.id)], i18n.lang); }
 
     function showMap() {
       const el = h('div', { class: 'pp-page pp-map' });
@@ -211,6 +221,8 @@ export const plusPals: GameModule = {
       });
       scroll.append(grid); el.append(scroll);
       show('stickers', el);
+      // A tap on an earned sticker says its number.
+      audio.preload([...new Set(list.filter(lv => save.stars[lv.id] !== undefined).map(lv => numberKey(lv.monsters[0])))], i18n.lang);
     }
     function showStickerBig(id: string, button: HTMLElement) {
       const lv = levelById(id); if (!lv) return;
@@ -365,6 +377,9 @@ export const plusPals: GameModule = {
       const stuck = !play.won && isStuck(state);
       root.classList.toggle('is-stuck', stuck);
       play.board.setStuck?.(stuck);
+      // Said when a position turns stuck, after the line of the move that did it; not again on every refresh.
+      if (stuck && !play.stuck) audio.react('stuck', i18n.lang, true);
+      play.stuck = stuck;
       if (undoBtn) { undoBtn.disabled = !canUndo; undoBtn.classList.toggle('pulse', stuck && canUndo); }
       if (restartBtn) restartBtn.classList.toggle('pulse', stuck && !canUndo);
       if (hintBtn) { hintBtn.classList.toggle('wait', !hintReady()); hintBtn.disabled = play.won; }
@@ -405,7 +420,12 @@ export const plusPals: GameModule = {
         puzzle, lang: i18n.lang, showDots: s.dots, voice: s.voice, monsterSeeds: seeds,
         // The board lets go of the scissors after a cut; any other change (a move, undo, restart) puts them down too,
         // so the button always shows what the next tap on a pal will do.
-        onChange: () => { if (!play) return; if (play.armed) { play.armed = false; play.board.armScissors(false); } cutBtn?.classList.remove('nudge'); refreshBar(); armIdle(); armDemo(DEMO_NEXT_MS); },
+        onChange: (state: State) => {
+          if (!play) return;
+          if (play.armed) { play.armed = false; play.board.armScissors(false); }
+          cutBtn?.classList.remove('nudge'); refreshBar(); armIdle(); armDemo(DEMO_NEXT_MS);
+          audio.preload(keysForState(state), i18n.lang); // stay one move ahead of what the board can say
+        },
         onRefused: (why: Refusal, move: Move) => {
           if (!play) return;
           play.refusals += 1;
@@ -420,11 +440,19 @@ export const plusPals: GameModule = {
       });
       const demo = mode.kind === 'level' && mode.level.id === ordered()[0]?.id && save.stars[mode.level.id] === undefined;
       boardHost.addEventListener('pointerdown', () => armDemo(DEMO_IDLE_MS));
-      play = { mode, puzzle, par, seeds, board, demo, hinted: false, undos: 0, refusals: 0, startedAt: performance.now(), won: false, armed: false };
+      play = { mode, puzzle, par, seeds, board, demo, hinted: false, undos: 0, refusals: 0, startedAt: performance.now(), won: false, armed: false, stuck: false };
+      // The clips this puzzle can say, in the order they may be needed: the teach line is said at once.
+      audio.preload([...(teach && mode.kind === 'level' ? [teachKey(mode.level.id)] : []), ...keysForPuzzle(puzzle), ...reactionClipKeys(reactionsFor(puzzle))], i18n.lang);
       if (paused) board.setLocked(true);
       if (mode.kind === 'level') { save.last = mode.level.id; persist(); }
       layout(); refreshBar(); armIdle(); armDemo(DEMO_FIRST_MS);
       if (teach) audio.say(teach[i18n.lang], i18n.lang);
+    }
+    /** The reactions a puzzle can bring out: no "too far apart" where everything merges, no "yum" before a single monster's win. */
+    function reactionsFor(puzzle: Puzzle): ReactionKey[] {
+      return ['tooMany', 'tooFew', 'tooBig', 'wellDone', 'stuck',
+        ...(puzzle.monsters.length > 1 ? ['yum', 'full'] as const : []), ...(puzzle.cap >= 10 ? ['madeTen'] as const : []),
+        ...(puzzle.adjacency ? ['notNext'] as const : []), ...(puzzle.scissors > 0 ? ['noSnips'] as const : [])];
     }
     function startLevel(lv: LevelDef) { startPlay({ kind: 'level', level: lv }, lv, lv.par, monsterSeeds(lv.id, lv.monsters.length)); }
     function generated(rng: () => number, step: number): { puzzle: Puzzle; par: number; seeds: number[] } {
@@ -521,6 +549,7 @@ export const plusPals: GameModule = {
       }
       lastWin = facts;
       refreshBar();
+      audio.react('wellDone', i18n.lang, true); // after the last sentence, with the monsters' cheer
       // The board has just played the win cue with the monsters' cheer; the card brings the stars.
       if (reduced()) showWin(p, facts); else cardTimers.push(later(() => showWin(p, facts), 380));
     }
@@ -555,6 +584,7 @@ export const plusPals: GameModule = {
       }
       const row = h('div', { class: 'pp-row' });
       const after = lv ? levelAfter(lv.id) : undefined;
+      preloadTeach(after);
       if (p.mode.kind !== 'endless') row.append(btn('replay', 'restart', t('replay'), 'pp-btn', 24));
       if (p.mode.kind === 'level') row.append(btn('map', 'map', t('map'), 'pp-btn', 24)); else if (p.mode.kind === 'endless') row.append(btn('home', 'home', t('home'), 'pp-btn', 24));
       if (p.mode.kind === 'daily') {
