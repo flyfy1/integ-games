@@ -256,6 +256,11 @@ export const frostGlide: GameModule = {
         // The first clear freezes the level's stats and is the anonymous `clear`.
         const first = play.tracker?.win(moves) ?? null;
         if (first && play.stat) { keep(play); reporter.report(play.stat, clearPayload(lv.id, lv.par, first)); }
+        // GA (production only, via the shell's allow-listed event): one `level_complete` per level per device, numbers and ids only.
+        if (first) services.track?.('level_complete', {
+          level: lv.index + 1, level_id: lv.id, par: lv.par, moves: first.moves, seconds: Math.round(first.ms / 1000),
+          hints: first.hints, undos: first.undos, resets: first.resets, tries: first.attempts
+        });
         if (prevBest === undefined || moves < prevBest) save.best[lv.id] = moves;
         writeSave();
       }

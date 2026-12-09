@@ -62,6 +62,9 @@ describe('frost glide shell', () => {
     expect(svc.reportScore).toHaveBeenCalledWith(3);
     expect(svc.reportComplete).toHaveBeenCalledWith(1 / LEVELS.length);
     expect(svc.reportEnd).toHaveBeenCalledWith({ result: 'win', value: sol.length });
+    // GA: one level_complete for the first clear, numbers and the row-hash id only.
+    expect(svc.track).toHaveBeenCalledTimes(1);
+    expect(svc.track).toHaveBeenCalledWith('level_complete', expect.objectContaining({ level: 1, level_id: LEVELS[0].id, par: LEVELS[0].par, moves: sol.length, hints: 0, undos: 0, resets: 0, tries: 1 }));
     key(KEY[sol[0]]); // a key during the pause before the card brings the card, it does not move
     expect(fg.screen).toBe('win');
     expect(root.querySelectorAll('.fg-stars .lit')).toHaveLength(3);

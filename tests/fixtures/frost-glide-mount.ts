@@ -9,7 +9,7 @@ export function storage(): GameStorage & { values: Map<string, unknown> } {
   return { values, get: <T>(k: string, f: T) => (values.has(k) ? (JSON.parse(JSON.stringify(values.get(k))) as T) : f), set: (k, v) => void values.set(k, JSON.parse(JSON.stringify(v))), remove: (k) => void values.delete(k) };
 }
 export function services(store = storage(), reduced = true): GameServices {
-  return { storage: store, sound: { muted: true, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() }, random: () => 0.5, reportScore: vi.fn(), reportComplete: vi.fn(), reportEnd: vi.fn(), isReducedMotion: reduced };
+  return { storage: store, sound: { muted: true, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() }, random: () => 0.5, reportScore: vi.fn(), reportComplete: vi.fn(), reportEnd: vi.fn(), track: vi.fn(), isReducedMotion: reduced };
 }
 export type Handle = {
   level: number; total: number; code: string; open: number[]; chapters: number[]; moves: number; won: boolean;
