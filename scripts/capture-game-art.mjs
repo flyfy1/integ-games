@@ -10,6 +10,7 @@
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MUTE_ARGS, silenceSpeech } from './silence-speech.mjs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 
@@ -42,6 +43,16 @@ async function pebblePuttIcon(page) {
   return page.screenshot({ type: 'png', clip });
 }
 
+/** Plus Pals icon: a close crop of the hungry monster and its sign. */
+async function plusPalsIcon(page) {
+  const clip = await page.evaluate(() => {
+    const mon = document.querySelector('[data-pp-monster="1"]').getBoundingClientRect();
+    const side = mon.width * 0.98;
+    return { x: mon.left + mon.width / 2 - side / 2 + window.scrollX, y: mon.top + mon.height * 0.56 - side / 2 + window.scrollY, width: side, height: side };
+  });
+  return page.screenshot({ type: 'png', clip });
+}
+
 async function clickCanvas(target, x, y, width = 360, height = 560) {
   const box = await target.boundingBox();
   if (!box) throw new Error('game canvas had no bounding box');
@@ -49,13 +60,14 @@ async function clickCanvas(target, x, y, width = 360, height = 560) {
 }
 
 const safeInteraction = {
-  // Plus Pals (DOM and SVG, no canvas): the two-monster level 3-1 one move in, with the shell's bars hidden.
+  // Plus Pals (DOM and SVG, no canvas): Star Hill's stepping-stone level 4-7 two moves in: a golden ten has just been
+  // made, two more pals wait on their stones, and the monster is hungry for a 10. The shell's bars are hidden.
   'plus-pals': async (page) => {
     const root = '[data-plus-pals]';
     await page.waitForFunction((selector) => !!document.querySelector(selector)?.__pp, root);
     await page.addStyleTag({ content: '.pp-top,.pp-bar{display:none!important}' });
-    await page.evaluate((selector) => { const pp = document.querySelector(selector).__pp; pp.start('3-1'); pp.step(); }, root);
-    await page.waitForTimeout(700);
+    await page.evaluate((selector) => { const pp = document.querySelector(selector).__pp; pp.start('4-7'); pp.step(); pp.step(); }, root);
+    await page.waitForTimeout(900);
   },
   // Tide Bell: Last Light part-way through its solution (high water, wood on the current), with the HUD hidden.
   'tide-bell': async (page) => {
@@ -255,8 +267,9 @@ try {
   await vite.listen();
   // WebGL games need a GL backend in headless Chromium; software SwiftShader is enough for a still frame.
   const glArgs = selectedSlugs.includes('pebble-putt') ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
-  browser = await chromium.launch({ headless: true, args: glArgs, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
+  browser = await chromium.launch({ headless: true, args: [...glArgs, ...MUTE_ARGS], ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  await context.addInitScript(silenceSpeech); // a speaking game (Plus Pals) must not talk on the machine taking the pictures
   const page = await context.newPage();
   await page.addInitScript(() => {
     // Fixed only in this ephemeral capture profile, making the mines reveal reproducible.
@@ -284,6 +297,7 @@ try {
       : slug === 'tide-bell' ? await page.screenshot({ type: 'png', clip: await page.evaluate(() => document.querySelector('[data-tide-bell]').__tb.clip(5, 2, 1.6, -0.1)) })
       : slug === 'shove-pond' ? await page.screenshot({ type: 'png', clip: await page.evaluate(() => document.querySelector('[data-shove-pond]').__sp.clip()) })
       : slug === 'pebble-putt' ? await pebblePuttIcon(page)
+      : slug === 'plus-pals' ? await plusPalsIcon(page)
       : (slug === 'fruit-merge' || slug === 'midnight-kitchen') ? await readFile(coverPath) : source;
     await writeComposite(composer, iconSource, path.join(outputDir, `${slug}-icon.jpg`), 96, 96, { icon: true, position: slug === 'fruit-merge' || slug === 'ant-raid' ? 'center center' : frame.iconPosition ?? frame.position, mime: (slug === 'fruit-merge' || slug === 'midnight-kitchen') ? 'image/jpeg' : 'image/png' });
     console.log(`Captured ${slug}`);

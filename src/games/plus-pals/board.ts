@@ -97,7 +97,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     const auto = h < 120; // the host has no height of its own: the board decides how tall it is
     const { cols, rows } = state, n = Math.max(1, state.monsters.length);
     const pad = clamp(w * 0.025, 6, 18), availW = w - pad * 2;
-    let cell: number, mon: number, gap: number;
+    let cell: number, mon: number, gap: number, side = false;
     if (auto) {
       cell = Math.min(availW / cols, 124); mon = clamp(Math.min(availW / n - 8, cell * 1.45), 64, 190); gap = 10;
       h = pad * 2 + mon + gap + rows * cell; root.style.height = `${Math.ceil(h)}px`;
@@ -108,12 +108,21 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       cell = fit();
       if (cell < 70) { mon = clamp(h - pad * 2 - gap - rows * 70, 56, mon); cell = fit(); }
       cell = Math.max(cell, 28); mon = Math.min(mon, cell * 1.7);
+      // A low, wide box (a phone on its side): stacked, everything would be tiny. The monsters move to a column on
+      // the left and the pals get the full height.
+      if (cell < 84 && w > h * 1.5) {
+        const gapX = clamp(w * 0.03, 8, 28);
+        const sMon = clamp(Math.min((h - 8 - (n - 1) * 2) / n, availW * 0.3, 210), 56, 210);
+        const sCell = Math.min((availW - sMon - gapX) / cols, (h - pad * 2) / rows, 156);
+        if (sCell > cell * 1.15) { side = true; cell = sCell; mon = Math.min(sMon, cell * 1.7); gap = gapX; }
+      }
     }
-    const contentH = mon + gap + rows * cell;
+    const contentH = side ? rows * cell : mon + gap + rows * cell;
     L.w = w; L.h = h; L.cell = cell; L.mon = mon;
     L.pal = Math.min(cell - 2, Math.max(cell * (state.adjacency ? 0.8 : 0.9), 64));
     L.stone = cell * 0.87;
-    L.gx = (w - cols * cell) / 2; L.my = (h - contentH) / 2 + mon / 2; L.gy = (h - contentH) / 2 + mon + gap;
+    const contentW = side ? mon + gap + cols * cell : cols * cell;
+    L.gx = (w - contentW) / 2 + (side ? mon + gap : 0); L.my = (h - contentH) / 2 + mon / 2; L.gy = (h - contentH) / 2 + (side ? 0 : mon + gap);
     root.style.setProperty('--c', `${cell}px`); root.style.setProperty('--p', `${L.pal}px`);
     root.style.setProperty('--m', `${mon}px`); root.style.setProperty('--st', `${L.stone}px`);
     // The ground: stepping stones joined by little bridges when only neighbours can merge, a loose mat otherwise.
@@ -139,8 +148,16 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       mat.style.transform = `translate(${L.gx - 2}px,${L.gy - 2}px)`;
       under.append(mat);
     }
-    const mgap = clamp((w - n * mon) / (n + 1), 2, 30), total = n * mon + (n - 1) * mgap;
-    for (const mv of mons.values()) { mv.x = (w - total) / 2 + mon / 2 + mv.index * (mon + mgap); mv.y = L.my; mv.el.style.transform = `translate3d(${mv.x - mon / 2}px,${mv.y - mon / 2}px,0)`; }
+    if (side) {
+      const mgap = clamp((h - n * mon) / (n + 1), 1, 24), total = n * mon + (n - 1) * mgap;
+      for (const mv of mons.values()) { mv.x = (w - contentW) / 2 + mon / 2; mv.y = (h - total) / 2 + mon / 2 + mv.index * (mon + mgap); }
+    } else {
+      const mgap = clamp((w - n * mon) / (n + 1), 2, 30), total = n * mon + (n - 1) * mgap;
+      for (const mv of mons.values()) { mv.x = (w - total) / 2 + mon / 2 + mv.index * (mon + mgap); mv.y = L.my; }
+    }
+    root.classList.toggle('is-side', side);
+    root.classList.toggle('is-small-mon', mon < 124); // small monsters hold a bigger sign, so a 13 can still be read
+    for (const mv of mons.values()) mv.el.style.transform = `translate3d(${mv.x - mon / 2}px,${mv.y - mon / 2}px,0)`;
   }
   function home(cell: number) {
     const x = L.gx + ((cell % state.cols) + 0.5) * L.cell, y = L.gy + (Math.floor(cell / state.cols) + 0.5) * L.cell;
@@ -547,15 +564,19 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     const value = p.value, el = document.createElement('div'); el.className = 'ppb-cut'; el.dataset.ppCut = '';
     const per = value > 10 ? 10 : value;
     const cardW = Math.min(L.w * 0.96, 460) - 44;
-    el.style.setProperty('--cp', `${clamp(L.w * 0.22, 64, 104)}px`);
-    el.style.setProperty('--ds', `${clamp(cardW / (per + 0.8), 16, 46)}px`);
+    // A short board (a phone on its side) puts the two buttons beside the pair, and everything is sized to the height.
+    const short = L.h < 400, nRows = Math.ceil(value / 10);
+    const cp = short ? clamp(L.h * 0.3, 60, 104) : clamp(Math.min(L.w * 0.22, L.h * 0.2), 64, 104);
+    const fixed = (short ? 20 + 8 : 28 + 24 + 64) + cp + 16 + 4 * (nRows - 1) + 14;
+    el.style.setProperty('--cp', `${cp}px`);
+    el.style.setProperty('--ds', `${clamp(Math.min(cardW / (per + 0.8), (L.h - fixed) / (nRows * 1.45)), 16, 46)}px`);
     let rows = '';
     for (let r = 0; r * 10 < value; r += 1) {
       rows += '<div class="ppb-cut-row">';
       for (let i = r * 10 + 1; i <= Math.min(value, r * 10 + 10); i += 1) rows += `<button type="button" class="ppb-cut-dot" data-pp-cut-dot="${i}" aria-label="${i}"><i></i></button>`;
       rows += '</div>';
     }
-    el.innerHTML = `<div class="ppb-cut-card"><div class="ppb-cut-pair"><span class="ppb-cut-pal" data-side="l"></span><span class="ppb-cut-sc">${SCISSORS}</span><span class="ppb-cut-pal" data-side="r"></span></div>`
+    el.innerHTML = `<div class="ppb-cut-card${short ? ' is-short' : ''}"><div class="ppb-cut-pair"><span class="ppb-cut-pal" data-side="l"></span><span class="ppb-cut-sc">${SCISSORS}</span><span class="ppb-cut-pal" data-side="r"></span></div>`
       + `<div class="ppb-cut-dots">${rows}</div>`
       + `<div class="ppb-cut-btns"><button type="button" class="ppb-cut-btn ppb-cut-no" data-pp-cut-cancel aria-label="✕">${CROSS}</button><button type="button" class="ppb-cut-btn ppb-cut-ok" data-pp-cut-ok aria-label="✓">${TICK}</button></div></div>`;
     const hinted = hintedCut && hintedCut.piece === p.id && hintedCut.left >= 1 && hintedCut.left < value ? hintedCut.left : 0;

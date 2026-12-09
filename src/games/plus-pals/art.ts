@@ -209,10 +209,11 @@ export function monsterSvg(seed: number, mood: MonsterMood = 'hungry', want?: nu
   const sw = `stroke="${t.dark}" stroke-width="2.4"`;
   const cheer = mood === 'cheer';
   const hand = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="6.2" fill="${t.body}" ${sw}/>`;
-  const sign = `<g class="pp-sign"><rect x="39" y="83" width="42" height="31" rx="8.5" fill="#fffaf0" stroke="#b98a4e" stroke-width="2.6"/>`
+  const sign = `<g class="pp-sign"><rect x="35" y="80.5" width="50" height="35" rx="9.5" fill="#fffaf0" stroke="#b98a4e" stroke-width="2.6"/>`
     + (want === undefined
       ? `<path class="pp-heart" d="${HEART}" fill="#ff6b8b"/>`
-      : `<text x="60" y="${want > 9 ? 106.5 : 107.5}" font-size="${want > 9 ? 21 : 25}" text-anchor="middle" ${FONT} fill="#4a3320">${Math.floor(want)}</text>`)
+      : `<text x="60" y="${want > 9 ? 107 : 108.5}" font-size="${want > 9 ? 25.5 : 30}" text-anchor="middle" ${FONT} fill="#4a3320">${Math.floor(want)}</text>`)
+    + (cheer ? '' : hand(35.5, 98) + hand(84.5, 98))
     + `</g>`;
   return `<svg class="pp-monster" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" data-mood="${mood}" data-seed="${Math.abs(Math.floor(seed))}" aria-hidden="true">`
     + `<ellipse cx="60" cy="104" rx="38" ry="6" fill="#3c2850" fill-opacity=".13"/>`
@@ -225,7 +226,6 @@ export function monsterSvg(seed: number, mood: MonsterMood = 'hungry', want?: nu
     + (mood === 'sleepy' ? `<g class="pp-zz" fill="${t.dark}" ${FONT}><text x="93" y="27" font-size="13">z</text><text x="102" y="16" font-size="10">z</text></g>` : '')
     + (cheer ? `<path d="M22 ${sh.ey + 20}Q10 ${sh.ey + 8} 13 ${sh.ey - 6}M98 ${sh.ey + 20}Q110 ${sh.ey + 8} 107 ${sh.ey - 6}" fill="none" stroke="${t.dark}" stroke-width="5.5" stroke-linecap="round"/>` + hand(13, sh.ey - 8) + hand(107, sh.ey - 8) : '')
     + sign
-    + (cheer ? '' : hand(39.5, 98) + hand(80.5, 98))
     + `</svg>`;
 }
 

@@ -10,6 +10,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+import { MUTE_ARGS, silenceSpeech } from './silence-speech.mjs';
 
 const base = process.env.BASE ?? 'http://localhost:5391';
 const out = process.env.OUT ?? '/tmp/agent-tasks/plus-pals/board/shots';
@@ -67,11 +68,12 @@ const P = {
   cut: { cols: 3, rows: 2, pieces: [{ value: 5, cell: 0 }, { value: 8, cell: 2 }, { value: 14, cell: 4 }], monsters: [3, 6], cap: 20, adjacency: false, scissors: 2 }
 };
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: MUTE_ARGS });
 const errors = [];
 for (const [sizeName, viewport] of Object.entries(sizes)) {
   if (process.env.SIZES ? !process.env.SIZES.split(',').includes(sizeName) : sizeName === 'tiny') continue;
   const context = await browser.newContext({ viewport, deviceScaleFactor: 2, hasTouch: false });
+  await context.addInitScript(silenceSpeech);
   const page = await context.newPage();
   page.on('pageerror', e => errors.push(`${sizeName}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`${sizeName} console: ${m.text()}`); });
@@ -180,6 +182,7 @@ for (const [sizeName, viewport] of Object.entries(sizes)) {
 // Two players at once: two real touch points, one on each board, moved and lifted together.
 if (!only || only.includes('multi')) {
   const context = await browser.newContext({ viewport: sizes.pad, hasTouch: true });
+  await context.addInitScript(silenceSpeech);
   const page = await context.newPage();
   page.on('pageerror', e => errors.push(`multi: ${e.message}`));
   await page.route('**/__pp-board-harness', r => r.fulfill({ contentType: 'text/html', body: HTML }));

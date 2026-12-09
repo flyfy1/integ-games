@@ -13,6 +13,7 @@ import {
   topMissed, totalStars, unlockedIds, worldComplete, worldOpen, writeSave, type Save, type Tier
 } from './progress';
 import { hintFrom, isStuck, par as parOf } from './solver';
+import { SCENE_STYLES, sceneHtml, type SceneKind } from './scene';
 import { STYLES } from './styles';
 import type { BoardHandle, LevelDef, Move, Puzzle, Refusal, State } from './types';
 import { openVersus } from './versus-screen';
@@ -70,7 +71,7 @@ export const plusPals: GameModule = {
     const track = (name: string, params: Record<string, number | string>) => { try { services.track?.(name, params); } catch { /* analytics is optional */ } };
 
     const root = h('div', { class: 'pp', tabindex: '-1', role: 'application', 'aria-label': 'Plus Pals', 'data-plus-pals': '', 'data-screen': 'home' });
-    const style = h('style'); style.textContent = STYLES;
+    const style = h('style'); style.textContent = STYLES + SCENE_STYLES;
     const view = h('div', { class: 'pp-view' });
     const over = h('div', { class: 'pp-over', hidden: true });
     root.append(style, view, over);
@@ -136,6 +137,7 @@ export const plusPals: GameModule = {
       view.replaceChildren(el);
       root.dataset.screen = name;
       for (const w of WORLDS) root.classList.remove(`w${w.id}`);
+      root.classList.remove('wd', 'we');
       root.focus({ preventScroll: true });
     }
     function head(title: string, chip = ''): HTMLElement {
@@ -147,7 +149,7 @@ export const plusPals: GameModule = {
     }
 
     function showHome() {
-      const el = h('div', { class: 'pp-home' });
+      const el = h('div', { class: 'pp-home' }, sceneHtml('home'));
       const next = nextUnplayed(save), dots = settingsOf(save).dots;
       const gear = h('button', { class: 'pp-gear', 'data-act': 'parent', 'data-hold': '', 'aria-label': t('holdTip') },
         `${iconSvg('gear', 24)}<svg class="pp-hold-ring" viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="21"/><circle class="fill" cx="24" cy="24" r="21" pathLength="100"/></svg>`);
@@ -178,7 +180,7 @@ export const plusPals: GameModule = {
       for (const w of WORLDS) {
         const own = list.filter(l => l.world === w.id), isOpen = worldOpen(w.id, save.stars);
         const sec = h('section', { class: `pp-world w${w.id}${isOpen ? '' : ' locked'}${worldComplete(w.id, save.stars) ? ' complete' : ''}`, 'data-world': String(w.id) });
-        const title = h('h3', {}, `<span class="pp-world-n">${isOpen ? w.id : iconSvg('lock', 16)}</span><strong></strong><span class="pp-world-stars">${iconSvg('star', 14)}${own.reduce((n, l) => n + (save.stars[l.id] ?? 0), 0)}/${own.length * 3}</span>`);
+        const title = h('h3', {}, `<span class="pp-postcard">${sceneHtml(w.id as SceneKind)}</span><span class="pp-world-n">${isOpen ? w.id : iconSvg('lock', 16)}</span><strong></strong><span class="pp-world-stars">${iconSvg('star', 14)}${own.reduce((n, l) => n + (save.stars[l.id] ?? 0), 0)}/${own.length * 3}</span>`);
         title.querySelector('strong')!.textContent = w.name[i18n.lang];
         sec.append(title);
         const row = h('div', { class: 'pp-levels' });
@@ -377,7 +379,8 @@ export const plusPals: GameModule = {
 
     function startPlay(mode: Mode, puzzle: Puzzle, par: number, seeds: number[], sameRun = false) {
       endPlay(!sameRun);
-      const el = h('div', { class: 'pp-playscreen' });
+      const place: SceneKind = mode.kind === 'level' ? (mode.level.world as SceneKind) : mode.kind;
+      const el = h('div', { class: 'pp-playscreen' }, sceneHtml(place));
       const top = h('div', { class: 'pp-top' });
       const tag = h('span', { class: 'pp-tag' });
       if (mode.kind === 'level') tag.innerHTML = `<i>${mode.level.id}</i>${starRow(save.stars[mode.level.id] ?? 0)}`;
@@ -397,7 +400,7 @@ export const plusPals: GameModule = {
       bar.append(tools);
       el.append(top, boardHost, bar);
       show('play', el);
-      if (mode.kind === 'level') root.classList.add(`w${mode.level.world}`);
+      root.classList.add(mode.kind === 'level' ? `w${mode.level.world}` : mode.kind === 'daily' ? 'wd' : 'we');
       const s = settingsOf(save);
       const board = createBoard(boardHost, services, audio, {
         puzzle, lang: i18n.lang, showDots: s.dots, voice: s.voice, monsterSeeds: seeds,
@@ -527,12 +530,12 @@ export const plusPals: GameModule = {
       if (play !== p) return;
       const lv = p.mode.kind === 'level' ? p.mode.level : null;
       const big = facts.worldDone || facts.allDone;
-      const card = h('div', { class: `pp-card pp-win${big ? ' big' : ''}${lv ? ` w${lv.world}` : ''}`, 'data-stars': String(facts.stars) });
+      const card = h('div', { class: `pp-card pp-win${big ? ' big' : ''}${lv ? ` w${lv.world}` : p.mode.kind === 'daily' ? ' wd' : ' we'}`, 'data-stars': String(facts.stars) });
       const confetti = Array.from({ length: big ? 28 : 12 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 7) * 0.12}s;--c:${['#ff8fab', '#ffd43b', '#69db7c', '#74c0fc', '#b197fc'][i % 5]}"></i>`).join('');
       const cheering = big && lv ? ordered().filter(l => l.world === lv.world) : [];
       const friends = cheering.length > 1 ? cheering.map((l, i) => `<span style="--i:${i}">${monsterSvg(levelSeed(l.id), 'cheer')}</span>`).join('') : '';
       card.innerHTML = `<div class="pp-confetti" aria-hidden="true">${confetti}</div>
-        <div class="pp-win-art">${p.seeds.slice(0, 3).map(seed => `<span>${monsterSvg(seed, 'cheer')}</span>`).join('')}</div>
+        <div class="pp-win-art">${sceneHtml(lv ? (lv.world as SceneKind) : p.mode.kind === 'daily' ? 'daily' : 'endless')}${p.seeds.slice(0, 3).map(seed => `<span>${monsterSvg(seed, 'cheer')}</span>`).join('')}</div>
         <h2></h2>
         <div class="pp-stars" role="img" aria-label="${facts.stars} / 3">${[1, 2, 3].map(i => `<i class="${i <= facts.stars ? 'earned' : ''}">${iconSvg('star', 56)}</i>`).join('')}</div>
         ${friends ? `<div class="pp-friends" aria-hidden="true">${friends}</div>` : ''}

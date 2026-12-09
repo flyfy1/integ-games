@@ -12,7 +12,7 @@ export const BOARD_STYLES = `
 .ppb button:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:30%}
 .ppb svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
 
-.ppb-mat{position:absolute;left:0;top:0;border-radius:calc(var(--c)*.34);background:rgba(255,255,255,.3);box-shadow:inset 0 0 0 3px rgba(255,255,255,.5),0 5px 0 rgba(60,40,90,.07)}
+.ppb-mat{position:absolute;left:0;top:0;border-radius:calc(var(--c)*.34);background:var(--ppb-mat,rgba(255,255,255,.34));box-shadow:inset 0 0 0 3px var(--ppb-mat-edge,rgba(255,255,255,.55)),0 5px 0 rgba(60,40,90,.07)}
 .ppb-stone{position:absolute;left:0;top:0;width:var(--st);height:var(--st);border-radius:30%;background:#fff9ea;box-shadow:0 calc(var(--c)*.065) 0 #d9c49a,0 calc(var(--c)*.11) calc(var(--c)*.09) rgba(60,40,90,.2);transition:background .15s,box-shadow .15s}
 .ppb-stone::after{content:"";position:absolute;inset:13%;border-radius:32%;background:#f4e8cb}
 .ppb-stone.is-reach{background:#fff;box-shadow:0 0 0 calc(var(--c)*.035) #ffd95e,0 calc(var(--c)*.065) 0 #d9c49a,0 calc(var(--c)*.11) calc(var(--c)*.09) rgba(60,40,90,.2)}
@@ -41,6 +41,7 @@ export const BOARD_STYLES = `
 .ppb.is-cut .ppb-pal:not([data-value="1"]):not(.is-ghost) .ppb-pal-fx{animation:ppb-cutw .9s ease-in-out infinite;animation-delay:var(--d,0s)}
 .ppb .pp-eyes{transform-box:fill-box;transform-origin:center;animation:ppb-blink 4.6s infinite;animation-delay:var(--d,0s)}
 .ppb .pp-pupil{transform:translate(calc(var(--lx,0)*1px),calc(var(--ly,0)*1px));transition:transform .14s ease-out}
+.ppb.is-small-mon .ppb-mon .pp-sign{scale:1.28;transform-origin:50% 12%}
 .ppb .pp-glance{animation:ppb-glance 2.6s ease-in-out infinite}
 .ppb.is-stuck .ppb-mon[data-mood="worried"] .ppb-mon-in{animation:ppb-fret 2.6s ease-in-out infinite}
 .ppb .pp-sign,.ppb .pp-munch,.ppb .pp-zz{transform-box:fill-box;transform-origin:center}
@@ -75,8 +76,14 @@ export const BOARD_STYLES = `
 .ppb-hand{position:absolute;left:0;top:0;z-index:40;pointer-events:none;width:var(--hs);height:calc(var(--hs)*1.17);opacity:0;transition:transform .8s cubic-bezier(.45,0,.3,1),opacity .2s;filter:drop-shadow(0 3px 3px rgba(60,40,90,.35))}
 .ppb-hand.no-tr{transition:opacity .2s}
 
-.ppb-cut{position:absolute;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(255,255,255,.75) 35%,rgba(255,255,255,0) 100%);animation:ppb-fade .15s ease-out}
+.ppb-cut{position:absolute;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(closest-side,rgba(255,255,255,.72) 50%,rgba(255,255,255,0) 100%);animation:ppb-fade .15s ease-out}
 .ppb-cut-card{width:min(96%,460px);background:#fffaf0;border-radius:28px;padding:14px 10px 14px;box-shadow:0 7px 0 rgba(60,40,90,.2),0 14px 30px rgba(60,40,90,.25);display:flex;flex-direction:column;align-items:center;gap:12px;animation:ppb-in .25s cubic-bezier(.3,1.4,.5,1)}
+.ppb-cut-card.is-short{display:grid;grid-template-columns:auto auto auto;justify-content:center;align-items:center;gap:8px 16px;padding:10px}
+.ppb-cut-card.is-short .ppb-cut-btns{display:contents}
+.ppb-cut-card.is-short .ppb-cut-no{grid-area:1/1}
+.ppb-cut-card.is-short .ppb-cut-pair{grid-area:1/2}
+.ppb-cut-card.is-short .ppb-cut-ok{grid-area:1/3}
+.ppb-cut-card.is-short .ppb-cut-dots{grid-area:2/1/3/4;justify-self:center}
 .ppb-cut-pair{display:flex;align-items:center;justify-content:center;gap:4px}
 .ppb-cut-pal{display:block;width:var(--cp);height:var(--cp)}
 .ppb-cut-pal.fx-pop{animation:ppb-pop .3s cubic-bezier(.3,1.3,.5,1)}

@@ -36,8 +36,8 @@ function board(text: string): Pick<LevelDef, 'cols' | 'rows' | 'pieces'> {
 const CAMPAIGN: Row[][] = [
   // 1 Sprout Meadow: sums to 5. Two pals make one; then pick the right two.
   [
-    ['1 . 2 / . . .', [3], { teach: { en: 'Push two pals together. Then feed the monster!', zh: '把两只团子推到一起，再喂给小怪兽！' } }],
-    ['2 . 2 / . . .', [4]],
+    ['1 . 2', [3], { teach: { en: 'Push two pals together. Then feed the monster!', zh: '把两只团子推到一起，再喂给小怪兽！' } }],
+    ['2 . 2', [4]],
     ['. . 4 / 1 . .', [5]],
     ['1 . 2 / . 4 .', [3], { teach: { en: 'Three pals! Which two make 3?', zh: '三只团子！哪两只合起来是 3？' } }],
     ['2 1 . / . . 2', [4]],
@@ -69,10 +69,10 @@ const CAMPAIGN: Row[][] = [
   ],
   // 4 Star Hill: make ten. From 4-4 only neighbours can merge.
   [
-    ['4 . 6 / . . .', [10], { teach: { en: 'Make ten! Ten is golden.', zh: '凑成十！十是金色的。' } }],
+    ['4 . 6', [10], { teach: { en: 'Make ten! Ten is golden.', zh: '凑成十！十是金色的。' } }],
     ['3 5 . / . . 7', [10]],
     ['1 2 / 8 9', [10, 10]],
-    ['3 . 7 3', [10], { adjacency: true, teach: { en: 'Now pals only hug the pal right next to them.', zh: '现在，团子只能和紧挨着的团子抱抱。' } }],
+    ['3 . 7 / . . 3', [10], { adjacency: true, teach: { en: 'Now pals only hug the pal right next to them.', zh: '现在，团子只能和紧挨着的团子抱抱。' } }],
     ['5 2 / 3 .', [10], { adjacency: true }],
     ['6 3 / 1 4', [10], { adjacency: true }],
     ['1 6 3 / 5 . 4', [10], { adjacency: true }],
@@ -80,12 +80,12 @@ const CAMPAIGN: Row[][] = [
   ],
   // 5 Moon: sums to 20. Scissors, then three monsters.
   [
-    ['. 10 . / . . .', [5, 5], { scissors: 1, teach: { en: 'Snip! The scissors cut a pal in two.', zh: '咔嚓！剪刀能把一只团子剪成两只。' } }],
-    ['9 . 8 / . . .', [12], { scissors: 1 }],
+    ['. 10 .', [5, 5], { scissors: 1, teach: { en: 'Snip! The scissors cut a pal in two.', zh: '咔嚓！剪刀能把一只团子剪成两只。' } }],
+    ['9 . 8', [12], { scissors: 1 }],
     ['11 . 12 / 6 . 7', [11, 12, 13], { teach: { en: 'Three monsters! Give each one its number.', zh: '三只小怪兽！每一只都要吃到自己的数字。' } }],
     ['1 5 7 / 2 6 .', [7, 7, 7]],
     ['8 . 4 / . 6 .', [6, 6, 6], { scissors: 1 }],
-    ['12 9 / . .', [8, 13], { adjacency: true, scissors: 1 }],
+    ['12 . 9', [8, 13], { scissors: 1 }],
     ['2 7 4 / 6 3 9', [9, 10, 12]],
     ['5 8 6 / 10 . 7', [11, 12, 13], { scissors: 1 }]
   ]
