@@ -3,12 +3,6 @@ export type Icon = 'slide' | 'brake' | 'exit' | 'gem' | 'hint' | 'switch' | 'gat
 /** name/tip/icon are optional: give a tip only where a level introduces or sharpens an idea. */
 export type LevelData = { rows: string[]; par: number; name?: Loc; tip?: Loc; icon?: Icon };
 export type ChapterData = { name: Loc; blurb?: Loc; levels: LevelData[] };
-/**
- * Frost Glide level set, in play order: five chapters of ten. Tiles are explained in rules.ts.
- * Chosen from a solved pool by a difficulty score; see docs/frost-glide-levels.md (written by
- * scripts/frost-glide-grade.ts, which keeps the names, tips and icons below when it rewrites this file).
- * par is the solver's shortest solution length; tests/frost-glide-levels.test.ts fails if it is not exact.
- */
 export const CHAPTER_DATA: ChapterData[] = [
   {
     name: { en: 'First Frost', zh: '初霜' },
@@ -105,6 +99,14 @@ export const CHAPTER_DATA: ChapterData[] = [
         name: { en: 'Back and Forth', zh: '来来回回' }
       },
       {
+        rows: ['#########', '#*....E.#', '#....#..#', '##......#', '#S..##..#', '#*#.##..#', '#.......#', '#....*..#', '#.##.#..#', '#....#..#', '#########'], par: 8,
+        name: { en: 'Sliding Past', zh: '擦门而过' }, icon: 'exit',
+        tip: {
+          en: 'Until you hold every <b class="gem">star shard</b> the light gate will not stop you: you slide straight across it.',
+          zh: '<b class="gem">星屑</b>没拿齐时，光门拦不住你——灯灵会直接从上面滑过去。'
+        }
+      },
+      {
         rows: ['#########', '#.*#...E#', '#...*.#.#', '#..S....#', '#.......#', '#.......#', '#......*#', '#......##', '#########'], par: 11,
         name: { en: 'Three Shards', zh: '三颗星' }, icon: 'gem',
         tip: {
@@ -115,14 +117,6 @@ export const CHAPTER_DATA: ChapterData[] = [
       {
         rows: ['#######', '#..#..#', '#.....#', '#E...*#', '#.S...#', '#.*..##', '#.....#', '#...#*#', '#######'], par: 13,
         name: { en: 'Constellation', zh: '星座' }
-      },
-      {
-        rows: ['#########', '#*....E.#', '#....#..#', '##......#', '#S..##..#', '#*#.##..#', '#.......#', '#....*..#', '#.##.#..#', '#....#..#', '#########'], par: 8,
-        name: { en: 'Sliding Past', zh: '擦门而过' }, icon: 'exit',
-        tip: {
-          en: 'Until you hold every <b class="gem">star shard</b> the light gate will not stop you: you slide straight across it.',
-          zh: '<b class="gem">星屑</b>没拿齐时，光门拦不住你——灯灵会直接从上面滑过去。'
-        }
       },
       {
         rows: ['##########', '#.....#..#', '#........#', '#*..#....#', '##..S....#', '##...E...#', '#........#', '#....*...#', '#.*..#*..#', '##########'], par: 13,
@@ -167,24 +161,24 @@ export const CHAPTER_DATA: ChapterData[] = [
         name: { en: 'Side Door', zh: '侧门' }
       },
       {
-        rows: ['#########', '#..#A..##', '#.......#', '#......S#', '#....B..#', '#......##', '#...E..##', '#......##', '#.#.A...#', '#.o.....#', '#########'], par: 12,
-        name: { en: 'Long Hall', zh: '长厅' }
-      },
-      {
-        rows: ['#######', '#.B..B#', '#.....#', '#....S#', '#....##', '#..#.E#', '##.#o.#', '#....A#', '#######'], par: 14,
-        name: { en: 'Pinball', zh: '弹珠' }
-      },
-      {
-        rows: ['########', '#....A.#', '#....o.#', '#..E..o#', '#....SB#', '#..##..#', '#..A...#', '########'], par: 10,
-        name: { en: 'Thrice Over', zh: '三过机关' }, icon: 'switch',
+        rows: ['#########', '#..o.B..#', '#.#..#..#', '#.......#', '#....#..#', '#.S.....#', '#A...E..#', '#..A....#', '#...##..#', '##......#', '#########'], par: 8,
+        name: { en: 'Twice Over', zh: '两过机关' }, icon: 'switch',
         tip: {
-          en: 'The <b class="sw">switch</b> works in both directions. Gates the wrong way round? Slide back over it.',
-          zh: '<b class="sw">机关</b>来回都算数。闸门开合不对？再滑过去一次。'
+          en: 'Every crossing of the <b class="sw">switch</b> swaps the gates again. Sometimes you open a gate to get through, then cross once more to shut it behind you.',
+          zh: '每滑过一次<b class="sw">机关</b>，闸门就再互换一次。有时先把门打开穿过去，再过一次把它关上。'
         }
       },
       {
-        rows: ['#########', '#.B.....#', '##...E..#', '#.A.....#', '##..o..##', '#..B.#..#', '#....##S#', '#....#..#', '#########'], par: 14,
+        rows: ['#########', '#.S.A#..#', '#....E.o#', '#.......#', '#.....#.#', '#...#.#.#', '#.......#', '#......A#', '#########'], par: 13,
         name: { en: 'Gatehouse', zh: '门房' }
+      },
+      {
+        rows: ['########', '#....A.#', '#....o.#', '#..E..o#', '#....SB#', '#..##..#', '#..A...#', '########'], par: 10,
+        name: { en: 'Thrice Over', zh: '三过机关' }
+      },
+      {
+        rows: ['##########', '#........#', '##S..#...#', '#.o..#.E##', '#........#', '#..#.....#', '#..#.....#', '#........#', '#..B.B#A.#', '##########'], par: 14,
+        name: { en: 'Long Hall', zh: '长厅' }
       },
       {
         rows: ['#######', '#..Ao.#', '#..E..#', '#.....#', '#.B...#', '#AS..B#', '#######'], par: 12,
@@ -255,31 +249,31 @@ export const CHAPTER_DATA: ChapterData[] = [
     blurb: { en: 'Everything you have learned, at full stretch.', zh: '学过的一切，全都用上。' },
     levels: [
       {
-        rows: ['########', '#*.#...#', '#.....##', '#......#', '#......#', '##.....#', '#.S...E#', '#.....##', '#...#*.#', '########'], par: 14,
-        name: { en: 'Deep Winter', zh: '深冬' }, icon: 'aurora',
+        rows: ['##########', '#.....#..#', '#.......##', '#.##E....#', '#.###....#', '#......###', '#........#', '####.....#', '#.S.....##', '##########'], par: 13,
+        name: { en: 'Bare Ice', zh: '素冰' }, icon: 'aurora',
         tip: {
-          en: 'No new rules from here on, only harder ice. Take your time.',
-          zh: '后面没有新规则了，只有更难的冰面。慢慢来。'
+          en: 'No new rules from here on, only harder ice. This one has no shards and no gates at all: read it <b>backwards</b> from the light gate.',
+          zh: '后面没有新规则了，只有更难的冰面。这一关没有星屑也没有闸门：从光门<b>倒着推</b>。'
         }
       },
       {
-        rows: ['##########', '#.S.#....#', '#........#', '#....#E#.#', '#..#.#...#', '#.....#..#', '#...##...#', '##......##', '#...###..#', '##########'], par: 12,
-        name: { en: 'Bare Ice', zh: '素冰' }
-      },
-      {
-        rows: ['########', '#.A....#', '#.....o#', '#...EA.#', '#.....B#', '#B.....#', '#o.##.S#', '########'], par: 11,
-        name: { en: 'Latchkey', zh: '门闩' }
+        rows: ['########', '#*#....#', '#.E...*#', '#...##.#', '##.....#', '#....#.#', '#.S....#', '########'], par: 13,
+        name: { en: 'Deep Winter', zh: '深冬' }
       },
       {
         rows: ['###########', '###.....###', '###.#.E.###', '#...#..S..#', '#......#..#', '##.......##', '#.....#...#', '#.....#...#', '#...##....#', '#......#..#', '###########'], par: 14,
         name: { en: 'Whiteout', zh: '白茫茫' }
       },
       {
+        rows: ['#######', '#..B..#', '#.AE..#', '#B....#', '#...S.#', '#Ao...#', '#######'], par: 12,
+        name: { en: 'Latchkey', zh: '门闩' }
+      },
+      {
         rows: ['#########', '#......*#', '##.#....#', '##..S...#', '#......##', '#.......#', '#...E...#', '#..*..#*#', '#########'], par: 18,
         name: { en: 'Star Trail', zh: '星轨' }
       },
       {
-        rows: ['#######', '#.o...#', '#.*.*A#', '#.SAB.#', '##B*.##', '#..#..#', '#.E#..#', '#.....#', '#######'], par: 17,
+        rows: ['#######', '#.....#', '#*o*..#', '#.S.E.#', '#.BA..#', '##...##', '##o...#', '##A...#', '#######'], par: 17,
         name: { en: 'Clockwork', zh: '机巧' }
       },
       {
@@ -305,3 +299,9 @@ export const CHAPTER_DATA: ChapterData[] = [
     ]
   }
 ];
+/*
+ * Frost Glide level set, in play order: five chapters of ten. Tiles are explained in rules.ts.
+ * Chosen from a solved pool by a difficulty score; see docs/frost-glide-levels.md. scripts/frost-glide-grade.ts
+ * rewrites this file and keeps the names, tips and icons (matched by rows).
+ * par is the solver's shortest solution length; tests/frost-glide-levels.test.ts fails if it is not exact.
+ */

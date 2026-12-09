@@ -24,7 +24,8 @@ npx vitest run tests/frost-glide-levels.test.ts
   rotations/mirrors, the difficulty signals and the score. It was ported from the prototype's `tools/gen.js` and
   imports the game's `rules.ts`, so there is one rule set.
 - The pool is reproducible: every job (one mechanic mix, one board size) has a fixed seed and a fixed 400,000 tries,
-  and the merge reads the jobs in order. Checked by rerunning jobs 37 and 101 on their own: byte-identical files.
+  and the merge reads the jobs in order. Checked by rerunning 2 of the 144 jobs (37 and 101) on their own:
+  byte-identical files. The other 142 were not rerun.
 - Selection is deterministic given the pool. New names and tips are written by hand in `level-data.ts`; `emit` keeps
   them for every board that stays.
 - The ten levels of the first release are listed in `frost-glide-grade.ts` (`ORIGINAL`); `emit` refuses to drop one.
@@ -193,8 +194,9 @@ not count them, which is why The Long Way has 285 states here and 284 in the ear
 
 ### How the weights were set, and changed once
 
-The first version was fixed before looking at how any level ranked: walk 30, par 20, tricks 20, bits 15,
-log2(states) 10, unique 5. It was then checked against the boards it picked, and it failed in one clear way: it gave
+The first version was: walk 30, par 20, tricks 20, bits 15, log2(states) 10, unique 5. It was written down before
+any score was computed, but not blind: the ten original levels' raw signals (par, states, walk, bits, tricks) had
+already been printed while checking the port. It was then checked against the boards it picked, and it failed in one clear way: it gave
 86 points (finale territory) to a 7x7 gates board with 21 states, because its random walk is long (651 moves) and its
 shortest solution is full of gate tricks. A person is not a random walker: with undo, 21 states can be tried
 exhaustively in a couple of minutes. So the weight of the state space was doubled, taken from walk and tricks, and
@@ -227,18 +229,18 @@ would only fit noise.
 
 ### Six boards solved by reasoning (the designer's opinion, one solver, not a playtest)
 
-I worked these from the grid, mostly backwards from the light gate. For all six I had already seen the
-solver's move string in a listing, so these are not blind solves; only the comparison of effort between them is worth
-anything.
+I worked these from the grid, mostly backwards from the light gate. For all six I had already seen the solver's
+move string in a listing, so these are not blind solves; only the comparison of effort between them is worth
+anything. Two of the six boards were later replaced when the selection was rerun; they are marked.
 
 | level | score | what it took | my rating against the score |
 | --- | --- | --- | --- |
 | 1.7 Staircase (par 6) | 26 | "I must stop somewhere in the gate's row"; three forward tries | about right |
-| 2.9 Sliding Past (par 8) | 58 | one idea: slide across the closed light gate to reach the last shard, then come back. The plan fell out in a minute | **overrated**, I would say about 45. 148 states and a long random walk, but the three shards can only be taken one way |
+| Sliding Past (par 8), then at 2.9 | 58 | one idea: slide across the closed light gate to reach the last shard, then come back. The plan fell out in a minute | **overrated**, I would say about 45. 148 states and a long random walk, but the three shards can only be taken one way. Acted on: moved down to 2.7 |
 | 3.2 in the first draft, a 14-state "bounce off the wall to cross the switch twice" board | 30 | the trick is everything; small, but it is a real "aha" | about right as a number, **too early as the second gates level**; the plan now allows only one switch pass in levels 3.2–3.4 and that board is no longer in the set |
 | 3.10 Small Room (par 12, 18 states) | 67 | I did not find it without the solution: the two violet gates must be closed and used as brakes in the right row | about right for "think", though 18 states can also be brute-forced with undo |
 | 4.1 Both at Once (par 7) | 40 | follow the wall round; the closing violet gate stops you on the switch | **overrated**, about 25–30. Good for an opener, so the position is right even if the number is not |
-| 5.2 Bare Ice (par 12, slide only) | 71 | backward chain from the gate gives the last seven moves with no branching; the first five need search | **overrated**, about 55 |
+| a slide-only 10x10 board, par 12, at 5.2 in the first draft (since replaced by a similar one, now 5.1) | 71 | backward chain from the gate gives the last seven moves with no branching; the first five need search | **overrated**, about 55. Acted on: slide-only boards open chapter 5 instead of sitting in its middle |
 
 ## Known weaknesses of the score
 
@@ -246,13 +248,15 @@ anything.
 2. **It is close to par.** Over the pool the score correlates 0.91 with par (table below). What it adds is the spread
    at a fixed par: about ±17 points between the 5th and 95th percentile, i.e. a par-12 board can score like a typical
    par-8 or a typical par-16 one. Whether that spread tracks human difficulty is unproven.
-3. **The walker does not reason backwards.** Slide-only boards with one narrow route (5.2, 5.4) get a very long walk
-   (700 moves) although the route can be read off backwards from the gate. Likely overrated by 10–15 points.
-4. **Small boards with many gate tricks.** Even after the reweighting, boards like 3.10 (18 states, 67) and 5.9
+3. **The walker does not reason backwards.** Slide-only boards with one narrow route (5.1, 5.3) get a very long walk
+   (600–770 moves) although much of the route can be read off backwards from the gate. Likely overrated by 10–15
+   points; the play order corrects for it by hand (next section), the score does not.
+4. **Small boards with many gate tricks.** Even after the reweighting, boards like 3.10 (18 states, 67), 5.4 (7x7,
+   24 states, 71) and 5.9
    (7x7, 80 states, walk 2,766, score 98) get most of their score from walk and tricks. With undo they can be
    searched by hand. They may play as fiddly rather than deep.
 5. **The space signal is a guess.** "A shard counts half" has no evidence behind it. It makes multi-shard boards
-   (2.9, 4.1) score high even when the shards lie on one obvious tour.
+   (2.7, 4.1) score high even when the shards lie on one obvious tour.
 6. **"Away" uses straight-line distance**, which means little on ice; it is half-weighted for that reason.
 7. **Tricks are counted on the shortest solution only.** A level may have a longer solution with none; the player
    sees stars, not tricks. The 2-star band (1.5 x par) is not modelled.
@@ -261,23 +265,53 @@ anything.
 
 ## The set of 50
 
+### Hand corrections to the order
+
+The score orders each chapter, with two corrections that come from the hand solves above and are written into the
+grade script (`SLIDE_FINALE_SHIFT`, `HAND_SHIFT`), so `select` stays reproducible:
+
+- slide-only boards in chapter 5 are placed as if they scored 12 less. One of them opens the chapter (the breather
+  after 4.10), the other is third;
+- Sliding Past is placed as if it scored 12 less: 2.7 instead of 2.9.
+
+These are one person's opinion. They are why the score curve below is not monotone inside chapters 2 and 5. Nothing
+else was moved: 4.1 is also overrated in my view, but it is an opener and sits first anyway.
+
+### How the set is built
+
 Shape: (1) sliding only, (2) shards, (3) switch and gates, (4) switch, gates and shards, (5) all four mixes at the
 top of the range, ending on Aurora. The chapter's first slot dips; the other nine follow a straight ramp of target
 scores (`PLAN` in the grade script): 10→40, 22→64, 30→68, 50→86, 70→103. The original levels take the slots nearest
 their own scores, each remaining slot takes a pool board within 6 points of its target, and the chapter is then
-sorted by score. Limits per chapter: board area (81, 100, 100, 100, 121 tiles), par (12, 15, 16, 19, 22). Among
+sorted by score. In chapter 3 the levels 3.2–3.4 may need only one switch pass and one middle slot must need two.
+Limits per chapter: board area (81, 100, 100, 100, 121 tiles), par (12, 15, 16, 19, 22). Among
 boards near the target the choice prefers a shorter par, less ice, fewer blocks, and a board size the chapter has
 not used much. It rejects: any rotation or mirror of a chosen board; a shortest solution that is the same move
 sequence as a chosen level's after turning or mirroring; the same size as the level before or after; a solution
-within 34% edit distance (best of the 8 images) of a neighbour's.
+within 34% edit distance (best of the 8 images) of a neighbour's. Because the chapter is sorted after the slots are
+filled, the last two rules are checked again in play order, across chapter ends; a pool board that fails is set aside
+and the choice is redone (it did not happen on this pool). `final` reports the check.
 
-Measured on the final set (not opinions): pars 3–19, boards 7x7 to 11x11 (two 11x11), no dead states anywhere, 44 of
-50 with a single shortest solution, par/score correlation 0.88.
+Measured on the final set (not opinions): pars 3–19, boards 7x7 to 11x11 (two 11x11), no dead states anywhere, 45 of
+50 with a single shortest solution, par/score correlation 0.88; of the 49 pairs of neighbours none has the same board
+size and the closest pair of solutions is at route distance 0.36.
+
+Things the owner should know about the set:
+
+- **Chapter 3 is mostly one idea.** Seven of its ten levels need exactly one switch pass (3.1–3.5, 3.7, 3.9), usually
+  with stops against closed gates; 3.6 needs two passes, 3.8 and 3.10 three. With one switch and a handful of gates
+  there are not many distinct ideas, and the 0.34 route-distance test does not see ideas.
+- **Two reused tips arrive late.** "A closed gate is a brake too" (Light and Shade, now 4.4) and "cross it twice and
+  nothing has changed" (Crossings, now 4.7) keep their original wording as asked, but chapter 3 already requires both
+  moves. New tips at 3.2 and 3.6 cover the ideas earlier in other words; the two old ones now read as reminders.
+- **Chapter 5 mixes the four kinds** (2 slide-only, 3 shards, 2 gates, 3 gates and shards), so its first levels have
+  fewer mechanics on the board than chapter 4's last ones.
+- The tips on new levels were written for the board they sit on; if a board is swapped, reread its tip.
 
 Not checked by anything: that neighbours *feel* different. The distance test is on move strings, and two boards can
 share an idea with different strings.
 
-Columns: walk = the random walker's expected moves; tricks and bits as defined above; the last column lists what the kindest shortest solution needs ("away" = moves ending farther from the current target).
+Columns: walk = the random walker's expected moves; tricks and bits as defined above; the last column lists what the kindest shortest solution needs ("away" = moves ending farther from the current target; "placed as" = a hand correction to the order).
 
 | ch | # | name | size | par | states | stops | score | walk | bits | tricks | mix | what the shortest route needs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -297,19 +331,19 @@ Columns: walk = the random walker's expected moves; tricks and bits as defined a
 | 2 | 4 | Out of the Way | 9x11 | 8 | 40 | 22 | 32.4 | 25 | 9.2 | 1.5 | shards | 1 shard; 1 revisit; 2 away |
 | 2 | 5 | Far Corner | 8x10 | 8 | 34 | 22 | 37.0 | 52 | 9.8 | 1 | shards | 1 shard; 2 away |
 | 2 | 6 | Back and Forth | 7x7 | 14 | 27 | 15 | 42.7 | 52 | 7.6 | 3.5 | shards | 1 shard; 3 revisits; 4 away |
-| 2 | 7 | Three Shards | 9x9 | 11 | 92 | 21 | 50.8 | 54 | 13.8 | 0.5 | shards | 3 shards, one order; 1 away (original 5) |
-| 2 | 8 | Constellation | 7x9 | 13 | 116 | 18 | 52.7 | 101 | 9.6 | 1 | shards | 3 shards; 1 revisit; 1 away; 2 shortest routes |
-| 2 | 9 | Sliding Past | 9x11 | 8 | 148 | 25 | 58.3 | 264 | 8.2 | 1 | shards | 3 shards, one order; 1 revisit; 1 away |
+| 2 | 7 | Sliding Past | 9x11 | 8 | 148 | 25 | 58.3 | 264 | 8.2 | 1 | shards | 3 shards, one order; 1 revisit; 1 away — placed as 46 |
+| 2 | 8 | Three Shards | 9x9 | 11 | 92 | 21 | 50.8 | 54 | 13.8 | 0.5 | shards | 3 shards, one order; 1 away (original 5) |
+| 2 | 9 | Constellation | 7x9 | 13 | 116 | 18 | 52.7 | 101 | 9.6 | 1 | shards | 3 shards; 1 revisit; 1 away; 2 shortest routes |
 | 2 | 10 | The Long Way | 10x10 | 13 | 285 | 27 | 63.8 | 78 | 10.8 | 1.5 | shards | 4 shards, one order; 3 away (original 6) |
 | 3 | 1 | Gates | 8x8 | 6 | 21 | 15 | 19.9 | 27 | 5.6 | 1.5 | gates | 1 switch pass; 1 gate brake; 1 away (original 7) |
 | 3 | 2 | Violet First | 7x9 | 7 | 22 | 15 | 29.7 | 35 | 6.8 | 4.5 | gates | 1 switch pass; 3 gate brakes; 1 revisit; 2 away |
 | 3 | 3 | Doorstop | 8x10 | 6 | 34 | 22 | 33.9 | 44 | 8.3 | 2.5 | gates | 1 switch pass; 2 gate brakes; 1 away |
 | 3 | 4 | Four Stops | 7x7 | 12 | 20 | 14 | 38.6 | 30 | 8.6 | 6 | gates | 1 switch pass; 4 gate brakes; 1 revisit; 3 away |
 | 3 | 5 | Side Door | 8x10 | 6 | 28 | 22 | 44.0 | 125 | 8.2 | 4.5 | gates | 1 switch pass; 3 gate brakes; 3 away |
-| 3 | 6 | Long Hall | 9x11 | 12 | 38 | 25 | 49.3 | 82 | 9.2 | 2.5 | gates | 1 switch pass; 1 gate brake; 3 away |
-| 3 | 7 | Pinball | 7x9 | 14 | 27 | 20 | 53.9 | 42 | 13.8 | 6 | gates | 1 switch pass; 2 gate brakes; 3 revisits; 5 away |
+| 3 | 6 | Twice Over | 9x11 | 8 | 31 | 23 | 50.6 | 232 | 8.8 | 3 | gates | 2 switch passes; 1 gate brake; 1 away |
+| 3 | 7 | Gatehouse | 9x9 | 13 | 29 | 22 | 54.8 | 122 | 11.8 | 3 | gates | 1 switch pass; 1 gate brake; 4 away |
 | 3 | 8 | Thrice Over | 8x8 | 10 | 28 | 21 | 58.6 | 179 | 9.8 | 7.5 | gates | 3 switch passes; 3 gate brakes; 3 away |
-| 3 | 9 | Gatehouse | 9x9 | 14 | 32 | 25 | 63.2 | 97 | 13.2 | 6.5 | gates | 1 switch pass; 4 gate brakes; 5 away |
+| 3 | 9 | Long Hall | 10x10 | 14 | 40 | 24 | 61.9 | 150 | 13.9 | 2.5 | gates | 1 switch pass; 5 away |
 | 3 | 10 | Small Room | 7x7 | 12 | 18 | 13 | 67.1 | 674 | 7.2 | 10 | gates | 3 switch passes; 3 gate brakes; 3 revisits; 5 away |
 | 4 | 1 | Both at Once | 7x9 | 7 | 84 | 19 | 40.4 | 64 | 8.2 | 1 | gates+shards | 2 shards, one order; 1 switch pass; 1 gate brake |
 | 4 | 2 | Tight Quarters | 7x7 | 13 | 51 | 14 | 50.3 | 36 | 7.3 | 8.5 | gates+shards | 2 shards, one order; 3 switch passes; 2 gate brakes; 3 revisits; 4 away |
@@ -321,12 +355,12 @@ Columns: walk = the random walker's expected moves; tricks and bits as defined a
 | 4 | 8 | Three Wishes | 9x11 | 13 | 209 | 31 | 77.7 | 168 | 17.5 | 2.5 | gates+shards | 3 shards, one order; 1 switch pass; 1 gate brake; 1 revisit; 2 away |
 | 4 | 9 | Revolving Door | 7x9 | 18 | 73 | 15 | 80.6 | 132 | 13.3 | 11 | gates+shards | 2 shards, one order; 3 switch passes; 4 gate brakes; 5 revisits; 3 away |
 | 4 | 10 | Dusk | 9x9 | 19 | 120 | 23 | 85.1 | 68 | 19.3 | 8.5 | gates+shards | 2 shards, one order; 3 switch passes; 3 gate brakes; 3 revisits; 2 away |
-| 5 | 1 | Deep Winter | 8x10 | 14 | 81 | 24 | 61.8 | 70 | 15.2 | 2.5 | shards | 2 shards, one order; 1 revisit; 4 away |
-| 5 | 2 | Bare Ice | 10x10 | 12 | 32 | 32 | 71.4 | 685 | 14.5 | 2 | slide | 4 away |
-| 5 | 3 | Latchkey | 8x8 | 11 | 32 | 21 | 72.7 | 771 | 10.2 | 7.5 | gates | 3 switch passes; 3 gate brakes; 2 revisits; 1 away |
-| 5 | 4 | Whiteout | 11x11 | 14 | 34 | 34 | 75.9 | 773 | 12.3 | 3.5 | slide | 7 away |
+| 5 | 1 | Bare Ice | 10x10 | 13 | 26 | 26 | 70.1 | 606 | 13.9 | 3 | slide | 6 away — placed as 58 |
+| 5 | 2 | Deep Winter | 8x8 | 13 | 67 | 19 | 63.1 | 258 | 12.9 | 1 | shards | 2 shards, one order; 2 away |
+| 5 | 3 | Whiteout | 11x11 | 14 | 34 | 34 | 75.9 | 773 | 12.3 | 3.5 | slide | 7 away — placed as 64 |
+| 5 | 4 | Latchkey | 7x7 | 12 | 24 | 16 | 71.2 | 495 | 11.8 | 9 | gates | 3 switch passes; 4 gate brakes; 1 revisit; 3 away |
 | 5 | 5 | Star Trail | 9x9 | 18 | 121 | 22 | 77.3 | 212 | 15.3 | 3.5 | shards | 3 shards, one order; 3 revisits; 4 away; 2 shortest routes |
-| 5 | 6 | Clockwork | 7x9 | 17 | 167 | 20 | 86.7 | 121 | 16.5 | 11 | gates+shards | 3 shards; 4 switch passes; 3 gate brakes; 5 revisits; 2 away; 2 shortest routes |
+| 5 | 6 | Clockwork | 7x9 | 17 | 121 | 23 | 85.2 | 225 | 14.8 | 7.5 | gates+shards | 2 shards, one order; 3 switch passes; 2 gate brakes; 3 revisits; 2 away |
 | 5 | 7 | Labyrinth | 9x11 | 15 | 46 | 29 | 91.2 | 627 | 14.3 | 11 | gates | 3 switch passes; 2 gate brakes; 5 revisits; 7 away |
 | 5 | 8 | Long Night | 10x10 | 19 | 204 | 30 | 95.8 | 369 | 19.9 | 3.5 | shards | 3 shards, one order; 3 revisits; 4 away |
 | 5 | 9 | Needle's Eye | 7x7 | 16 | 80 | 15 | 98.2 | 2766 | 14.5 | 12 | gates+shards | 2 shards; 3 switch passes; 5 gate brakes; 4 revisits; 4 away; 2 shortest routes |
@@ -334,6 +368,7 @@ Columns: walk = the random walker's expected moves; tricks and bits as defined a
 
 ### Difficulty curve, in play order
 
-- scores: 7, 9, 12, 18, 22, 24, 26, 32, 37, 40, 16, 21, 25, 32, 37, 43, 51, 53, 58, 64, 20, 30, 34, 39, 44, 49, 54, 59, 63, 67, 40, 50, 55, 58, 64, 68, 71, 78, 81, 85, 62, 71, 73, 76, 77, 87, 91, 96, 98, 103
-- pars: 4, 3, 6, 8, 7, 10, 6, 9, 11, 10, 8, 5, 9, 8, 8, 14, 11, 13, 8, 13, 6, 7, 6, 12, 6, 12, 14, 10, 14, 12, 7, 13, 13, 12, 14, 12, 14, 13, 18, 19, 14, 12, 11, 14, 18, 17, 15, 19, 16, 18
-- par/score over the set: Pearson 0.88, Spearman 0.86
+- neighbours in play order (49 pairs, chapter ends included): 0 too alike (same size, or route distance under 0.34); smallest route distance 0.36
+- scores: 7, 9, 12, 18, 22, 24, 26, 32, 37, 40, 16, 21, 25, 32, 37, 43, 58, 51, 53, 64, 20, 30, 34, 39, 44, 51, 55, 59, 62, 67, 40, 50, 55, 58, 64, 68, 71, 78, 81, 85, 70, 63, 76, 71, 77, 85, 91, 96, 98, 103
+- pars: 4, 3, 6, 8, 7, 10, 6, 9, 11, 10, 8, 5, 9, 8, 8, 14, 8, 11, 13, 13, 6, 7, 6, 12, 6, 8, 13, 10, 14, 12, 7, 13, 13, 12, 14, 12, 14, 13, 18, 19, 13, 13, 14, 12, 18, 17, 15, 19, 16, 18
+- par/score over the set: Pearson 0.88, Spearman 0.87

@@ -34,6 +34,8 @@ const ORIGINAL: string[][] = [
   ['###########', '#.o....#..#', '#E.....S..#', '#........*#', '#.*#A....##', '#...#*#..B#', '#B.....A..#', '#.........#', '##..####..#', '#.........#', '###########']
 ];
 const key = (rows: readonly string[]) => rows.join('/');
+/** "Sliding Past" (chapter 2), see HAND_SHIFT. */
+const SLIDING_PAST = ['#########', '#*....E.#', '#....#..#', '##......#', '#S..##..#', '#*#.##..#', '#.......#', '#....*..#', '#.##.#..#', '#....#..#', '#########'];
 
 // ---------- small statistics ----------
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -88,7 +90,7 @@ function poolTables() {
 }
 
 // ---------- selection ----------
-type Slot = { mix: Mix; target: number; /** Most switch passes the shortest solution may need. */ maxToggles?: number };
+type Slot = { mix: Mix; target: number; /** Fewest and most switch passes the shortest solution may need. */ minToggles?: number; maxToggles?: number };
 type Plan = { maxArea: number; maxPar: number; maxDead: number; keep: number[]; slots: Slot[] };
 const ramp = (mix: Mix, from: number, to: number, n: number): Slot[] => Array.from({ length: n }, (_, i) => ({ mix, target: from + (to - from) * i / (n - 1) }));
 /**
@@ -99,11 +101,11 @@ const ramp = (mix: Mix, from: number, to: number, n: number): Slot[] => Array.fr
 const PLAN: Plan[] = [
   { maxArea: 81, maxPar: 12, maxDead: 0, keep: [-1, 2, 3], slots: [{ mix: 'slide', target: 7 }, ...ramp('slide', 10, 40, 9)] },
   { maxArea: 100, maxPar: 15, maxDead: 0, keep: [-4, 5, 6], slots: [{ mix: 'shards', target: 16 }, ...ramp('shards', 22, 64, 9)] },
-  { maxArea: 100, maxPar: 16, maxDead: 0, keep: [-7], slots: [{ mix: 'gates', target: 20 }, ...ramp('gates', 30, 68, 9).map((s, i) => i < 3 ? { ...s, maxToggles: 1 } : s)] }, // one switch pass until the idea has settled
+  { maxArea: 100, maxPar: 16, maxDead: 0, keep: [-7], slots: [{ mix: 'gates', target: 20 }, ...ramp('gates', 30, 68, 9).map((s, i) => i < 3 ? { ...s, maxToggles: 1 } : i === 4 ? { ...s, minToggles: 2 } : s)] }, // one switch pass until the idea has settled, then a level that needs two
   { maxArea: 100, maxPar: 19, maxDead: .05, keep: [8, 9], slots: [{ mix: 'gates+shards', target: 42 }, ...ramp('gates+shards', 50, 86, 9)] },
   {
     maxArea: 121, maxPar: 22, maxDead: .05, keep: [10], slots: [
-      { mix: 'shards', target: 62 }, { mix: 'slide', target: 70 }, { mix: 'gates', target: 74 }, { mix: 'shards', target: 78 }, { mix: 'slide', target: 80 },
+      { mix: 'slide', target: 70 }, { mix: 'shards', target: 64 }, { mix: 'slide', target: 78 }, { mix: 'gates', target: 74 }, { mix: 'shards', target: 78 },
       { mix: 'gates+shards', target: 86 }, { mix: 'gates', target: 90 }, { mix: 'shards', target: 94 }, { mix: 'gates+shards', target: 99 }, { mix: 'gates+shards', target: 103 }
     ]
   }
@@ -120,9 +122,19 @@ export const routeDistance = (a: string, b: string) => Math.min(...moveImages(b)
 const wallFrac = (m: Metrics) => m.walls / (m.walls + m.ice);
 
 type Pick = { rows: string[]; m: Metrics; score: number; original?: number };
-function select() {
-  const pool = loadPool().map(c => ({ rows: c.rows, m: c.m, score: score(c.m) }) as Pick);
-  const originals = ORIGINAL.map((rows, i) => { const m = analyse(rows)!; return { rows, m, score: score(m), original: i + 1 } as Pick; });
+/**
+ * Hand corrections to the play order, each a number of score points and a reason (docs/frost-glide-levels.md,
+ * "Known weaknesses"). They move a level within its chapter; they do not change its score or which board is chosen.
+ */
+const SLIDE_FINALE_SHIFT = -12; // slide-only boards with one narrow route: the walker cannot read them backwards, a person can
+const HAND_SHIFT: { rows: string[]; shift: number; why: string }[] = [
+  { rows: SLIDING_PAST, shift: -12, why: 'one idea (cross the closed light gate); solved by reasoning in a minute, the score says 58' }
+];
+const shiftOf = (p: Pick, chapter: number) => (HAND_SHIFT.find(h => key(h.rows) === key(p.rows))?.shift ?? 0) + (chapter === 4 && p.m.mix === 'slide' ? SLIDE_FINALE_SHIFT : 0);
+/** Two levels that should not be played back to back: the same board size, or shortest solutions that are nearly the same moves. */
+const tooAlike = (a: Metrics, b: Metrics) => (a.w === b.w && a.h === b.h) || routeDistance(a.sol, b.sol) < .34;
+
+function chooseChapters(pool: Pick[], originals: Pick[], banned: Set<string>): Pick[][] {
   const used = new Set(originals.map(o => o.m.canon)), usedSol = new Set(originals.map(o => o.m.canonSol));
   const chapters: Pick[][] = [];
   for (const plan of PLAN) {
@@ -139,35 +151,44 @@ function select() {
       for (const c of pool) {
         const m = c.m;
         if (m.mix !== slot.mix || m.w * m.h > plan.maxArea || m.par > plan.maxPar || m.deadFrac > plan.maxDead || m.loops) continue;
-        if (slot.maxToggles !== undefined && m.minToggles > slot.maxToggles) continue;
-        if (Math.abs(c.score - slot.target) > 6 || used.has(m.canon) || usedSol.has(m.canonSol)) continue;
-        if (near.some(p => (p.m.w === m.w && p.m.h === m.h) || routeDistance(p.m.sol, m.sol) < .34)) continue;
+        if (m.minToggles > (slot.maxToggles ?? 99) || m.minToggles < (slot.minToggles ?? 0)) continue;
+        if (Math.abs(c.score - slot.target) > 6 || used.has(m.canon) || usedSol.has(m.canonSol) || banned.has(m.canon)) continue;
+        if (near.some(p => tooAlike(p.m, m))) continue;
         // Near the target score, prefer the board that gets there with a shorter solution on less ice and fewer blocks,
         // and a board size the chapter has not used much yet.
         const sameSize = slots.filter(o => o.pick && o.pick.m.w === m.w && o.pick.m.h === m.h).length;
         const cost = Math.abs(c.score - slot.target) + .2 * m.par + .02 * m.w * m.h + 25 * wallFrac(m) + 100 * m.deadFrac + (m.optCount > 2 ? 2 : 0) + 1.5 * sameSize;
         if (cost < bestCost) { best = c; bestCost = cost; }
       }
-      if (!best) {
-        const why = { mix: 0, shape: 0, score: 0, used: 0, usedSol: 0, near: 0 };
-        for (const c of pool) {
-          const m = c.m;
-          if (m.mix !== slot.mix) why.mix++;
-          else if (m.w * m.h > plan.maxArea || m.par > plan.maxPar || m.deadFrac > plan.maxDead || m.loops) why.shape++;
-          else if (Math.abs(c.score - slot.target) > 6) why.score++;
-          else if (used.has(m.canon)) why.used++; else if (usedSol.has(m.canonSol)) why.usedSol++; else why.near++;
-        }
-        console.error(why);
-      }
       if (!best) throw new Error(`no board for chapter ${chapters.length + 1} slot ${i + 1} (${slot.mix}, target ${slot.target})`);
       slot.pick = best; used.add(best.m.canon); usedSol.add(best.m.canonSol);
     });
-    const picks = slots.map(s => s.pick!), last = plan.keep.includes(10) ? picks.find(p => p.original === 10) : undefined;
-    const rest = picks.slice(1).filter(p => p !== last).sort((a, b) => a.score - b.score);
+    // Play order: the opener, then by score (with the hand corrections), Aurora last.
+    const picks = slots.map(s => s.pick!), last = plan.keep.includes(10) ? picks.find(p => p.original === 10) : undefined, ci = chapters.length;
+    const rest = picks.slice(1).filter(p => p !== last).sort((a, b) => a.score + shiftOf(a, ci) - b.score - shiftOf(b, ci));
     chapters.push([picks[0], ...rest, ...(last ? [last] : [])]);
   }
+  return chapters;
+}
+
+function select() {
+  const pool = loadPool().map(c => ({ rows: c.rows, m: c.m, score: score(c.m) }) as Pick);
+  const originals = ORIGINAL.map((rows, i) => { const m = analyse(rows)!; return { rows, m, score: score(m), original: i + 1 } as Pick; });
+  // Slots are filled in target order but played in score order, so neighbours are checked again in play order (and
+  // across chapter ends). A pool board that ends up beside a level too like it is set aside and the choice is redone.
+  const banned = new Set<string>();
+  let chapters: Pick[][] = [];
+  for (let round = 0; ; round++) {
+    chapters = chooseChapters(pool, originals, banned);
+    const flat = chapters.flat(), clash = flat.findIndex((p, i) => i > 0 && tooAlike(flat[i - 1].m, p.m));
+    if (clash < 0) break;
+    const drop = flat[clash].original ? flat[clash - 1] : flat[clash];
+    if (drop.original || round > 40) throw new Error(`levels ${clash} and ${clash + 1} in play order are too alike and cannot be replaced`);
+    console.log(`round ${round + 1}: level ${clash + (drop === flat[clash] ? 1 : 0)} in play order is too like its neighbour; set aside`);
+    banned.add(drop.m.canon);
+  }
   writeFileSync(join(POOL_DIR, 'selection.json'), JSON.stringify(chapters.map(ch => ch.map(p => p.rows))));
-  chapters.forEach((ch, ci) => ch.forEach((p, i) => console.log(`${ci + 1}.${String(i + 1).padStart(2)} ${`${p.m.w}x${p.m.h}`.padEnd(6)} par ${String(p.m.par).padStart(2)} score ${p.score.toFixed(1).padStart(5)} ${p.m.mix.padEnd(12)} ${p.original ? `original ${p.original}` : ''}`)));
+  chapters.forEach((ch, ci) => ch.forEach((p, i) => console.log(`${ci + 1}.${String(i + 1).padStart(2)} ${`${p.m.w}x${p.m.h}`.padEnd(6)} par ${String(p.m.par).padStart(2)} score ${p.score.toFixed(1).padStart(5)} ${p.m.mix.padEnd(12)} ${p.original ? `original ${p.original}` : ''}${shiftOf(p, ci) ? ` ordered as ${(p.score + shiftOf(p, ci)).toFixed(1)}` : ''}`)));
   console.log(`-> ${join(POOL_DIR, 'selection.json')}`);
 }
 
@@ -185,13 +206,7 @@ function emit() {
   const text = new Map<string, LevelData>(); for (const ch of CHAPTER_DATA) for (const lv of ch.levels) text.set(key(lv.rows), lv);
   const all = new Set(selection.flat().map(key));
   for (const rows of ORIGINAL) if (!all.has(key(rows))) throw new Error('an original level is missing from the selection');
-  let out = HEADER + `/**
- * Frost Glide level set, in play order: five chapters of ten. Tiles are explained in rules.ts.
- * Chosen from a solved pool by a difficulty score; see docs/frost-glide-levels.md (written by
- * scripts/frost-glide-grade.ts, which keeps the names, tips and icons below when it rewrites this file).
- * par is the solver's shortest solution length; tests/frost-glide-levels.test.ts fails if it is not exact.
- */
-export const CHAPTER_DATA: ChapterData[] = [\n`;
+  let out = HEADER + `export const CHAPTER_DATA: ChapterData[] = [\n`;
   selection.forEach((levels, ci) => {
     const ch: ChapterData | undefined = CHAPTER_DATA[ci];
     if (!ch) throw new Error(`level-data.ts has no chapter ${ci + 1} to take the name from`);
@@ -206,7 +221,14 @@ export const CHAPTER_DATA: ChapterData[] = [\n`;
     });
     out += `    ]\n  }${ci < selection.length - 1 ? ',' : ''}\n`;
   });
-  out += '];\n';
+  out += `];
+/*
+ * Frost Glide level set, in play order: five chapters of ten. Tiles are explained in rules.ts.
+ * Chosen from a solved pool by a difficulty score; see docs/frost-glide-levels.md. scripts/frost-glide-grade.ts
+ * rewrites this file and keeps the names, tips and icons (matched by rows).
+ * par is the solver's shortest solution length; tests/frost-glide-levels.test.ts fails if it is not exact.
+ */
+`;
   writeFileSync(DATA_FILE, out);
   console.log(`wrote ${DATA_FILE}: ${selection.map(c => c.length).join(' + ')} levels`);
 }
@@ -229,10 +251,15 @@ function final() {
     const m = analyse(lv.rows)!, s = score(m), errs = hardErrors(lv.rows, m);
     if (errs.length || m.par !== lv.par) { problems++; console.error(`${ci + 1}.${i + 1}: ${[...errs, m.par !== lv.par ? `stored par ${lv.par}, true par ${m.par}` : ''].filter(Boolean).join('; ')}`); }
     scores.push(Math.round(s)); pars.push(m.par);
-    const orig = ORIGINAL.findIndex(r => key(r) === key(lv.rows));
-    body.push([ci + 1, i + 1, lv.name?.en ?? '', `${m.w}x${m.h}`, m.par, m.states, m.stops, s.toFixed(1), Math.round(m.walk), m.bits.toFixed(1), tricks(m), m.mix, idea(m) + (orig >= 0 ? ` (original ${orig + 1})` : '')]);
+    const orig = ORIGINAL.findIndex(r => key(r) === key(lv.rows)), shift = shiftOf({ rows: lv.rows, m, score: s }, ci);
+    body.push([ci + 1, i + 1, lv.name?.en ?? '', `${m.w}x${m.h}`, m.par, m.states, m.stops, s.toFixed(1), Math.round(m.walk), m.bits.toFixed(1), tricks(m), m.mix, idea(m) + (orig >= 0 ? ` (original ${orig + 1})` : '') + (shift ? ` — placed as ${(s + shift).toFixed(0)}` : '')]);
   }));
   console.log(table(['ch', '#', 'name', 'size', 'par', 'states', 'stops', 'score', 'walk', 'bits', 'tricks', 'mix', 'what the shortest route needs'], body));
+  const flat = CHAPTER_DATA.flatMap(ch => ch.levels).map(lv => analyse(lv.rows)!);
+  let closest = 1, alike = 0;
+  flat.forEach((m, i) => { if (!i) return; closest = Math.min(closest, routeDistance(flat[i - 1].sol, m.sol)); if (tooAlike(flat[i - 1], m)) { alike++; console.error(`levels ${i} and ${i + 1} in play order are too alike`); } });
+  console.log(`\nneighbours in play order (49 pairs, chapter ends included): ${alike} too alike (same size, or route distance under 0.34); smallest route distance ${closest.toFixed(2)}`);
+  if (alike) problems++;
   console.log(`\nscores: ${scores.join(', ')}`);
   console.log(`pars: ${pars.join(', ')}`);
   console.log(`par/score over the set: Pearson ${pearson(pars, scores).toFixed(2)}, Spearman ${spearman(pars, scores).toFixed(2)}`);
