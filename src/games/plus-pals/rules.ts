@@ -49,3 +49,22 @@ export function applyMove(s: State, m: Move): MoveResult {
     state: { ...s, moves: s.moves + 1, scissors: s.scissors - 1, nextId: s.nextId + 1, pieces: [...s.pieces.map(q => (q === p ? { ...p, value: m.left } : q)), { id: s.nextId, value: p.value - m.left, cell: m.cell }] }
   };
 }
+
+/**
+ * Every move `applyMove` accepts from here, feeds first, then merges, then cuts. A merge is listed in both
+ * directions (a onto b, b onto a): the sum lands on a different cell, which matters when `adjacency` is on.
+ */
+export function legalMoves(s: State): Move[] {
+  const out: Move[] = [];
+  for (const p of s.pieces) for (const m of s.monsters) if (!m.fed && m.want === p.value) out.push({ t: 'feed', piece: p.id, monster: m.id });
+  for (const a of s.pieces) for (const b of s.pieces) {
+    if (a === b || a.value + b.value > s.cap) continue;
+    if (s.adjacency && !adjacent(s, a.cell, b.cell)) continue;
+    out.push({ t: 'merge', a: a.id, b: b.id });
+  }
+  if (s.scissors > 0) {
+    const empty = emptyCells(s);
+    for (const p of s.pieces) for (let left = 1; left < p.value; left += 1) for (const cell of empty) out.push({ t: 'split', piece: p.id, left, cell });
+  }
+  return out;
+}
