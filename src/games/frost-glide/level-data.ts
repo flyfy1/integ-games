@@ -30,7 +30,8 @@ export const CHAPTER_DATA: ChapterData[] = [
       },
       {
         rows: ['#######', '#..#..#', '#E.##.#', '##....#', '#....##', '#....S#', '#.....#', '#....##', '#######'], par: 8,
-        name: { en: 'Zigzag', zh: '之字路' }
+        name: { en: 'Zigzag', zh: '之字路' }, icon: 'hint',
+        tip: { en: 'Stuck? Press <b>Hint</b> (H) to see one move. Undo (Z) takes a slide back.', zh: '卡住了就按<b>提示</b>（H）看一步；走错了按撤销（Z）退一步。' }
       },
       {
         rows: ['########', '##.....#', '#.....##', '#.....S#', '#...E..#', '#.###..#', '#......#', '########'], par: 7,
@@ -122,8 +123,8 @@ export const CHAPTER_DATA: ChapterData[] = [
         rows: ['##########', '#.....#..#', '#........#', '#*..#....#', '##..S....#', '##...E...#', '#........#', '#....*...#', '#.*..#*..#', '##########'], par: 13,
         name: { en: 'The Long Way', zh: '绕远路' }, icon: 'hint',
         tip: {
-          en: 'The shortest route often takes a detour. Stuck? Press <b>Hint</b> (H) to see one move.',
-          zh: '最短的路往往要“多绕一下”。卡住了就按<b>提示</b>（H）看一步。'
+          en: 'The shortest route often takes a detour: four shards, and the order is everything.',
+          zh: '最短的路往往要“多绕一下”：四颗星屑，顺序决定一切。'
         }
       }
     ]
@@ -210,8 +211,8 @@ export const CHAPTER_DATA: ChapterData[] = [
         rows: ['#########', '#....#.*#', '#..#.#..#', '#.......#', '#...E..B#', '##....SA#', '#.o.....#', '#*......#', '#########'], par: 12,
         name: { en: 'Light and Shade', zh: '明暗' }, icon: 'gate',
         tip: {
-          en: 'A closed gate is a brake too. Sometimes you have to shut a gate on purpose.',
-          zh: '关着的闸门也能当“刹车”用。有时候得故意把门关上。'
+          en: 'With shards in play, a gate you shut on purpose can be the only brake that lines you up.',
+          zh: '要拿星屑时，故意关上的闸门可能是唯一能让你对准的“刹车”。'
         }
       },
       {
@@ -226,8 +227,8 @@ export const CHAPTER_DATA: ChapterData[] = [
         rows: ['##########', '#........#', '#.......##', '#B..Eo...#', '#.....#A.#', '#.....*.A#', '#.###S...#', '#...*....#', '#....#...#', '##########'], par: 14,
         name: { en: 'Crossings', zh: '交错' }, icon: 'switch',
         tip: {
-          en: 'A switch flips every time you cross it. Cross it twice and nothing has changed.',
-          zh: '机关每路过一次就切换一次，路过两次等于没动。'
+          en: 'Count your crossings: each pass over the switch flips the gates, so plan which shards you take in which state.',
+          zh: '数清楚过几次机关：每过一次闸门就换一次，想好哪颗星屑在哪种状态下拿。'
         }
       },
       {
