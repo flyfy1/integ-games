@@ -166,9 +166,12 @@ function monsterEyes(kind: number, sh: Shape, t: Tone, mood: MonsterMood): strin
     else if (mood === 'sleepy') out += `<path d="M${n1(x - r * 0.75)} ${n1(y - r * 0.1)}Q${x} ${n1(y + r * 0.8)} ${n1(x + r * 0.75)} ${n1(y - r * 0.1)}" ${line}/>`;
     else if (mood === 'no') { const s = dx > 0 ? -1 : 1; out += `<path d="M${n1(x - s * r * 0.6)} ${n1(y - r * 0.5)}L${n1(x + s * r * 0.45)} ${y}L${n1(x - s * r * 0.6)} ${n1(y + r * 0.5)}" ${line}/>`; }
     else {
-      const up = mood === 'cheer' ? -r * 0.12 : 0;
+      const up = mood === 'cheer' ? -r * 0.12 : 0, worried = mood === 'worried';
+      // Worried: smaller pupils that slide to one side and back (the board animates `pp-glance`), under a raised brow.
       out += `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${t.dark}" stroke-width="1.6"/>`
-        + `<g class="pp-pupil"><circle cx="${x}" cy="${n1(y + up)}" r="${n1(r * (mood === 'cheer' ? 0.6 : 0.5))}" fill="${PUPIL}"/><circle cx="${n1(x - r * 0.2)}" cy="${n1(y + up - r * 0.22)}" r="${n1(r * 0.2)}" fill="#fff"/>${mood === 'cheer' ? `<circle cx="${n1(x + r * 0.22)}" cy="${n1(y + up + r * 0.2)}" r="${n1(r * 0.11)}" fill="#fff"/>` : ''}</g>`;
+        + `<g class="pp-pupil${worried ? ' pp-glance' : ''}"${worried ? ` style="--gx:${n1(r * 0.42)}px"` : ''}><circle cx="${x}" cy="${n1(y + up)}" r="${n1(r * (mood === 'cheer' ? 0.6 : worried ? 0.4 : 0.5))}" fill="${PUPIL}"/><circle cx="${n1(x - r * 0.2)}" cy="${n1(y + up - r * 0.22)}" r="${n1(r * 0.2)}" fill="#fff"/>${mood === 'cheer' ? `<circle cx="${n1(x + r * 0.22)}" cy="${n1(y + up + r * 0.2)}" r="${n1(r * 0.11)}" fill="#fff"/>` : ''}</g>`;
+      if (worried && EYE_SETS[kind].length > 1 && dx !== 0) { const s = dx > 0 ? 1 : -1; out += `<path d="M${n1(x - s * r * 0.9)} ${n1(y - r * 1.55)}L${n1(x + s * r * 0.7)} ${n1(y - r * 1.15)}" ${line}/>`; }
+      if (worried && EYE_SETS[kind].length === 1) out += `<path d="M${n1(x - r * 0.8)} ${n1(y - r * 1.22)}Q${x} ${n1(y - r * 1.5)} ${n1(x + r * 0.8)} ${n1(y - r * 1.22)}" ${line}/>`;
     }
     if (kind === 4) out += `<circle cx="${x}" cy="${y}" r="${r + 2.6}" fill="none" stroke="${INK}" stroke-width="2.3"/>`;
   }
@@ -182,6 +185,7 @@ function monsterMouth(sh: Shape, t: Tone, mood: MonsterMood): string {
     case 'hungry': return `<g class="pp-mouth"><ellipse cx="60" cy="${y}" rx="15" ry="11" fill="${MOUTH}"/><path d="M50 ${y + 6.5}Q60 ${y - 1} 70 ${y + 6.5}Q60 ${y + 13.5} 50 ${y + 6.5}Z" fill="${TONGUE}"/><rect x="52.5" y="${y - 10.6}" width="6.4" height="6.4" rx="2.2" fill="#fff"/><rect x="61.1" y="${y - 10.6}" width="6.4" height="6.4" rx="2.2" fill="#fff"/></g>`;
     case 'happy': return blush + `<g class="pp-munch"><circle cx="43" cy="${y}" r="7.5" fill="${t.belly}" fill-opacity=".9"/><circle cx="77" cy="${y}" r="7.5" fill="${t.belly}" fill-opacity=".9"/><ellipse cx="60" cy="${y}" rx="10" ry="5.5" fill="${MOUTH}"/></g>`;
     case 'no': return `<path class="pp-mouth" d="M50 ${y + 2}q5 -6 10 0t10 0" fill="none" stroke="${MOUTH}" stroke-width="3" stroke-linecap="round"/>`;
+    case 'worried': return `<path class="pp-mouth" d="M51 ${y + 3}q4.5 -5 9 0t9 0" fill="none" stroke="${MOUTH}" stroke-width="3" stroke-linecap="round"/><path d="M88 ${sh.ey - 9}q-4.5 6.500 0 9q4.5 -2.500 0 -9z" fill="#9bdcff" stroke="#4aa3d8" stroke-width="1.2" stroke-linejoin="round"/>`;
     case 'sleepy': return blush + `<path class="pp-mouth" d="M52 ${y - 2}Q60 ${y + 6} 68 ${y - 2}" fill="none" stroke="${MOUTH}" stroke-width="3" stroke-linecap="round"/>`;
     default: return blush + `<g class="pp-mouth"><path d="M45 ${y - 6}Q60 ${y - 2} 75 ${y - 6}Q73 ${y + 12} 60 ${y + 12}Q47 ${y + 12} 45 ${y - 6}Z" fill="${MOUTH}"/><path d="M52 ${y + 7.5}Q60 ${y + 1} 68 ${y + 7.5}Q64 ${y + 11.6} 60 ${y + 11.6}Q56 ${y + 11.6} 52 ${y + 7.5}Z" fill="${TONGUE}"/></g>`;
   }

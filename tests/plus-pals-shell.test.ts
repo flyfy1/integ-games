@@ -1,24 +1,24 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameServices, GameStorage } from '../src/core/game-types';
 import { readDaily } from '../src/games/_shared/daily';
 import { resultLine } from '../src/games/_shared/resultLine';
-import plusPals from '../src/games/plus-pals';
-import { MAX_STEP, makePuzzle } from '../src/games/plus-pals/generator-adapter';
+import plusPals, { HOLD_MS } from '../src/games/plus-pals';
+import { MAX_STEP, TIER_CAP, TIER_LIMITS } from '../src/games/plus-pals/generate';
 import { LEVELS } from '../src/games/plus-pals/levels';
 import { levelAfter, nextUnplayed, ordered, parseSave, settingsOf, starsFor, topMissed, unlockedIds, worldComplete, worldOpen, type Save } from '../src/games/plus-pals/progress';
-import { applyMove, initialState, isWon } from '../src/games/plus-pals/rules';
-import { hintFor, isStuck, parOf, shortestFrom } from '../src/games/plus-pals/solver-adapter';
-import type { BoardHandle, LevelDef, Puzzle } from '../src/games/plus-pals/types';
+import { applyMove, initialState } from '../src/games/plus-pals/rules';
+import { hintFrom, isStuck, par } from '../src/games/plus-pals/solver';
+import type { BoardHandle, LevelDef, Move, Puzzle } from '../src/games/plus-pals/types';
 
 function storage(): GameStorage & { values: Map<string, unknown> } {
   const values = new Map<string, unknown>();
   return { values, get: <T>(k: string, f: T) => (values.has(k) ? (values.get(k) as T) : f), set: (k, v) => void values.set(k, structuredClone(v)), remove: (k) => void values.delete(k) };
 }
 type Spy = ReturnType<typeof vi.fn>;
-function services(store = storage()): GameServices & { reportScore: Spy; reportComplete: Spy; reportEnd: Spy; track: Spy } {
+function services(store = storage(), muted = true): GameServices & { reportScore: Spy; reportComplete: Spy; reportEnd: Spy; track: Spy } {
   let seed = 12345;
   return {
-    storage: store, sound: { muted: true, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() },
+    storage: store, sound: { muted, setMuted: vi.fn(), stop: vi.fn(), play: vi.fn() },
     random: () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 2 ** 32; },
     reportScore: vi.fn(), reportComplete: vi.fn(), reportEnd: vi.fn(), track: vi.fn(), isReducedMotion: true
   };
@@ -26,22 +26,30 @@ function services(store = storage()): GameServices & { reportScore: Spy; reportC
 type Handle = {
   screen: string; board: BoardHandle | null; mode: string | null; level: string | null; puzzle: Puzzle | null; par: number | null; won: boolean;
   lastWin: { stars: number; newSticker: boolean; worldDone: boolean; allDone: boolean; streak: number } | null;
-  save: Save; lang: string; run: { step: number; streak: number; quick: number }; gateCode: number[] | null;
+  save: Save; lang: string; run: { step: number; streak: number; quick: number }; holding: boolean; hintMove: Move | null;
   start(id: string): void; step(): boolean; solve(): number; home(): void; map(): void; stickers(): void; parent(): void; daily(): void; endless(): void;
 };
-afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); vi.restoreAllMocks(); });
+// The real board finishes a move's animation (and tells the shell about a win) on timers, so every test runs on fake ones.
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+/** Long enough for the last monster to finish eating and the win card to come up; far too short for the idle timers. */
+const settle = () => vi.advanceTimersByTime(1500);
 
-function mount(store = storage()) {
+function mount(store = storage(), muted = true) {
   const host = document.createElement('div'); document.body.append(host);
-  const svc = services(store);
+  const svc = services(store, muted);
   const ctl = plusPals.mount(host, svc);
   const root = host.querySelector<HTMLElement>('[data-plus-pals]')!;
   const pp = (root as unknown as { __pp: Handle }).__pp;
   const click = (selector: string) => { const el = root.querySelector<HTMLElement>(selector); if (!el) throw new Error(`no ${selector}`); el.click(); };
-  return { host, root, pp, click, ctl, svc, store };
+  /** Play the solver's line to the end through the board and wait for the win to land. */
+  const finish = () => { const n = pp.solve(); settle(); return n; };
+  const press = (selector: string, type: string) => { const el = root.querySelector<HTMLElement>(selector); if (!el) throw new Error(`no ${selector}`); el.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0 })); };
+  return { host, root, pp, click, press, finish, ctl, svc, store };
 }
 const first = () => ordered()[0];
 const savedStars = (store: ReturnType<typeof storage>) => (store.values.get('save') as Save | undefined)?.stars ?? {};
+const pieceState = (l: LevelDef) => initialState(l);
 
 describe('plus pals shell: the way in', () => {
   it('opens on a home screen whose big button goes straight into the first unplayed level', () => {
@@ -65,14 +73,18 @@ describe('plus pals shell: the way in', () => {
     expect(root.querySelector('.pp-teach')!.textContent).toBe(lv.teach![pp.lang as 'en' | 'zh']);
   });
 
-  it('plays 1-1 through the placeholder board DOM when it is there, and through the handle otherwise', () => {
+  it('plays 1-1 on the real board: tap a pal, tap the other, tap the sum, tap the monster', () => {
     const { root, pp, click, store, svc } = mount();
     click('[data-act=play]');
-    const pals = root.querySelectorAll<HTMLElement>('[data-pp-pal]');
-    if (pals.length >= 2 && root.querySelector('[data-pp-monster]')) {
-      pals[0].click(); root.querySelectorAll<HTMLElement>('[data-pp-pal]')[1].click();
-      root.querySelector<HTMLElement>('[data-pp-pal]')!.click(); root.querySelector<HTMLElement>('[data-pp-monster]')!.click();
-    } else pp.solve();
+    expect(root.querySelector('[data-pp-board]')).not.toBeNull();
+    const pals = () => [...root.querySelectorAll<HTMLElement>('[data-pp-pal]')];
+    expect(pals().map(p => p.dataset.value).sort()).toEqual(first().pieces.map(p => String(p.value)).sort());
+    pals()[0].click(); pals()[1].click();
+    expect(pals().map(p => p.dataset.value)).toEqual([String(first().monsters[0])]);
+    expect(root.querySelector<HTMLButtonElement>('[data-act=undo]')!.disabled).toBe(false);
+    pals()[0].click(); root.querySelector<HTMLElement>('[data-pp-monster]')!.click();
+    expect(pp.screen).toBe('play'); // the monster is still chewing
+    settle();
     expect(pp.won).toBe(true);
     expect(pp.screen).toBe('win');
     expect(pp.lastWin).toMatchObject({ stars: 3, newSticker: true });
@@ -89,13 +101,78 @@ describe('plus pals shell: the way in', () => {
   });
 
   it('goes from the win card to the next level, and the home button follows', () => {
-    const { pp, click, root } = mount();
-    click('[data-act=play]'); pp.solve();
+    const { pp, click, root, finish } = mount();
+    click('[data-act=play]'); finish();
     const after = levelAfter(first().id);
     if (after) { click('.pp-over [data-act=next]'); expect(pp.level).toBe(after.id); expect(pp.screen).toBe('play'); }
     pp.home();
     expect(pp.board).toBeNull();
     if (after) expect(root.querySelector('[data-act=play] b')!.textContent).toContain(after.id);
+  });
+});
+
+describe('plus pals shell: the first minute', () => {
+  const hand = (root: HTMLElement) => root.querySelector('.ppb-hand');
+  it('shows the drag by itself on the first level, then the feed, and takes no star for it', () => {
+    const { root, pp, click } = mount();
+    click('[data-act=play]');
+    expect(hand(root)).toBeNull();
+    vi.advanceTimersByTime(1000);
+    expect(hand(root)).not.toBeNull(); // the hand is showing the merge
+    expect(root.querySelectorAll('[data-pp-pal].is-hint')).toHaveLength(2);
+    pp.step();
+    expect(hand(root)).toBeNull(); // a move puts it away
+    vi.advanceTimersByTime(1600);
+    expect(hand(root)).not.toBeNull(); // now it shows the way to the monster
+    expect(root.querySelector('[data-pp-monster].is-hint')).not.toBeNull();
+    pp.step(); settle();
+    expect(pp.lastWin).toMatchObject({ stars: 3 });
+  });
+
+  it('shows it again after a quiet while, and not at all once the level has been cleared or on later levels', () => {
+    const { root, pp, click, finish } = mount();
+    click('[data-act=play]');
+    vi.advanceTimersByTime(1000);
+    root.querySelector<HTMLElement>('[data-pp-board]')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(hand(root)).toBeNull(); // a touch puts the hand away
+    vi.advanceTimersByTime(3900); expect(hand(root)).toBeNull();
+    vi.advanceTimersByTime(200); expect(hand(root)).not.toBeNull();
+    vi.advanceTimersByTime(5200); expect(hand(root)).toBeNull(); // three passes, then a rest
+    vi.advanceTimersByTime(4000); expect(hand(root)).not.toBeNull();
+    finish();
+    click('.pp-over [data-act=next]');
+    vi.advanceTimersByTime(12_000);
+    expect(hand(root)).toBeNull();
+    pp.start(first().id);
+    vi.advanceTimersByTime(12_000);
+    expect(hand(root)).toBeNull();
+  });
+
+  it('speaks the teaching line when the voice is on and the arcade is not muted, and stays silent when it is', () => {
+    const speak = vi.fn();
+    vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn(), getVoices: () => [] });
+    vi.stubGlobal('SpeechSynthesisUtterance', class { text: string; lang = ''; rate = 1; pitch = 1; volume = 1; voice = null; constructor(text: string) { this.text = text; } });
+    const loud = mount(storage(), false);
+    loud.click('[data-act=play]');
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect((speak.mock.calls[0][0] as { text: string }).text).toBe(first().teach![loud.pp.lang as 'en' | 'zh']);
+    loud.ctl.destroy();
+    speak.mockClear();
+    const muted = mount(storage(), true);
+    muted.click('[data-act=play]'); muted.pp.step();
+    expect(speak).not.toHaveBeenCalled();
+    muted.ctl.destroy();
+    const store = storage(); store.set('save', { v: 1, stars: {}, tier: 'sprout', voice: false });
+    const off = mount(store, false);
+    off.click('[data-act=play]'); off.pp.step();
+    expect(speak).not.toHaveBeenCalled();
+  });
+
+  it('leaves the win sound to the board: one fanfare per win', () => {
+    const { click, finish, svc } = mount(storage(), false); // jsdom has no WebAudio, so cues fall back to the arcade's
+    click('[data-act=play]'); finish();
+    const play = svc.sound.play as Spy;
+    expect(play.mock.calls.filter(c => c[0] === 'success')).toHaveLength(1);
   });
 });
 
@@ -107,43 +184,46 @@ describe('plus pals shell: stars, hints and being stuck', () => {
   });
 
   it('a hint costs the stars above one, and a later clean replay keeps the better result', () => {
-    const { pp, click, store } = mount();
+    const { pp, click, store, finish } = mount();
     click('[data-act=play]');
     click('[data-act=hint]');
-    pp.solve();
+    finish();
     expect(pp.lastWin!.stars).toBe(1);
     click('.pp-over [data-act=replay]');
     expect(pp.screen).toBe('play'); expect(pp.won).toBe(false);
-    pp.solve();
+    finish();
     expect(pp.lastWin).toMatchObject({ stars: 3, newSticker: false });
     expect(savedStars(store)[first().id]).toBe(3);
     // and a worse replay never lowers it
-    click('.pp-over [data-act=replay]'); click('[data-act=hint]'); pp.solve();
+    click('.pp-over [data-act=replay]'); click('[data-act=hint]'); finish();
     expect(savedStars(store)[first().id]).toBe(3);
   });
 
   it('counts only the moves left after undo, so an undone detour still earns three stars', () => {
     const lv = LEVELS.find(l => l.pieces.length >= 3 && l.monsters.length === 1);
     if (!lv) return;
-    const { pp, click, store } = mount();
+    const { pp, click, store, finish } = mount();
     store.set('save', { v: 1, stars: Object.fromEntries(LEVELS.map(l => [l.id, 1])) });
     pp.start(lv.id);
     const before = pp.board!.getState();
-    const hint = hintFor(before)!;
+    const hint = hintFrom(before)!;
+    expect(pp.hintMove).toEqual(hint);
     const detour = before.pieces.flatMap(a => before.pieces.map(b => ({ t: 'merge' as const, a: a.id, b: b.id }))).find(m => m.a !== m.b && JSON.stringify(m) !== JSON.stringify(hint) && applyMove(before, m).ok);
-    if (!detour) return;
+    if (!detour) throw new Error('no detour');
     expect(pp.board!.applyMove(detour)).toBe(true);
     click('[data-act=undo]');
     expect(pp.board!.getState().moves).toBe(0);
-    pp.solve();
+    finish();
     expect(pp.lastWin!.stars).toBe(3);
   });
 
-  it('pulses undo when no line can win any more, and never shows a losing screen', () => {
+  it('pulses undo and worries the monsters when no line can win any more, and never shows a losing screen', () => {
     const lv = LEVELS.find(l => l.monsters.length >= 2 && !l.adjacency) ?? LEVELS.find(l => l.pieces.length > 2);
-    if (!lv) return;
-    const { root, pp, click } = mount();
+    if (!lv) throw new Error('no such level');
+    const { root, pp, click, finish } = mount();
     pp.start(lv.id);
+    const moods = () => [...root.querySelectorAll<HTMLElement>('[data-pp-monster]')].map(m => m.dataset.mood);
+    expect(new Set(moods())).toEqual(new Set(['hungry']));
     // Squash everything into one pal: with two monsters (or a spare pal) nobody can be fed any more.
     for (let i = 0; i < 12 && !isStuck(pp.board!.getState()); i += 1) {
       const s = pp.board!.getState();
@@ -151,45 +231,90 @@ describe('plus pals shell: stars, hints and being stuck', () => {
         ?? s.pieces.flatMap(a => s.pieces.map(b => ({ t: 'merge' as const, a: a.id, b: b.id }))).find(mv => mv.a !== mv.b && applyMove(s, mv).ok);
       if (!m || !pp.board!.applyMove(m)) break;
     }
-    if (!isStuck(pp.board!.getState())) return;
+    expect(isStuck(pp.board!.getState())).toBe(true);
     const undo = root.querySelector<HTMLButtonElement>('[data-act=undo]')!;
     expect(undo.classList.contains('pulse')).toBe(true);
+    expect(new Set(moods())).toEqual(new Set(['worried']));
+    expect(root.querySelector('[data-pp-board]')!.classList.contains('is-stuck')).toBe(true);
+    expect(root.querySelector('[data-pp-monster] .pp-glance')).not.toBeNull(); // the eyes go sideways
+    expect(root.querySelector('[data-pp-monster] .pp-sign text')).not.toBeNull(); // and the sign still says what it wants
+    vi.advanceTimersByTime(5000);
     expect(pp.screen).toBe('play');
     click('[data-act=hint]'); // nothing to hint: it points at undo instead of marking the level as hinted
     while (pp.board!.canUndo()) click('[data-act=undo]');
     expect(undo.classList.contains('pulse')).toBe(false);
-    pp.solve();
-    expect(pp.lastWin!.stars).toBeGreaterThanOrEqual(2);
+    expect(new Set(moods())).toEqual(new Set(['hungry']));
+    expect(root.querySelector('[data-pp-board]')!.classList.contains('is-stuck')).toBe(false);
+    finish();
+    expect(pp.lastWin!.stars).toBe(3);
   });
 
   it('restart puts the board back and forgets the hint', () => {
-    const { pp, click } = mount();
+    const { pp, click, finish } = mount();
     click('[data-act=play]');
     click('[data-act=hint]'); pp.step();
     expect(pp.board!.getState().moves).toBe(1);
     click('[data-act=restart]');
     expect(pp.board!.getState().moves).toBe(0);
-    pp.solve();
+    finish();
     expect(pp.lastWin!.stars).toBe(3);
   });
 
   it('shows the scissors button with its count only on a puzzle that has scissors', () => {
     const lv = LEVELS.find(l => l.scissors > 0);
-    if (!lv) return;
+    if (!lv) throw new Error('no scissors level');
     const { root, pp } = mount();
     pp.start(lv.id);
     expect(root.querySelector('[data-act=scissors] em')!.textContent).toBe(String(lv.scissors));
   });
 
+  it('puts the scissors down after one cut made through the chooser, and the button shows it', () => {
+    const lv = LEVELS.find(l => l.scissors === 1)!;
+    const { root, pp, click, finish } = mount();
+    pp.start(lv.id);
+    const cut = root.querySelector<HTMLButtonElement>('[data-act=scissors]')!;
+    expect(cut.getAttribute('aria-pressed')).toBe('false');
+    click('[data-act=scissors]');
+    expect(cut.getAttribute('aria-pressed')).toBe('true'); expect(cut.classList.contains('armed')).toBe(true);
+    expect(root.querySelector('[data-pp-board]')!.classList.contains('is-cut')).toBe(true);
+    const big = [...root.querySelectorAll<HTMLElement>('[data-pp-pal]')].find(p => Number(p.dataset.value) > 1)!;
+    big.click();
+    expect(root.querySelector('[data-pp-cut]')).not.toBeNull();
+    click('[data-pp-cut-ok]');
+    expect(pp.board!.getState().scissors).toBe(0);
+    expect(root.querySelectorAll('[data-pp-pal]')).toHaveLength(lv.pieces.length + 1);
+    expect(cut.getAttribute('aria-pressed')).toBe('false'); expect(cut.classList.contains('armed')).toBe(false);
+    expect(root.querySelector('[data-pp-board]')!.classList.contains('is-cut')).toBe(false);
+    expect(cut.disabled).toBe(true); expect(cut.querySelector('em')!.textContent).toBe('0');
+    big.click(); // an ordinary tap again: it picks the pal up
+    expect(root.querySelector('[data-pp-cut]')).toBeNull();
+    click('[data-act=undo]');
+    expect(cut.disabled).toBe(false); expect(cut.querySelector('em')!.textContent).toBe('1');
+    expect(finish()).toBe(lv.par);
+  });
+
+  it('a hint for a cut waves the scissors button, and the chooser opens on the hinted cut', () => {
+    const lv = LEVELS.find(l => l.scissors > 0 && hintFrom({ ...pieceState(l) })?.t === 'split')!;
+    const { root, pp, click } = mount();
+    pp.start(lv.id);
+    const move = pp.hintMove as Extract<Move, { t: 'split' }>;
+    click('[data-act=hint]');
+    const cut = root.querySelector<HTMLButtonElement>('[data-act=scissors]')!;
+    expect(cut.classList.contains('nudge')).toBe(true);
+    click('[data-act=scissors]');
+    expect(cut.classList.contains('nudge')).toBe(false);
+    root.querySelector<HTMLElement>(`[data-pp-pal="${move.piece}"]`)!.click();
+    expect(root.querySelector<HTMLElement>('[data-pp-cut]')!.dataset.left).toBe(String(move.left));
+  });
+
   it('holds the Tree hint back until the child has tried, and waves the Sprout hint after a quiet while', () => {
-    vi.useFakeTimers();
     const store = storage();
     store.set('save', { v: 1, stars: {}, tier: 'tree' });
     const tree = mount(store);
     tree.click('[data-act=play]');
     const hint = tree.root.querySelector<HTMLElement>('[data-act=hint]')!;
     expect(hint.classList.contains('wait')).toBe(true);
-    hint.click(); tree.pp.solve();
+    hint.click(); tree.finish();
     expect(tree.pp.lastWin!.stars).toBe(3); // the early tap gave nothing away
     tree.click('.pp-over [data-act=replay]');
     vi.advanceTimersByTime(21_000);
@@ -222,7 +347,7 @@ describe('plus pals shell: map, unlocks and stickers', () => {
   });
 
   it('draws one button per level whatever the count, with only the open ones enabled', () => {
-    const { root, pp, click } = mount();
+    const { root, pp, click, finish } = mount();
     click('[data-act=map]');
     expect(pp.screen).toBe('map');
     const buttons = [...root.querySelectorAll<HTMLButtonElement>('.pp-level')];
@@ -233,7 +358,7 @@ describe('plus pals shell: map, unlocks and stickers', () => {
     if (second) { root.querySelector<HTMLElement>(`.pp-level[data-id="${second.id}"]`)!.click(); expect(pp.screen).toBe('map'); }
     click(`.pp-level[data-id="${first().id}"]`);
     expect(pp.level).toBe(first().id);
-    pp.solve(); pp.map();
+    finish(); pp.map();
     const open = [...root.querySelectorAll<HTMLButtonElement>('.pp-level')].filter(b => !b.disabled).map(b => b.dataset.id);
     expect(open).toEqual(ordered().slice(0, 2).map(l => l.id));
     expect(root.querySelector(`.pp-level[data-id="${first().id}"] .pp-mini-stars`)!.getAttribute('data-stars')).toBe('3');
@@ -243,21 +368,22 @@ describe('plus pals shell: map, unlocks and stickers', () => {
     const world = first().world, own = LEVELS.filter(l => l.world === world);
     const store = storage();
     store.set('save', { v: 1, stars: Object.fromEntries(own.slice(0, -1).map(l => [l.id, 2])) });
-    const { pp, click, root } = mount(store);
-    pp.start(own[own.length - 1].id); pp.solve();
+    const { pp, click, root, finish } = mount(store);
+    pp.start(own[own.length - 1].id); finish();
     expect(pp.lastWin!.worldDone).toBe(true);
     expect(root.querySelector('.pp-win.big')).not.toBeNull();
-    click('.pp-over [data-act=replay]'); pp.solve();
+    expect(root.querySelectorAll('.pp-friends span')).toHaveLength(own.length);
+    click('.pp-over [data-act=replay]'); finish();
     expect(pp.lastWin!.worldDone).toBe(false);
   });
 
   it('keeps stickers as silhouettes until earned, then shows one big and says its number', () => {
-    const { root, pp, click } = mount();
+    const { root, pp, click, finish } = mount();
     click('[data-act=stickers]');
     expect(root.querySelectorAll('.pp-sticker')).toHaveLength(LEVELS.length);
     expect(root.querySelectorAll('.pp-sticker.ghost')).toHaveLength(LEVELS.length);
     click('.pp-sticker'); expect(pp.screen).toBe('stickers'); // a silhouette only wobbles
-    pp.start(first().id); pp.solve(); pp.stickers();
+    pp.start(first().id); finish(); pp.stickers();
     expect(root.querySelectorAll('.pp-sticker:not(.ghost)')).toHaveLength(1);
     click('.pp-sticker:not(.ghost)');
     expect(pp.screen).toBe('sticker');
@@ -271,7 +397,7 @@ describe('plus pals shell: the save', () => {
   it('round-trips progress and settings through storage', () => {
     const store = storage();
     const a = mount(store);
-    a.click('[data-act=play]'); a.pp.solve();
+    a.click('[data-act=play]'); a.finish();
     a.pp.parent(); a.click('[data-act=tier][data-value=tree]'); a.click('[data-act=lang][data-value=zh]');
     a.ctl.destroy();
     const b = mount(store);
@@ -302,26 +428,62 @@ describe('plus pals shell: the save', () => {
   it('plays on when storage throws', () => {
     const store = storage();
     store.set = () => { throw new Error('quota'); };
-    const { pp, click } = mount(store);
+    const { pp, click, finish } = mount(store);
     click('[data-act=play]');
-    expect(() => pp.solve()).not.toThrow();
+    expect(() => finish()).not.toThrow();
     expect(pp.screen).toBe('win');
   });
 });
 
 describe('plus pals shell: parent corner', () => {
-  it('stays shut for random taps and opens for the three numbers in order', () => {
-    const { root, pp, click } = mount();
-    click('[data-act=parent]');
-    expect(pp.screen).toBe('gate');
-    const code = pp.gateCode!;
-    expect(code).toHaveLength(3);
-    const wrong = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(n => n !== code[0])!;
-    click(`[data-act=gate-key][data-n="${wrong}"]`);
-    expect(pp.screen).toBe('gate'); // a new code, still shut
-    for (const n of pp.gateCode!) click(`[data-act=gate-key][data-n="${n}"]`);
-    expect(pp.screen).toBe('parent');
+  it('stays shut for a tap and for a short press, and opens when the gear is held for three seconds', () => {
+    const { root, pp, click, press } = mount();
+    const gear = root.querySelector<HTMLElement>('[data-act=parent]')!, tip = root.querySelector<HTMLElement>('.pp-hold-tip')!;
+    expect(HOLD_MS).toBe(3000);
+    expect(root.querySelector('.pp-gate')).toBeNull(); // nothing to read, nothing to type
+    expect(tip.hidden).toBe(true);
+    click('[data-act=parent]'); // a tap
+    expect(pp.screen).toBe('home'); expect(pp.holding).toBe(false);
+    expect(tip.hidden).toBe(false); // the grown-up is told what to do
+    vi.advanceTimersByTime(3000);
+    expect(tip.hidden).toBe(true); expect(pp.screen).toBe('home');
+    press('[data-act=parent]', 'pointerdown');
+    expect(pp.holding).toBe(true); expect(gear.classList.contains('holding')).toBe(true);
+    const fill = gear.querySelector<SVGElement>('.pp-hold-ring .fill')!;
+    const offset = () => Number(fill.style.strokeDashoffset);
+    expect(offset()).toBe(100);
+    vi.advanceTimersByTime(1500);
+    expect(offset()).toBeGreaterThan(40); expect(offset()).toBeLessThan(60); // the ring is half full
+    vi.advanceTimersByTime(1400);
+    expect(pp.screen).toBe('home'); // 2.9 s: not yet
+    press('[data-act=parent]', 'pointerup'); // a child lets go
+    expect(pp.holding).toBe(false); expect(gear.classList.contains('holding')).toBe(false);
+    expect(fill.style.strokeDashoffset).toBe('');
+    vi.advanceTimersByTime(5000);
+    expect(pp.screen).toBe('home');
+    press('[data-act=parent]', 'pointerdown'); // the next press starts from nothing
+    vi.advanceTimersByTime(2900); expect(pp.screen).toBe('home');
+    vi.advanceTimersByTime(100);
+    expect(pp.screen).toBe('parent'); expect(pp.holding).toBe(false);
     expect(root.querySelectorAll('[data-act=tier]')).toHaveLength(3);
+  });
+
+  it('opens for a held Enter or Space too, and a pause or a cancelled touch drops the hold', () => {
+    const { root, pp, press, ctl } = mount();
+    const gear = root.querySelector<HTMLElement>('[data-act=parent]')!;
+    const key = (type: string, k: string, repeat = false) => gear.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true, repeat }));
+    key('keydown', 'Enter');
+    expect(pp.holding).toBe(true); expect(pp.screen).toBe('home'); // not the big play button
+    vi.advanceTimersByTime(1000); key('keydown', 'Enter', true); key('keyup', 'Enter');
+    expect(pp.holding).toBe(false);
+    press('[data-act=parent]', 'pointerdown'); vi.advanceTimersByTime(2000); press('[data-act=parent]', 'pointercancel');
+    expect(pp.holding).toBe(false);
+    press('[data-act=parent]', 'pointerdown'); vi.advanceTimersByTime(2000); ctl.pause();
+    expect(pp.holding).toBe(false);
+    vi.advanceTimersByTime(5000); expect(pp.screen).toBe('home');
+    ctl.resume();
+    key('keydown', ' '); vi.advanceTimersByTime(1500); key('keydown', ' ', true); vi.advanceTimersByTime(1500);
+    expect(pp.screen).toBe('parent');
   });
 
   it('tiers set the helpers, switches override them, and a new tier clears the overrides', () => {
@@ -350,22 +512,28 @@ describe('plus pals shell: parent corner', () => {
     expect(root.querySelector('[data-act=map] b')!.textContent).toBe('Map');
   });
 
-  it('counts the numbers a child was refused on, and shows the top ones', () => {
-    const { root, pp, click } = mount();
-    click('[data-act=play]');
+  it('counts exactly the number a child was refused on (the sign of the monster that said no), and shows the top ones', () => {
+    const lv = LEVELS.find(l => l.monsters.length === 2 && l.monsters[0] !== l.monsters[1] && l.pieces.some(p => p.value < Math.min(...l.monsters)))!;
+    const { root, pp } = mount();
+    pp.start(lv.id);
     const s = pp.board!.getState();
-    const wrong = s.pieces.find(p => p.value !== s.monsters[0].want)!;
-    const monster = root.querySelector<HTMLElement>('[data-pp-monster]'), pal = root.querySelector<HTMLElement>(`[data-pp-pal="${wrong.id}"]`);
-    if (!monster || !pal) return; // the real board refuses through its own input; onRefused is its contract
+    const small = s.pieces.find(p => p.value < Math.min(...lv.monsters))!, target = s.monsters[1];
+    const pal = root.querySelector<HTMLElement>(`[data-pp-pal="${small.id}"]`)!, monster = root.querySelector<HTMLElement>(`[data-pp-monster="${target.id}"]`)!;
     pal.click(); monster.click();
-    expect(topMissed(pp.save)).toEqual([{ n: s.monsters[0].want, times: 1 }]);
+    expect(topMissed(pp.save)).toEqual([{ n: target.want, times: 1 }]); // not the other monster's number
+    pal.click(); monster.click();
+    // A merge the rules refuse is not a wrong sum for a monster.
+    const far = lv.cap;
+    const a = s.pieces[0], b = s.pieces.find(p => p.id !== a.id && p.value + a.value > far);
+    if (b) { root.querySelector<HTMLElement>(`[data-pp-pal="${a.id}"]`)!.click(); root.querySelector<HTMLElement>(`[data-pp-pal="${b.id}"]`)!.click(); }
+    expect(topMissed(pp.save)).toEqual([{ n: target.want, times: 2 }]);
     pp.parent();
-    expect(root.querySelector('.pp-facts')!.textContent).toContain(`${s.monsters[0].want} (1×)`);
+    expect(root.querySelector('.pp-facts')!.textContent).toContain(`${target.want} (2×)`);
   });
 
   it('resets progress only after a confirm, and keeps the settings', () => {
-    const { pp, click, store } = mount();
-    click('[data-act=play]'); pp.solve();
+    const { pp, click, store, finish } = mount();
+    click('[data-act=play]'); finish();
     pp.parent(); click('[data-act=tier][data-value=sapling]');
     click('[data-act=reset]');
     expect(pp.screen).toBe('confirm');
@@ -379,37 +547,45 @@ describe('plus pals shell: parent corner', () => {
 });
 
 describe('plus pals shell: daily and endless', () => {
-  it('the temporary generator only makes puzzles that can be won, at every tier and step', () => {
-    let seed = 7;
-    const rng = () => { seed = (1103515245 * seed + 12345) >>> 0; return seed / 2 ** 32; };
-    for (const tier of ['sprout', 'sapling', 'tree'] as const) for (let step = 0; step <= MAX_STEP; step += 1) for (let i = 0; i < 12; i += 1) {
-      const p = makePuzzle(rng, tier, step);
-      expect(p.pieces.length).toBeLessThanOrEqual(p.cols * p.rows);
-      expect(new Set(p.pieces.map(q => q.cell)).size).toBe(p.pieces.length);
-      expect(p.monsters.length).toBeGreaterThanOrEqual(1); expect(p.monsters.length).toBeLessThanOrEqual(3);
-      expect(Math.max(...p.monsters)).toBeLessThanOrEqual(p.cap);
-      expect(parOf(p), `${tier} ${step} ${JSON.stringify(p)}`).not.toBeNull();
+  it('draws Daily and Endless puzzles from the real generator, inside the tier the parent chose, with the solver\'s par', () => {
+    for (const tier of ['sprout', 'sapling', 'tree'] as const) {
+      const store = storage(); store.set('save', { v: 1, stars: {}, tier });
+      const { pp, click, finish, ctl } = mount(store);
+      const check = (p: Puzzle) => {
+        const lim = TIER_LIMITS[tier];
+        expect(p.cap, tier).toBe(TIER_CAP[tier]);
+        expect(p.pieces.length).toBeGreaterThanOrEqual(lim.minPals); expect(p.pieces.length).toBeLessThanOrEqual(lim.maxPals);
+        expect(p.monsters.length).toBeLessThanOrEqual(lim.maxMonsters);
+        if (!lim.gimmicks) { expect(p.adjacency).toBe(false); expect(p.scissors).toBe(0); }
+        expect(pp.par).toBe(par(p)); expect(pp.par!).toBeGreaterThanOrEqual(2);
+      };
+      pp.daily(); check(pp.puzzle!);
+      expect(finish()).toBe(pp.par); expect(pp.screen).toBe('win');
+      pp.home(); click('[data-act=endless]');
+      for (let i = 0; i < 8; i += 1) {
+        check(pp.puzzle!);
+        expect(finish(), `${tier} #${i} ${JSON.stringify(pp.puzzle)}`).toBe(pp.par);
+        expect(pp.screen).toBe('win');
+        click('.pp-over [data-act=next]');
+      }
+      expect(pp.run.step).toBeLessThanOrEqual(MAX_STEP);
+      ctl.destroy();
     }
   });
 
-  it('the temporary solver finds shortest lines and knows a dead end', () => {
-    for (const lv of LEVELS) expect(parOf(lv), lv.id).toBe(lv.par);
-    const dead = initialState({ cols: 3, rows: 2, pieces: [{ value: 2, cell: 0 }, { value: 2, cell: 1 }], monsters: [3], cap: 10, adjacency: false, scissors: 0 });
-    expect(isStuck(dead)).toBe(true); expect(hintFor(dead)).toBeNull(); expect(shortestFrom(dead)).toBeNull();
-    const cut = initialState({ cols: 3, rows: 2, pieces: [{ value: 5, cell: 0 }], monsters: [2, 3], cap: 10, adjacency: false, scissors: 1 });
-    expect(shortestFrom(cut)).toBe(3);
-    const far = initialState({ cols: 3, rows: 1, pieces: [{ value: 1, cell: 0 }, { value: 2, cell: 2 }], monsters: [3], cap: 10, adjacency: true, scissors: 0 });
-    expect(isStuck(far)).toBe(true);
-    let s = cut; for (let i = 0; i < 3; i += 1) { const r = applyMove(s, hintFor(s)!); if (r.ok) s = r.state; }
-    expect(isWon(s)).toBe(true);
+  it('never drifts past the generator\'s hardest step, however long the run', () => {
+    const { pp, click, finish } = mount();
+    click('[data-act=endless]');
+    for (let i = 0; i < 2 * MAX_STEP + 6; i += 1) { finish(); click('.pp-over [data-act=next]'); }
+    expect(pp.run.step).toBe(MAX_STEP);
   });
 
   it("plays today's puzzle, records the streak and offers the shared result line", () => {
-    const { root, pp, click, store, svc } = mount();
+    const { root, pp, click, store, svc, finish } = mount();
     click('[data-act=daily]');
     expect(pp.mode).toBe('daily');
     const puzzle = JSON.stringify(pp.puzzle);
-    pp.solve();
+    finish();
     expect(pp.screen).toBe('win');
     expect(readDaily(store)).toMatchObject({ streak: 1, played: 1 });
     expect(svc.reportEnd).toHaveBeenCalledWith({ result: 'win', value: 3 });
@@ -426,18 +602,18 @@ describe('plus pals shell: daily and endless', () => {
   });
 
   it('runs puzzle after puzzle, counts the streak, gets harder after two quick clears and easier after a hint', () => {
-    const { root, pp, click, svc } = mount();
+    const { root, pp, click, svc, finish } = mount();
     click('[data-act=endless]');
     expect(pp.mode).toBe('endless');
     const start = pp.run.step;
-    pp.solve();
+    finish();
     expect(pp.run).toMatchObject({ streak: 1, step: start });
     click('.pp-over [data-act=next]');
     expect(root.querySelector('[data-streak]')!.textContent).toBe('1');
-    pp.solve();
+    finish();
     expect(pp.run).toMatchObject({ streak: 2, step: start + 1 });
     click('.pp-over [data-act=next]');
-    click('[data-act=hint]'); pp.solve();
+    click('[data-act=hint]'); finish();
     expect(pp.run).toMatchObject({ streak: 3, step: start });
     expect(pp.save.endlessBest).toBe(3);
     expect(svc.reportEnd).not.toHaveBeenCalled();
@@ -461,7 +637,7 @@ describe('plus pals shell: daily and endless', () => {
 
 describe('plus pals shell: lifecycle', () => {
   it('pause locks input, resume gives it back, restart resets the level', () => {
-    const { pp, click, ctl } = mount();
+    const { pp, click, ctl, finish } = mount();
     click('[data-act=play]');
     pp.step();
     ctl.pause();
@@ -470,19 +646,18 @@ describe('plus pals shell: lifecycle', () => {
     ctl.resume();
     ctl.restart();
     expect(pp.board!.getState().moves).toBe(0);
-    pp.solve();
+    finish();
     ctl.restart(); // from the win card: the same level again
     expect(pp.screen).toBe('play'); expect(pp.won).toBe(false); expect(pp.level).toBe(first().id);
   });
 
   it('destroy clears the host, the board, every timer and every listener', () => {
-    vi.useFakeTimers();
     const addWin = vi.spyOn(window, 'addEventListener'), removeWin = vi.spyOn(window, 'removeEventListener');
     const store = storage();
-    const { host, root, pp, click, ctl, svc } = mount(store);
+    const { host, root, pp, click, ctl, svc, finish } = mount(store);
     vi.runOnlyPendingTimers(); // jsdom's own one-off (the <style> element); the home screen starts none of ours
     expect(vi.getTimerCount()).toBe(0);
-    click('[data-act=play]'); pp.solve();
+    click('[data-act=play]'); finish();
     click('.pp-over [data-act=replay]');
     expect(vi.getTimerCount()).toBeGreaterThan(0); // the quiet-while timer of the Sprout hint
     const board = pp.board!;

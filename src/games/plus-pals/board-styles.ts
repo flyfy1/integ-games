@@ -41,6 +41,8 @@ export const BOARD_STYLES = `
 .ppb.is-cut .ppb-pal:not([data-value="1"]):not(.is-ghost) .ppb-pal-fx{animation:ppb-cutw .9s ease-in-out infinite;animation-delay:var(--d,0s)}
 .ppb .pp-eyes{transform-box:fill-box;transform-origin:center;animation:ppb-blink 4.6s infinite;animation-delay:var(--d,0s)}
 .ppb .pp-pupil{transform:translate(calc(var(--lx,0)*1px),calc(var(--ly,0)*1px));transition:transform .14s ease-out}
+.ppb .pp-glance{animation:ppb-glance 2.6s ease-in-out infinite}
+.ppb.is-stuck .ppb-mon[data-mood="worried"] .ppb-mon-in{animation:ppb-fret 2.6s ease-in-out infinite}
 .ppb .pp-sign,.ppb .pp-munch,.ppb .pp-zz{transform-box:fill-box;transform-origin:center}
 
 .ppb-pal.fx-pop .ppb-pal-fx{animation:ppb-pop .4s cubic-bezier(.3,1.3,.5,1)}
@@ -118,9 +120,13 @@ export const BOARD_STYLES = `
 @keyframes ppb-spark{0%{transform:translate(var(--x),var(--y)) scale(.3);opacity:1}70%{opacity:1}100%{transform:translate(calc(var(--x) + var(--dx)),calc(var(--y) + var(--dy))) scale(1) rotate(140deg);opacity:0}}
 @keyframes ppb-ring{0%{transform:translate(var(--x),var(--y)) scale(.4);opacity:1}100%{transform:translate(var(--x),var(--y)) scale(1.9);opacity:0}}
 @keyframes ppb-fade{from{opacity:0}}
+@keyframes ppb-glance{0%,18%,100%{transform:none}30%,52%{transform:translateX(var(--gx,3px))}64%,84%{transform:translateX(calc(var(--gx,3px)*-1))}}
+@keyframes ppb-fret{0%,26%,100%{transform:none}34%{transform:rotate(-3deg)}42%{transform:rotate(3deg)}50%{transform:none}}
 
 .ppb.is-rm .ppb-pal,.ppb.is-rm .ppb-pal-in,.ppb.is-rm .ppb-hand,.ppb.is-rm .ppb-pal-sh{transition-duration:.01s}
-.ppb.is-rm .ppb-pal-body,.ppb.is-rm .ppb-mon-body,.ppb.is-rm .pp-eyes,.ppb.is-rm .pp-munch,.ppb.is-rm .pp-zz,.ppb.is-rm .ppb-cut,.ppb.is-rm .ppb-cut-card,.ppb.is-rm .ppb-pal.is-picked .ppb-pal-in,.ppb.is-rm .ppb-pal .ppb-pal-fx,.ppb.is-rm .ppb-mon .ppb-mon-in,.ppb.is-rm .pp-sign,.ppb.is-rm .ppb-stone{animation:none}
+.ppb.is-rm .ppb-pal-body,.ppb.is-rm .ppb-mon-body,.ppb.is-rm .pp-eyes,.ppb.is-rm .pp-munch,.ppb.is-rm .pp-zz,.ppb.is-rm .ppb-cut,.ppb.is-rm .ppb-cut-card,.ppb.is-rm .ppb-pal.is-picked .ppb-pal-in,.ppb.is-rm .ppb-pal .ppb-pal-fx,.ppb.is-rm .ppb-mon .ppb-mon-in,.ppb.is-rm .pp-sign,.ppb.is-rm .ppb-stone,.ppb.is-rm .pp-glance{animation:none}
+.ppb.is-rm .pp-glance{transform:translateX(var(--gx,3px))}
+.ppb.is-rm.is-stuck .ppb-mon[data-mood="worried"] .ppb-mon-in{animation:none}
 .ppb.is-rm .ppb-pal.is-picked .ppb-pal-in{transform:translateY(-8%) scale(1.06)}
 .ppb.is-rm .ppb-pal[class*="fx-"] .ppb-pal-fx,.ppb.is-rm .ppb-mon[class*="fx-"] .ppb-mon-in{animation:ppb-flash .35s ease-out}
 .ppb.is-rm .ppb-pal.fx-out .ppb-pal-fx{opacity:0}

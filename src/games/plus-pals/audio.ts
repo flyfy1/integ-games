@@ -5,7 +5,8 @@ import type { Cue, Lang } from './types';
  * Plus Pals sound. Cues are synthesised with WebAudio: a soft marimba (a sine with a short bright partial on top),
  * so nothing is harsh for small ears. A merge plays the note of its sum, so bigger numbers sound higher, and a ten
  * gets a small chord. The voice uses the browser's speechSynthesis and is silent where that is missing.
- * Every sound honours the arcade mute. Without WebAudio (tests, old browsers) the arcade's shared cues stand in.
+ * Every sound honours the arcade mute, the voice included: a muted arcade never speaks, and muting it while a line
+ * is being spoken cuts the line at the next cue. Without WebAudio (tests, old browsers) the arcade's shared cues stand in.
  */
 export type PalsAudio = {
   /** `n` is optional: the sum for 'merge' (sets the pitch), the count so far for a counting 'tap'. */
@@ -94,6 +95,8 @@ export function createAudio(services: GameServices): PalsAudio {
       case 'point': bar(76, t, 0.2, 0.3); bar(83, t + 0.09, 0.2, 0.6); break;
       case 'countdown': bar(67, t, 0.24, 0.3); break;
       case 'go': [72, 79, 84].forEach(m => bar(m, t, 0.17, 0.8)); break;
+      // A soft "hmm?": two low bars falling a step, quieter than a refusal.
+      case 'stuck': bar(64, t, 0.1, 0.4); bar(60, t + 0.2, 0.1, 0.6); break;
     }
   }
 
@@ -122,7 +125,7 @@ export function createAudio(services: GameServices): PalsAudio {
 
   return {
     cue(kind, n) {
-      if (muted()) return;
+      if (muted()) { this.stop(); return; }
       const c = ensure();
       if (!c) { const f = FALLBACK[kind]; if (f && n === undefined || f && kind === 'merge') services.sound.play(f as Shared); return; }
       try { play(kind, n, c.currentTime + 0.005); } catch { /* a failed note is not worth breaking a move */ }

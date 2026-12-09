@@ -1,13 +1,13 @@
 import type { GameServices } from '../../core/game-types';
 import { isLang } from './i18n';
 import { LEVELS } from './levels';
-import type { Lang, LevelDef } from './types';
+import type { Lang, LevelDef, Tier } from './types';
 
 /**
  * Plus Pals progress: the save (versioned, tolerant of garbage), stars, unlock order and the parent-corner tiers.
  * Pure apart from `loadSave` / `writeSave`, which go through the shell's storage.
  */
-export type Tier = 'sprout' | 'sapling' | 'tree';
+export type { Tier };
 export const TIERS: readonly Tier[] = ['sprout', 'sapling', 'tree'];
 export const isTier = (v: unknown): v is Tier => v === 'sprout' || v === 'sapling' || v === 'tree';
 

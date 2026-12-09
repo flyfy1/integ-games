@@ -15,7 +15,7 @@ const EN = {
   best: 'Best {n}', share: 'Share result',
   cleared: 'Yum!', worldDone: '{name} is full of happy monsters!', allDone: 'Every monster is fed. Thank you for playing!', newSticker: 'New sticker',
   stickerCount: '{n} of {total}', stickerWants: 'This one eats {n}',
-  gateTitle: 'Grown-ups only', gateAsk: 'Tap these numbers in order:', gateWrong: 'Not quite. Try the new numbers.',
+  holdTip: 'Grown-ups: press and hold for 3 seconds',
   parentTitle: 'Parent corner', tier: 'Difficulty', tierSprout: 'Sprout', tierSapling: 'Sapling', tierTree: 'Tree',
   tierSproutHelp: 'Small sums, dots and voice on, and the hint button waves when your child waits a while.',
   tierSaplingHelp: 'Sums to 10, dots and voice on, hints when asked.',
@@ -25,8 +25,7 @@ const EN = {
   progress: 'Progress', levelsCleared: 'Levels cleared', starsEarned: 'Stars', dailyStreak: 'Daily streak', endlessBest: 'Best Endless run',
   tricky: 'Numbers that took a few tries', trickyNone: 'Nothing yet.', times: '{n}×',
   reset: 'Reset progress', resetAsk: 'Erase all stars and stickers?', resetYes: 'Erase', resetNo: 'Keep',
-  versusTitle: 'Versus', versusSoon: 'Two players, one screen. Coming soon.',
-  numberWords: 'zero,one,two,three,four,five,six,seven,eight,nine'
+  versusTitle: 'Versus', versusSoon: 'Two players, one screen. Coming soon.'
 };
 const ZH: typeof EN = {
   title: '加加团',
@@ -38,7 +37,7 @@ const ZH: typeof EN = {
   best: '最高 {n}', share: '分享成绩',
   cleared: '好吃！', worldDone: '{name}的怪兽都吃饱啦！', allDone: '所有怪兽都喂饱了，谢谢你来玩！', newSticker: '新贴纸',
   stickerCount: '{n} / {total}', stickerWants: '它爱吃 {n}',
-  gateTitle: '家长专用', gateAsk: '请按顺序点这几个数字：', gateWrong: '不对哦，换了一组数字再试试。',
+  holdTip: '家长：按住 3 秒',
   parentTitle: '家长角', tier: '难度', tierSprout: '小芽', tierSapling: '小树', tierTree: '大树',
   tierSproutHelp: '小数目，显示圆点、有语音；孩子停久了，提示按钮会招手。',
   tierSaplingHelp: '10 以内，显示圆点、有语音；需要时可以点提示。',
@@ -48,8 +47,7 @@ const ZH: typeof EN = {
   progress: '进度', levelsCleared: '已通过关卡', starsEarned: '星星', dailyStreak: '每日连续', endlessBest: '无尽最高连胜',
   tricky: '多试了几次的数字', trickyNone: '还没有。', times: '{n} 次',
   reset: '重置进度', resetAsk: '清空所有星星和贴纸吗？', resetYes: '清空', resetNo: '保留',
-  versusTitle: '对战', versusSoon: '两个人，一块屏幕。即将开放。',
-  numberWords: '零,一,二,三,四,五,六,七,八,九'
+  versusTitle: '对战', versusSoon: '两个人，一块屏幕。即将开放。'
 };
 export type Key = keyof typeof EN;
 export function createI18n(lang: Lang) {

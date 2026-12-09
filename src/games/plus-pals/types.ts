@@ -65,7 +65,8 @@ export type BoardOptions = {
   monsterSeeds?: readonly number[];
   /** After every applied move (player, applyMove or undo). `move` is null for undo/reset. */
   onChange?(state: State, move: Move | null): void;
-  onRefused?(why: Refusal): void;
+  /** A move the rules refused. `move` is what was tried (for a refused cut: the pal that was tapped). */
+  onRefused?(why: Refusal, move: Move): void;
   /** Fired once, after the last monster's eating animation has finished. */
   onWin?(state: State): void;
 };
@@ -81,11 +82,20 @@ export type BoardHandle = {
   hint(move: Move): void;
   /** Arm the scissors: the next tap on a pal opens the split chooser. */
   armScissors(on: boolean): void;
+  /**
+   * Tell the board that no line wins from here: the hungry monsters look worried and glance aside, and the board
+   * plays one soft cue. Optional so that stand-in boards need not have it; the real board always does.
+   */
+  setStuck?(on: boolean): void;
   setLocked(locked: boolean): void;
   setOptions(patch: Partial<Pick<BoardOptions, 'lang' | 'showDots' | 'voice'>>): void;
   destroy(): void;
 };
 
 /** audio.ts cues. The board plays its own; the shell plays the ui ones. */
-export type Cue = 'tap' | 'pick' | 'merge' | 'gold' | 'refuse' | 'munch' | 'cut' | 'undo' | 'win' | 'star' | 'sticker' | 'point' | 'countdown' | 'go';
-export type MonsterMood = 'hungry' | 'happy' | 'no' | 'sleepy' | 'cheer';
+export type Cue = 'tap' | 'pick' | 'merge' | 'gold' | 'refuse' | 'munch' | 'cut' | 'undo' | 'win' | 'star' | 'sticker' | 'point' | 'countdown' | 'go' | 'stuck';
+export type MonsterMood = 'hungry' | 'happy' | 'no' | 'sleepy' | 'cheer' | 'worried';
+
+/** The parent-corner difficulty (generate.ts) and the versus bot's strength (bot.ts), for everyone who codes against the contract. */
+export type { Tier } from './generate';
+export type { BotLevel } from './bot';

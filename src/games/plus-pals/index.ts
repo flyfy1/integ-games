@@ -4,7 +4,7 @@ import { resultLine, shareFeedback, shareResult, type ResultLine } from '../_sha
 import { MONSTER_COUNT, monsterSvg, palSvg } from './art';
 import { createAudio } from './audio';
 import { createBoard } from './board';
-import { DAILY_STEP, MAX_STEP, START_STEP, makePuzzle } from './generator-adapter';
+import { MAX_STEP, generate } from './generate';
 import { createI18n, defaultLang, type I18n, type Key } from './i18n';
 import { iconSvg, type IconName } from './icons';
 import { LEVELS, WORLDS, levelById } from './levels';
@@ -12,9 +12,9 @@ import {
   TIERS, clearedCount, emptySave, levelAfter, levelSeed, loadSave, monsterSeeds, nextUnplayed, noteMissed, ordered, settingsOf, starsFor,
   topMissed, totalStars, unlockedIds, worldComplete, worldOpen, writeSave, type Save, type Tier
 } from './progress';
-import { hintFor, isStuck, parOf } from './solver-adapter';
+import { hintFrom, isStuck, par as parOf } from './solver';
 import { STYLES } from './styles';
-import type { BoardHandle, LevelDef, Puzzle, Refusal, State } from './types';
+import type { BoardHandle, LevelDef, Move, Puzzle, Refusal, State } from './types';
 import { openVersus } from './versus-screen';
 
 /**
@@ -27,6 +27,8 @@ type Screen = 'home' | 'map' | 'play' | 'stickers' | 'parent' | 'versus';
 type Mode = { kind: 'level'; level: LevelDef } | { kind: 'daily'; key: string } | { kind: 'endless' };
 type Play = {
   mode: Mode; puzzle: Puzzle; par: number; seeds: number[]; board: BoardHandle;
+  /** The very first level, not cleared yet: a hand shows each move by itself, and it costs no stars. */
+  demo: boolean;
   hinted: boolean; undos: number; refusals: number; startedAt: number; won: boolean; armed: boolean;
 };
 export type WinFacts = { mode: Mode['kind']; stars: 1 | 2 | 3; moves: number; newSticker: boolean; worldDone: boolean; allDone: boolean; streak: number };
@@ -35,6 +37,12 @@ export type WinFacts = { mode: Mode['kind']; stars: 1 | 2 | 3; moves: number; ne
 const NUDGE_MS = 15_000, LATE_MS = 20_000;
 /** An Endless clear this fast (and clean) counts towards harder puzzles. */
 const QUICK_MS = 25_000;
+/** Where an Endless run starts and the fixed difficulty of the Daily, as generator steps (0 … MAX_STEP). */
+const START_STEP = 0, DAILY_STEP = 2;
+/** The parent corner opens after the gear has been held this long: a small child lets go sooner, and it needs no reading. */
+export const HOLD_MS = 3000;
+/** First-level demonstration: the hand shows the move this soon after the board appears / after a move / after the child stops touching. */
+const DEMO_FIRST_MS = 900, DEMO_NEXT_MS = 1500, DEMO_IDLE_MS = 4000, DEMO_RUN_MS = 5000;
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | boolean | undefined> = {}, html = '') => {
   const el = document.createElement(tag);
@@ -77,7 +85,8 @@ export const plusPals: GameModule = {
     let destroyed = false, paused = false;
     let closeVersus: (() => void) | null = null;
     let shareText: ResultLine | null = null;
-    let gate: { code: number[]; at: number } | null = null;
+    let hold: { el: HTMLElement; done: Timer; tick: Timer | null; ticks: number } | null = null;
+    let tipTimer: Timer | null = null;
     const endless = { step: START_STEP, streak: 0, quick: 0 };
 
     // ---------------------------------------------------------------- timers (all cleared on destroy)
@@ -85,7 +94,7 @@ export const plusPals: GameModule = {
     const timers = new Set<Timer>();
     const later = (fn: () => void, ms: number): Timer => { const id = setTimeout(() => { timers.delete(id); if (!destroyed) fn(); }, ms); timers.add(id); return id; };
     const cancel = (id: Timer | null) => { if (id !== null) { clearTimeout(id); timers.delete(id); } };
-    let idleTimer: Timer | null = null;
+    let idleTimer: Timer | null = null, demoTimer: Timer | null = null;
     const cardTimers: Timer[] = [];
     const clearCardTimers = () => { cardTimers.splice(0).forEach(cancel); };
 
@@ -119,6 +128,7 @@ export const plusPals: GameModule = {
       return b;
     };
     function show(name: Screen, el: HTMLElement) {
+      holdEnd(false);
       closeOver();
       if (name !== 'play') endPlay(true);
       if (name !== 'versus') { closeVersus?.(); closeVersus = null; }
@@ -139,7 +149,10 @@ export const plusPals: GameModule = {
     function showHome() {
       const el = h('div', { class: 'pp-home' });
       const next = nextUnplayed(save), dots = settingsOf(save).dots;
-      el.append(btn('parent', 'gear', t('parent'), 'pp-gear', 22));
+      const gear = h('button', { class: 'pp-gear', 'data-act': 'parent', 'data-hold': '', 'aria-label': t('holdTip') },
+        `${iconSvg('gear', 24)}<svg class="pp-hold-ring" viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="21"/><circle class="fill" cx="24" cy="24" r="21" pathLength="100"/></svg>`);
+      const tip = h('span', { class: 'pp-hold-tip', role: 'status', hidden: true }); tip.textContent = t('holdTip');
+      el.append(gear, tip);
       const logo = h('div', { class: 'pp-logo' }, `<span class="pp-logo-pals" aria-hidden="true">${palSvg(1, { dots })}<i>+</i>${palSvg(2, { dots })}<i>=</i>${palSvg(3, { dots })}</span><h1></h1>`);
       logo.querySelector('h1')!.textContent = t('title');
       const go = h('button', { class: 'pp-play pp-primary', 'data-act': 'play', 'aria-label': t('play') }, `<span class="pp-play-monster" aria-hidden="true">${next ? monsterSvg(levelSeed(next.id), 'hungry', next.monsters[0]) : ''}</span><span class="pp-play-disc">${iconSvg('play', 64)}</span><b></b>`);
@@ -209,26 +222,32 @@ export const plusPals: GameModule = {
       audio.cue('sticker'); audio.sayNumber(want, i18n.lang);
     }
 
-    // ---------------------------------------------------------------- parent corner (behind a gate)
-    function showGate(wrong = false) {
-      const words = t('numberWords').split(',');
-      const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-      const code: number[] = [];
-      while (code.length < 3) { const d = digits[Math.floor(Math.random() * digits.length)]; if (!code.includes(d)) code.push(d); }
-      gate = { code, at: 0 };
-      const card = h('div', { class: 'pp-card pp-gate' }, `<h2></h2><p class="pp-sub"></p><p class="pp-gate-words"></p><div class="pp-gate-dots"><i></i><i></i><i></i></div><div class="pp-keys">${digits.map(d => `<button type="button" data-act="gate-key" data-n="${d}">${d}</button>`).join('')}</div>`);
-      card.querySelector('h2')!.textContent = t('gateTitle');
-      card.querySelector('.pp-sub')!.textContent = wrong ? t('gateWrong') : t('gateAsk');
-      card.querySelector('.pp-gate-words')!.textContent = code.map(d => words[d]).join(i18n.lang === 'zh' ? '、' : ', ');
-      const row = h('div', { class: 'pp-row' }); row.append(btn('close', 'close', t('close'), 'pp-btn', 24)); card.append(row);
-      openOver(card, 'gate');
+    // ---------------------------------------------------------------- parent corner (behind a press-and-hold)
+    /** The gear opens the parent corner only after HOLD_MS under a finger (or a held Enter / Space); a ring fills meanwhile. */
+    function holdStart(el: HTMLElement) {
+      if (hold || paused) return;
+      cancel(tipTimer); tipTimer = null;
+      const tip = view.querySelector<HTMLElement>('.pp-hold-tip'); if (tip) tip.hidden = false;
+      const fill = el.querySelector<SVGElement>('.pp-hold-ring .fill');
+      el.classList.remove('nope'); el.classList.add('holding');
+      const me = { el, ticks: 0, tick: null as Timer | null, done: later(() => { holdEnd(false); audio.cue('sticker'); showParent(); }, HOLD_MS) };
+      const step = () => { if (fill) fill.style.strokeDashoffset = String(Math.max(0, 100 - (me.ticks * 50 * 100) / HOLD_MS)); me.ticks += 1; me.tick = later(step, 50); };
+      hold = me; step();
+      audio.cue('tap');
     }
-    function gateKey(n: number) {
-      if (!gate) return;
-      if (gate.code[gate.at] !== n) { showGate(true); return; }
-      gate.at += 1;
-      over.querySelectorAll('.pp-gate-dots i').forEach((dot, i) => dot.classList.toggle('on', i < gate!.at));
-      if (gate.at >= gate.code.length) { gate = null; showParent(); }
+    function holdEnd(early: boolean) {
+      const me = hold; if (!me) return;
+      hold = null; cancel(me.done); cancel(me.tick);
+      me.el.classList.remove('holding');
+      me.el.querySelector<SVGElement>('.pp-hold-ring .fill')?.style.removeProperty('stroke-dashoffset');
+      if (early) holdTip(me.el); else { const tip = view.querySelector<HTMLElement>('.pp-hold-tip'); if (tip) tip.hidden = true; }
+    }
+    /** Let go too soon (or just tapped): the gear shakes and a line for the grown-up says what to do. */
+    function holdTip(el: HTMLElement) {
+      const tip = view.querySelector<HTMLElement>('.pp-hold-tip'); if (!tip) return;
+      tip.hidden = false;
+      el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope');
+      cancel(tipTimer); tipTimer = later(() => { tipTimer = null; tip.hidden = true; }, 2600);
     }
 
     function showParent() {
@@ -298,7 +317,7 @@ export const plusPals: GameModule = {
       root.focus({ preventScroll: true });
     }
     function closeOver() {
-      clearCardTimers(); gate = null; shareText = null;
+      clearCardTimers(); shareText = null;
       if (over.hidden) return;
       over.hidden = true; over.replaceChildren(); root.dataset.screen = screen;
     }
@@ -308,7 +327,7 @@ export const plusPals: GameModule = {
 
     /** Tear down the board on screen. `runOver` false keeps an Endless run going into its next puzzle. */
     function endPlay(runOver: boolean) {
-      cancel(idleTimer); idleTimer = null;
+      cancel(idleTimer); idleTimer = null; cancel(demoTimer); demoTimer = null;
       if (!play) return;
       const p = play; play = null;
       if (runOver && p.mode.kind === 'endless' && endless.streak > 0) {
@@ -327,11 +346,24 @@ export const plusPals: GameModule = {
       if (mode === 'nudge') idleTimer = later(() => { hintBtn?.classList.add('nudge'); }, NUDGE_MS);
       else if (mode === 'late' && !hintReady()) idleTimer = later(refreshBar, Math.max(0, LATE_MS - (performance.now() - play.startedAt)) + 30);
     }
+    /** The first level shows itself: the board's hint hand plays the next move, again after every quiet while. */
+    function armDemo(ms: number) {
+      cancel(demoTimer); demoTimer = null;
+      if (!play || play.won || !play.demo) return;
+      demoTimer = later(() => {
+        demoTimer = null;
+        if (!play || play.won || !play.demo) return;
+        const move = paused || !over.hidden ? null : hintFrom(play.board.getState());
+        if (move) play.board.hint(move);
+        armDemo(DEMO_RUN_MS + DEMO_IDLE_MS);
+      }, ms);
+    }
     function refreshBar() {
       if (!play) return;
       const state = play.board.getState(), canUndo = play.board.canUndo();
       const stuck = !play.won && isStuck(state);
       root.classList.toggle('is-stuck', stuck);
+      play.board.setStuck?.(stuck);
       if (undoBtn) { undoBtn.disabled = !canUndo; undoBtn.classList.toggle('pulse', stuck && canUndo); }
       if (restartBtn) restartBtn.classList.toggle('pulse', stuck && !canUndo);
       if (hintBtn) { hintBtn.classList.toggle('wait', !hintReady()); hintBtn.disabled = play.won; }
@@ -369,27 +401,35 @@ export const plusPals: GameModule = {
       const s = settingsOf(save);
       const board = createBoard(boardHost, services, audio, {
         puzzle, lang: i18n.lang, showDots: s.dots, voice: s.voice, monsterSeeds: seeds,
-        onChange: () => { if (!play) return; if (play.armed) { play.armed = false; play.board.armScissors(false); } refreshBar(); armIdle(); },
-        onRefused: (why: Refusal) => {
+        // The board lets go of the scissors after a cut; any other change (a move, undo, restart) puts them down too,
+        // so the button always shows what the next tap on a pal will do.
+        onChange: () => { if (!play) return; if (play.armed) { play.armed = false; play.board.armScissors(false); } cutBtn?.classList.remove('nudge'); refreshBar(); armIdle(); armDemo(DEMO_NEXT_MS); },
+        onRefused: (why: Refusal, move: Move) => {
           if (!play) return;
           play.refusals += 1;
-          if (why === 'too-many' || why === 'too-few') { noteMissed(save, play.board.getState().monsters.filter(m => !m.fed).map(m => m.want)); persist(); }
-          refreshBar(); armIdle();
+          // The number the child was aiming for: the sign of the monster that said no.
+          if ((why === 'too-many' || why === 'too-few') && move.t === 'feed') {
+            const monster = move.monster, want = play.board.getState().monsters.find(m => m.id === monster)?.want;
+            if (want !== undefined) { noteMissed(save, [want]); persist(); }
+          }
+          refreshBar(); armIdle(); armDemo(DEMO_IDLE_MS);
         },
         onWin: (state: State) => win(state)
       });
-      play = { mode, puzzle, par, seeds, board, hinted: false, undos: 0, refusals: 0, startedAt: performance.now(), won: false, armed: false };
+      const demo = mode.kind === 'level' && mode.level.id === ordered()[0]?.id && save.stars[mode.level.id] === undefined;
+      boardHost.addEventListener('pointerdown', () => armDemo(DEMO_IDLE_MS));
+      play = { mode, puzzle, par, seeds, board, demo, hinted: false, undos: 0, refusals: 0, startedAt: performance.now(), won: false, armed: false };
       if (paused) board.setLocked(true);
       if (mode.kind === 'level') { save.last = mode.level.id; persist(); }
-      layout(); refreshBar(); armIdle();
+      layout(); refreshBar(); armIdle(); armDemo(DEMO_FIRST_MS);
       if (teach) audio.say(teach[i18n.lang], i18n.lang);
     }
     function startLevel(lv: LevelDef) { startPlay({ kind: 'level', level: lv }, lv, lv.par, monsterSeeds(lv.id, lv.monsters.length)); }
     function generated(rng: () => number, step: number): { puzzle: Puzzle; par: number; seeds: number[] } {
       // The generator promises a solvable puzzle; a second draw covers a bad one rather than showing it.
       for (let i = 0; i < 8; i += 1) {
-        const puzzle = makePuzzle(rng, save.tier, step), par = parOf(puzzle);
-        if (par !== null && par > 0) return { puzzle, par, seeds: puzzle.monsters.map(() => Math.floor(rng() * Math.max(1, MONSTER_COUNT))) };
+        const puzzle = generate(rng, { tier: save.tier, step }), par = parOf(puzzle);
+        if (par > 0) return { puzzle, par, seeds: puzzle.monsters.map(() => Math.floor(rng() * Math.max(1, MONSTER_COUNT))) };
       }
       const lv = ordered()[0];
       return { puzzle: lv, par: lv.par, seeds: monsterSeeds(lv.id, lv.monsters.length) };
@@ -414,7 +454,8 @@ export const plusPals: GameModule = {
       p.board.armScissors(false); p.armed = false;
       p.board.reset();
       p.hinted = false; p.undos = 0; p.refusals = 0; p.startedAt = performance.now();
-      refreshBar(); armIdle();
+      cutBtn?.classList.remove('nudge');
+      refreshBar(); armIdle(); armDemo(DEMO_NEXT_MS);
     }
     function undo() {
       if (!play || play.won || paused) return;
@@ -425,19 +466,21 @@ export const plusPals: GameModule = {
       if (!play || play.won || paused || !hintBtn) return;
       const shake = (el: HTMLElement | null) => { if (!el) return; el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); };
       if (!hintReady()) { shake(hintBtn); audio.cue('tap'); return; }
-      const move = hintFor(play.board.getState());
+      const move = hintFrom(play.board.getState());
       hintBtn.classList.remove('nudge');
       // No winning line from here: point at the way back instead.
       if (!move) { shake(play.board.canUndo() ? undoBtn : restartBtn); refreshBar(); return; }
       play.hinted = true;
       play.board.hint(move);
-      audio.cue('tap');
-      armIdle();
+      // A cut starts at the scissors button: it waves until it is picked up.
+      cutBtn?.classList.toggle('nudge', move.t === 'split' && !play.armed);
+      armIdle(); armDemo(DEMO_RUN_MS + DEMO_IDLE_MS);
     }
     function toggleScissors() {
       if (!play || play.won || paused) return;
       play.armed = !play.armed && play.board.getState().scissors > 0;
       play.board.armScissors(play.armed);
+      cutBtn?.classList.remove('nudge');
       audio.cue('tap');
       refreshBar();
     }
@@ -447,7 +490,7 @@ export const plusPals: GameModule = {
       if (!play || play.won) return;
       const p = play;
       p.won = true; p.board.setLocked(true);
-      cancel(idleTimer); idleTimer = null;
+      cancel(idleTimer); idleTimer = null; cancel(demoTimer); demoTimer = null;
       const stars = starsFor({ hinted: p.hinted, moves: state.moves, par: p.par });
       const facts: WinFacts = { mode: p.mode.kind, stars, moves: state.moves, newSticker: false, worldDone: false, allDone: false, streak: 0 };
       if (p.mode.kind === 'level') {
@@ -476,7 +519,7 @@ export const plusPals: GameModule = {
       }
       lastWin = facts;
       refreshBar();
-      audio.cue('win');
+      // The board has just played the win cue with the monsters' cheer; the card brings the stars.
       if (reduced()) showWin(p, facts); else cardTimers.push(later(() => showWin(p, facts), 380));
     }
 
@@ -528,7 +571,7 @@ export const plusPals: GameModule = {
       if (reduced()) { stars.forEach(s => s.classList.add('on')); sticker?.classList.add('on'); audio.cue('star'); if (sticker) audio.cue('sticker'); return; }
       stars.forEach((s, i) => cardTimers.push(later(() => { s.classList.add('on'); audio.cue('star'); }, 350 + i * 420)));
       if (sticker) cardTimers.push(later(() => { sticker.classList.add('on'); audio.cue('sticker'); }, 350 + stars.length * 420 + 200));
-      if (big) cardTimers.push(later(() => audio.cue('win'), 350 + stars.length * 420 + 700));
+      if (big) cardTimers.push(later(() => audio.cue('gold'), 350 + stars.length * 420 + 700));
     }
     function nextAfterWin() {
       if (!play) { showHome(); return; }
@@ -554,8 +597,7 @@ export const plusPals: GameModule = {
           closeVersus = openVersus(box, { services, audio, i18n, tier: save.tier, dots: s.dots, voice: s.voice, exit: () => showHome() });
           break;
         }
-        case 'parent': showGate(); break;
-        case 'gate-key': gateKey(Number(el.dataset.n)); break;
+        case 'parent': if (!hold) holdTip(el); return; // a tap is not enough: see holdStart
         case 'level': { const lv = levelById(el.dataset.id ?? ''); if (lv && unlockedIds(save.stars).has(lv.id)) startLevel(lv); break; }
         case 'sticker': showStickerBig(el.dataset.id ?? '', el); break;
         case 'close': closeOver(); break;
@@ -604,6 +646,24 @@ export const plusPals: GameModule = {
       else if (k === 'h' || k === '?') { e.preventDefault(); hint(); }
       else if (k === 'r') { e.preventDefault(); restartPlay(); }
     };
+    const holdTarget = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>('[data-hold]') : null);
+    const onHoldDown = (e: PointerEvent) => {
+      const el = holdTarget(e); if (!el || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      try { el.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
+      holdStart(el);
+    };
+    const onHoldUp = () => holdEnd(true);
+    const onHoldKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const el = holdTarget(e); if (!el) return;
+      e.preventDefault(); e.stopPropagation(); // no native click, and not the screen's main button
+      if (e.type === 'keydown') { if (!e.repeat) holdStart(el); } else holdEnd(true);
+    };
+    const noMenu = (e: Event) => { if (holdTarget(e)) e.preventDefault(); };
+    root.addEventListener('pointerdown', onHoldDown);
+    root.addEventListener('pointerup', onHoldUp); root.addEventListener('pointercancel', onHoldUp);
+    root.addEventListener('keydown', onHoldKey, true); root.addEventListener('keyup', onHoldKey, true);
+    root.addEventListener('contextmenu', noMenu);
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', onKey);
 
@@ -620,12 +680,14 @@ export const plusPals: GameModule = {
       get save() { return save; },
       get lang() { return i18n.lang; },
       get run() { return { ...endless }; },
-      get gateCode() { return gate ? [...gate.code] : null; },
+      get holding() { return !!hold; },
+      /** The solver's next move from the position on the board (null when won or stuck). */
+      get hintMove() { return play && !play.won ? hintFrom(play.board.getState()) : null; },
       start: (id: string) => { const lv = levelById(id); if (lv) startLevel(lv); },
       /** One move of a shortest line, played through the board like a remote player's. */
-      step: () => { if (!play || play.won) return false; const m = hintFor(play.board.getState()); return m ? play.board.applyMove(m) : false; },
+      step: () => { if (!play || play.won) return false; const m = hintFrom(play.board.getState()); return m ? play.board.applyMove(m) : false; },
       /** Play the current puzzle to its end. */
-      solve: () => { let n = 0; while (play && !play.won && n < 60) { const m = hintFor(play.board.getState()); if (!m || !play.board.applyMove(m)) break; n += 1; } return n; },
+      solve: () => { let n = 0; while (play && !play.won && n < 60) { const m = hintFrom(play.board.getState()); if (!m || !play.board.applyMove(m)) break; n += 1; } return n; },
       home: showHome, map: showMap, stickers: showStickers, parent: showParent, daily: startDaily, endless: () => startEndless(true)
     };
 
@@ -633,7 +695,7 @@ export const plusPals: GameModule = {
     showHome();
 
     return {
-      pause() { paused = true; play?.board.setLocked(true); audio.stop(); },
+      pause() { paused = true; holdEnd(false); play?.board.setLocked(true); audio.stop(); },
       resume() { paused = false; if (play) play.board.setLocked(play.won); },
       restart() { if (play) restartPlay(); else if (screen !== 'home') showHome(); },
       destroy() {
@@ -644,6 +706,8 @@ export const plusPals: GameModule = {
         timers.forEach(clearTimeout); timers.clear();
         observer?.disconnect(); window.removeEventListener('resize', layout);
         root.removeEventListener('click', onClick); root.removeEventListener('keydown', onKey);
+        root.removeEventListener('pointerdown', onHoldDown); root.removeEventListener('pointerup', onHoldUp); root.removeEventListener('pointercancel', onHoldUp);
+        root.removeEventListener('keydown', onHoldKey, true); root.removeEventListener('keyup', onHoldKey, true); root.removeEventListener('contextmenu', noMenu);
         audio.stop();
         host.replaceChildren();
       }

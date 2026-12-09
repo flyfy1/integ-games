@@ -42,7 +42,10 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   let state: State = initialState(opts.puzzle);
   let history: State[] = [];
   let picked: number | null = null;
-  let locked = false, won = false, celebrated = false, dead = false, armed = false;
+  let locked = false, won = false, celebrated = false, dead = false, armed = false, stuck = false;
+  let stuckTimer: Timer | null = null;
+  /** The cut the last hint pointed at: the chooser opens on it, so the hint also answers "where do I cut?". */
+  let hintedCut: { piece: number; left: number } | null = null;
   let press: Press | null = null;
   let lastPointer = -1e9;
   let winTimer: Timer | null = null, leanTimer: Timer | null = null;
@@ -187,7 +190,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     if (ms) later(ms, () => { if (v.token === tok && pals.get(v.id) === v) palMood(v, picked === v.id ? 'held' : 'idle'); });
   }
   const fedNow = (id: number) => !!state.monsters.find(m => m.id === id)?.fed;
-  const baseMood = (mv: MonView): MonsterMood => (celebrated ? 'cheer' : fedNow(mv.id) ? 'sleepy' : 'hungry');
+  const baseMood = (mv: MonView): MonsterMood => (celebrated ? 'cheer' : fedNow(mv.id) ? 'sleepy' : stuck ? 'worried' : 'hungry');
   function drawMon(mv: MonView, mood: MonsterMood, ms = 0) {
     mv.token += 1; const tok = mv.token;
     const m = state.monsters.find(x => x.id === mv.id)!;
@@ -335,7 +338,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
 
   /* ── moves ── */
   function commit(move: Move, next: State) {
-    stopHint();
+    stopHint(); hintedCut = null;
     const prev = state;
     if (move.t === 'merge') settle([move.a, move.b]); else if (move.t === 'feed') settle([move.piece], move.monster); else settle([move.piece]);
     if (picked !== null) unpick();
@@ -379,7 +382,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       const p = pals.get(move.piece);
       if (p) { fx(p.el, 'fx-sad', 520); palMood(p, 'sad', 700); }
     }
-    opts.onRefused?.(why);
+    opts.onRefused?.(why, move);
   }
   function attempt(move: Move): boolean {
     const r = applyMove(state, move);
@@ -555,7 +558,8 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     el.innerHTML = `<div class="ppb-cut-card"><div class="ppb-cut-pair"><span class="ppb-cut-pal" data-side="l"></span><span class="ppb-cut-sc">${SCISSORS}</span><span class="ppb-cut-pal" data-side="r"></span></div>`
       + `<div class="ppb-cut-dots">${rows}</div>`
       + `<div class="ppb-cut-btns"><button type="button" class="ppb-cut-btn ppb-cut-no" data-pp-cut-cancel aria-label="✕">${CROSS}</button><button type="button" class="ppb-cut-btn ppb-cut-ok" data-pp-cut-ok aria-label="✓">${TICK}</button></div></div>`;
-    const me = { el, id: p.id, k: Math.max(1, Math.floor(value / 2)) };
+    const hinted = hintedCut && hintedCut.piece === p.id && hintedCut.left >= 1 && hintedCut.left < value ? hintedCut.left : 0;
+    const me = { el, id: p.id, k: hinted || Math.max(1, Math.floor(value / 2)) };
     const left = el.querySelector<HTMLElement>('[data-side=l]')!, right = el.querySelector<HTMLElement>('[data-side=r]')!;
     const dots = [...el.querySelectorAll<HTMLElement>('[data-pp-cut-dot]')];
     const draw = (bump: boolean) => {
@@ -589,6 +593,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   function hint(move: Move) {
     stopHint();
     if (dead || won) return;
+    hintedCut = move.t === 'split' ? { piece: move.piece, left: move.left } : null;
     const fromV = pals.get(move.t === 'merge' ? move.a : move.piece); if (!fromV) return;
     const toV = move.t === 'merge' ? pals.get(move.b) : undefined, toM = move.t === 'feed' ? mons.get(move.monster) : undefined;
     const els = [fromV.el, toV?.el, toM?.el].filter((e): e is HTMLButtonElement => !!e);
@@ -637,7 +642,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     },
     undo() {
       if (won || dead || !history.length) return false;
-      endPress(true); stopHint(); closeCut();
+      endPress(true); stopHint(); closeCut(); hintedCut = null;
       state = history.pop()!;
       audio.cue('undo'); sync(true);
       opts.onChange?.(state, null);
@@ -646,13 +651,22 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     canUndo: () => history.length > 0 && !won,
     reset() {
       if (dead) return;
-      endPress(true); stopHint(); closeCut(); cancel(winTimer); winTimer = null;
+      endPress(true); stopHint(); closeCut(); cancel(winTimer); winTimer = null; hintedCut = null;
       state = initialState(opts.puzzle); history = []; picked = null; won = false; celebrated = false;
       sync(true);
       opts.onChange?.(state, null);
     },
     hint,
     armScissors(on) { if (!dead) setArmed(on && !won); },
+    setStuck(on) {
+      if (dead || stuck === on) return;
+      stuck = on; root.classList.toggle('is-stuck', on);
+      cancel(stuckTimer); stuckTimer = null;
+      // Only the monsters that are simply waiting change face; one that is chewing or shaking its head finishes first.
+      for (const mv of mons.values()) if (mv.el.dataset.mood === 'hungry' || mv.el.dataset.mood === 'worried') drawMon(mv, baseMood(mv));
+      // The cue waits for the sound of the move that caused it.
+      if (on && !won) stuckTimer = later(650, () => { stuckTimer = null; if (stuck && !won) audio.cue('stuck'); });
+    },
     setLocked(v) { locked = v; if (v) { endPress(true); closeCut(); } },
     setOptions(patch) { opts = { ...opts, ...patch }; if (!dead) { closeCut(); sync(false); } },
     destroy() {
