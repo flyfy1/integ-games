@@ -44,6 +44,7 @@ type puzzleWindow struct {
 
 type puzzleStats struct {
 	mu        sync.Mutex
+	write     sync.Mutex // one insert at a time: the pool has no busy timeout, so parallel writers would fail
 	hits      map[string]*puzzleWindow
 	swept     time.Time
 	now       func() time.Time
@@ -133,11 +134,13 @@ func (s *server) puzzleEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	// One statement checks both caps and inserts, so concurrent posts cannot overshoot. A row over a cap is
 	// dropped and still answered 204: the sender has nothing useful to do with a failure.
+	s.puzzle.write.Lock()
 	_, err := s.db.Exec(`INSERT INTO puzzle_events(game,level,event,par,moves,ms,hints,undos,resets,created_at)
 SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10
 WHERE (SELECT COUNT(*) FROM puzzle_events WHERE game=?1 AND level=?2 AND event=?3) < ?11
 AND (EXISTS(SELECT 1 FROM puzzle_events WHERE game=?1 AND level=?2) OR (SELECT COUNT(DISTINCT level) FROM puzzle_events WHERE game=?1) < ?12)`,
 		in.Game, in.Level, in.Event, in.Par, in.Moves, in.MS, in.Hints, in.Undos, in.Resets, time.Now().UnixMilli(), s.puzzle.perEvent, s.puzzle.maxLevels)
+	s.puzzle.write.Unlock()
 	if err != nil {
 		problem(w, 500, "could not save puzzle event")
 		return

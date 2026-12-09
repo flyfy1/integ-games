@@ -538,3 +538,33 @@ INSERT INTO scores(user_id,game_slug,best_score,updated_at) VALUES(1,'snake',120
 		t.Fatalf("summary query does not use the index: %s", plan)
 	}
 }
+
+func TestPuzzleStatsConcurrentPostsAllLandAndRespectTheCap(t *testing.T) {
+	s := puzzleServer(t)
+	s.puzzle.perEvent = 150
+	ts := httptest.NewServer(s.routes())
+	t.Cleanup(ts.Close)
+	const workers, each = 20, 10
+	codes := make(chan int, workers*each)
+	for i := 0; i < workers; i++ {
+		go func() {
+			for j := 0; j < each; j++ {
+				res, err := http.Post(ts.URL+"/api/puzzle-stats", "application/json", strings.NewReader(`{"game":"frost-glide","level":"abc","event":"start","par":3}`))
+				if err != nil {
+					codes <- -1
+					continue
+				}
+				res.Body.Close()
+				codes <- res.StatusCode
+			}
+		}()
+	}
+	for i := 0; i < workers*each; i++ {
+		if code := <-codes; code != http.StatusNoContent {
+			t.Fatalf("concurrent post: status %d", code)
+		}
+	}
+	if n := puzzleRows(t, s, `1=1`); n != 150 {
+		t.Fatalf("%d rows, want exactly the cap of 150", n)
+	}
+}
