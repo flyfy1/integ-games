@@ -5,6 +5,7 @@ import { resultLine, shareResult, type ResultLine } from '../_shared/resultLine'
 import { clamp, makeKit } from '../arcade-kit';
 import { BASE_PASSIVES, BASE_WEAPONS, GENERAL_IDS, PASSIVE_IDS, STAGES, WEAPON_IDS, type GeneralId, type StageId, type WeaponId } from './data';
 import { backRect, ENTRIES, campLayout, collectionLayout, drawCamp, drawCollection, drawTalents, hitIndex, inside, talentRows, tiles, type DailyInfo } from './menu';
+import progressAdapter, { resumeStage } from './progress-adapter';
 import { PROFILE_KEY, STAGE_CHAIN, TALENT_IDS, bankRun, buyTalent, liveTotals, newFeats, readProfile, talentBonus, type Feat, type Profile } from './meta';
 import { burstRect, cardRects, createRenderer, resultButtons, xpBarRect, type Ui, type View } from './render';
 import { chooseUpgrade, closeChest, createState, runJade, step, STEP, type Input, type RunConfig, type SimEvent, type State } from './sim';
@@ -35,7 +36,7 @@ export function runConfig(loadout: Loadout, profile: Profile | null, key = daily
   return { config: { stage: loadout.stage, general: loadout.general, bonus: talentBonus(profile), weapons: profile.weapons, passives: profile.passives } };
 }
 
-export const arena: GameModule = { meta: { slug: 'arena', title: 'Pocket Survivor', category: 'action', description: 'Pick a general and a battleground, pair each weapon with its partner to evolve it, crack open chests, beat the mid-boss and the final boss, and spend jade on permanent talents.', instructions: 'Move with WASD, arrows, drag, or the virtual stick. Attacks are automatic; pick an upgrade each level, and own a weapon\'s partner passive to evolve it. Space or Attack fires your Burst when it is charged. In camp: 1–6 quick start, T talents, C collection; try the Daily run.', accent: '#70f0c2', mechanic: 'Move, auto-attack, choose upgrades' }, mount(host: HTMLElement, services: GameServices): GameController {
+export const arena: GameModule = { progress: progressAdapter, meta: { slug: 'arena', title: 'Pocket Survivor', category: 'action', description: 'Pick a general and a battleground, pair each weapon with its partner to evolve it, crack open chests, beat the mid-boss and the final boss, and spend jade on permanent talents.', instructions: 'Move with WASD, arrows, drag, or the virtual stick. Attacks are automatic; pick an upgrade each level, and own a weapon\'s partner passive to evolve it. Space or Attack fires your Burst when it is charged. In camp: 1–6 quick start, T talents, C collection; try the Daily run.', accent: '#70f0c2', mechanic: 'Move, auto-attack, choose upgrades' }, mount(host: HTMLElement, services: GameServices): GameController {
   const k = makeKit(host, services, 'arena');
   const canvas = k.canvas, ctx = k.ctx, renderer = createRenderer(services.isReducedMotion), reduced = services.isReducedMotion;
   const touch = !!host.querySelector('.mobile-controls'), seat = host.hasAttribute('data-versus-seat');
@@ -48,7 +49,7 @@ export const arena: GameModule = { meta: { slug: 'arena', title: 'Pocket Survivo
   const profile: Profile | null = seat ? null : readProfile(services.storage.get(PROFILE_KEY, null));
   const save = () => { if (profile) services.storage.set(PROFILE_KEY, profile); };
   let screen: Screen = seat ? 'run' : 'camp';
-  let loadout: Loadout = { stage: profile?.last.stage ?? 'march', general: profile?.last.general ?? 'spear', daily: false };
+  let loadout: Loadout = { stage: profile ? resumeStage(profile) : 'march', general: profile?.last.general ?? 'spear', daily: false };
   let stageSel = Math.max(0, ENTRIES.indexOf(loadout.stage)), talentSel = 0, tileSel = 0, campFlash = 0;
   let state: State = createState(services.random, runConfig(loadout, profile).config);
   let stick: Stick | null = null, burstQueued = false, selected = 0, lock = 0, clock = 0, best = 0, newBest = false, reported = 0, reportTimer = 0;
@@ -353,6 +354,7 @@ export const arena: GameModule = { meta: { slug: 'arena', title: 'Pocket Survivo
     get state() { return state; },
     get profile() { return profile; },
     get screen() { return screen; },
+    get selected() { return ENTRIES[stageSel]; },
     start(entry: number) { startEntry(entry); },
     camp() { toCamp(); },
     advance(seconds: number, immortal = true, stopAtLevelUp = false) {
