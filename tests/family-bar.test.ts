@@ -32,6 +32,22 @@ describe('shared family bar host integration', () => {
     expect(links.every(link => (link.querySelector('small')?.textContent?.length || 0) > 6)).toBe(true);
   });
 
+  it('logo opens the switcher and the wordmark links home (integ-ui 0.6.5)', () => {
+    const bar = document.createElement('integ-family-bar');
+    bar.setAttribute('product', 'games');
+    bar.setAttribute('home-href', '/');
+    document.body.append(bar);
+    expect(bar.querySelector('.il-family-bar')?.getAttribute('data-ui-version')).toBe('0.6.5');
+    const wordmark = bar.querySelector<HTMLAnchorElement>('a.il-wordmark[data-il-home]')!;
+    expect(wordmark.getAttribute('href')).toBe('/');
+    const onHome = vi.fn((event: Event) => event.preventDefault());
+    document.addEventListener('il-home', onHome, true);
+    wordmark.click();
+    document.removeEventListener('il-home', onHome, true);
+    expect(onHome).toHaveBeenCalledOnce();
+    expect(bar.querySelector('.il-switch')?.tagName).toBe('BUTTON');
+  });
+
   it('keeps a chosen theme across route remounts while respecting the game default', () => {
     const bar = document.createElement('integ-family-bar');
     bar.setAttribute('default-theme', 'dark');
