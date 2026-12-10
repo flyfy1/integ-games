@@ -17,10 +17,15 @@ export type GameMeta = {
   mechanic: string;
 };
 
+/** What the page says about a game, in one language. */
+export type GameCatalogText = { title: string; description: string; instructions: string; mechanic: string; traits: readonly [string, string] };
+
 export type GameCatalogEntry = GameMeta & {
   primaryCategory: GameCategory;
   traits: readonly [string, string];
   recommendations: readonly [string, string, string, string];
+  /** The same words in Simplified Chinese (the top-level fields are English: SEO, share pages, analytics). */
+  zh: GameCatalogText;
 };
 
 export type GameStorage = {

@@ -63,7 +63,7 @@ export function createGamepadPanel(host: HTMLElement, { slug, bridge, storage }:
     panel.innerHTML = `<h2>🎮 ${tr('Controller', '手柄')}</h2><p>${message}</p>${rows}<p style="margin-top:10px">${tr('Start always pauses and resumes.', '开始键固定用于暂停和继续。')}</p><div class="pad-panel-actions">${connect}<button type="button" class="secondary-button" data-reset>${tr('Reset to default', '恢复默认')}</button><button type="button" class="secondary-button" data-close>${tr('Close', '关闭')}</button></div>`;
     last = stateKey(state);
   }
-  const stateKey = (state: PadStatus) => [state.connected, state.standard, state.unclaimedProfile, state.ids.join()].join('|');
+  const stateKey = (state: PadStatus) => [state.connected, state.standard, state.unclaimedProfile, state.ids.join(), siteLang()].join('|');
 
   panel.addEventListener('click', async (event) => {
     const el = (event.target as HTMLElement).closest<HTMLElement>('button');

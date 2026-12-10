@@ -133,3 +133,13 @@ body { background:var(--il-bg); }
 @media (max-width:560px) { .progress-item { grid-template-columns:48px minmax(0,1fr); } .progress-actions { grid-column:1 / -1; } .progress-actions>* { flex:1; } }
 .progress-page .secondary-button,.progress-hint .secondary-button { background:var(--il-surface); border-color:var(--il-border); color:var(--il-text); }
 .progress-item .secondary-button { background:transparent; }
+
+/* The site language switch in the header: EN / 中文, the current one filled. 44px tall targets around a small pill. */
+.il-family-bar .site-lang { display:inline-flex; align-items:center; flex:none; height:44px; }
+.il-family-bar .site-lang button { display:inline-flex; align-items:center; height:44px; margin:0; padding:0; border:0; background:transparent; color:var(--il-muted); font:inherit; font-size:12px; font-weight:800; line-height:1; cursor:pointer; }
+.il-family-bar .site-lang button span { display:inline-flex; align-items:center; height:30px; padding:0 9px; border:1px solid var(--il-border); white-space:nowrap; }
+.il-family-bar .site-lang button:first-child span { border-radius:999px 0 0 999px; border-inline-end:0; }
+.il-family-bar .site-lang button:last-child span { border-radius:0 999px 999px 0; }
+.il-family-bar .site-lang button[aria-pressed="true"] span { background:var(--il-accent); border-color:var(--il-accent); color:var(--il-on-accent,#071712); }
+.il-family-bar .site-lang button:focus-visible { outline:none; }
+.il-family-bar .site-lang button:focus-visible span { outline:2px solid var(--il-focus,var(--il-accent)); outline-offset:2px; }

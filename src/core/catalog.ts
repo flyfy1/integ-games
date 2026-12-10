@@ -1,17 +1,23 @@
-import type { GameCatalogEntry, GameCategory, GameModule, GameModuleCategory, GameModuleLoader, ProgressAdapter } from './game-types';
+import type { GameCatalogEntry, GameCatalogText, GameCategory, GameModule, GameModuleCategory, GameModuleLoader, ProgressAdapter } from './game-types';
+import { siteLang, type SiteLang } from './site-lang';
 import rawCatalogRows from './catalog-data.json';
 
 type CatalogGame = GameCatalogEntry;
-type CatalogRow = [string, string, GameModuleCategory, string, string, string, string, GameCategory, [string, string], [string, string, string, string]];
+type CatalogRow = [string, string, GameModuleCategory, string, string, string, string, GameCategory, [string, string], [string, string, string, string], GameCatalogText];
 
 const catalogRows = rawCatalogRows as unknown as readonly CatalogRow[];
 
-export const catalog: readonly CatalogGame[] = catalogRows.map(([slug, title, category, description, instructions, accent, mechanic, primaryCategory, traits, recommendations]) => ({
+export const catalog: readonly CatalogGame[] = catalogRows.map(([slug, title, category, description, instructions, accent, mechanic, primaryCategory, traits, recommendations, zh]) => ({
   slug, title, category: category as GameModuleCategory, description, instructions, accent, mechanic,
   primaryCategory: primaryCategory as GameCategory,
   traits,
-  recommendations
+  recommendations,
+  zh
 }));
+
+/** A game's title, description, instructions, mechanic and traits in the site language (or the one asked for). */
+export function gameText(game: CatalogGame, lang: SiteLang = siteLang()): GameCatalogText { return lang === 'zh' ? game.zh : game; }
+export function gameTitle(game: CatalogGame, lang: SiteLang = siteLang()): string { return gameText(game, lang).title; }
 
 /**
  * The cabinets the arcade lists, in display order (the home page derives its count from this list). Every other catalog entry stays installed and playable
@@ -33,10 +39,30 @@ export const taglines: Readonly<Record<string, string>> = {
   'frost-glide': 'A small lantern on a big lake. It stops when the ice says so.',
   'plus-pals': 'Three plus two is one happy monster.'
 };
+const taglinesZh: Readonly<Record<string, string>> = {
+  'shove-pond': '友情试金石，结果因人而异。',
+  'tide-bell': '一件雨衣，一只铃铛，一片说什么听什么的海。',
+  'frost-glide': '大湖上的一盏小灯。冰说停，它才停。',
+  'plus-pals': '三加二，等于一只开心的小怪兽。'
+};
+/** The card line in the site language: the tagline where the game has one, else its mechanic. */
+export function cardLine(game: CatalogGame, lang: SiteLang = siteLang()): string {
+  return (lang === 'zh' ? taglinesZh : taglines)[game.slug] ?? gameText(game, lang).mechanic;
+}
 
 const NUMBER_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
 /** "Sixteen" for 16: the arcade's count, spelled out for the start of a sentence (digits past twenty). */
 export function countWord(n: number): string { return NUMBER_WORDS[n] ?? String(n); }
+const ZH_DIGITS = '零一二三四五六七八九';
+/** The same count for a Chinese sentence: "十八" for 18, digits past ninety-nine. "两" before a measure word is the caller's business. */
+export function countWordZh(n: number): string {
+  if (!Number.isInteger(n) || n < 0 || n > 99) return String(n);
+  if (n < 10) return ZH_DIGITS[n];
+  const tens = Math.floor(n / 10), ones = n % 10;
+  return `${tens > 1 ? ZH_DIGITS[tens] : ''}十${ones ? ZH_DIGITS[ones] : ''}`;
+}
+/** "Eighteen" or "十八", by the site language. */
+export function countText(n: number, lang: SiteLang = siteLang()): string { return lang === 'zh' ? countWordZh(n) : countWord(n); }
 
 /** The visible arcade: the featured cabinets in display order. */
 export const arcade: readonly CatalogGame[] = featuredSlugs.map((slug) => {
@@ -77,6 +103,17 @@ export const categoryInfo: Record<GameCategory, { label: string; promise: string
   'quick-reflex': { label: 'Quick Reflex', promise: 'Short runs driven by timing and reactions.' },
   'action-adventure': { label: 'Action & Adventure', promise: 'Move through worlds, hazards, and escalating challenges.' }
 };
+
+const categoryInfoZh: Record<GameCategory, { label: string; promise: string }> = {
+  'puzzle-strategy': { label: '解谜与策略', promise: '动脑、规划、记忆，或者推理。' },
+  'match-build': { label: '消除与搭建', promise: '拼合方块，消掉图案，越垒越高。' },
+  'quick-reflex': { label: '手速反应', promise: '短短一局，拼的是时机和反应。' },
+  'action-adventure': { label: '动作与冒险', promise: '穿过一个个世界，机关重重，越来越难。' }
+};
+/** A category's name and promise in the site language. */
+export function categoryText(category: GameCategory, lang: SiteLang = siteLang()): { label: string; promise: string } {
+  return (lang === 'zh' ? categoryInfoZh : categoryInfo)[category];
+}
 
 export const categoryLabels: Record<GameCategory, string> = Object.fromEntries(
   Object.entries(categoryInfo).map(([key, value]) => [key, value.label])
