@@ -1,3 +1,4 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createAudio } from './audio';
 import { cellUnder, toScreen } from './render/layout';
@@ -5,7 +6,7 @@ import { createDialogue, type Dialogue } from './ui/dialogue';
 import { FOCUSABLE, h, nearestInDirection } from './ui/dom';
 import { STYLES } from './ui/styles';
 import type { I18n as ClassicI18n } from './i18n';
-import { createI18n, defaultLang, type Lang } from './puzzle/i18n';
+import { createI18n, type Lang } from './puzzle/i18n';
 import { createPuzzleHud, type PuzzleHud } from './puzzle/hud';
 import { nextPuzzle, PUZZLES, puzzleById, rulesUpTo } from './puzzle/levels';
 import { createPuzzleRenderer } from './puzzle/render';
@@ -64,7 +65,8 @@ export const antRaid: GameModule = {
 
     const audio = createAudio(services, { music: save.settings.music, sfx: save.settings.sfx });
     let renderer = createPuzzleRenderer(reducedNow());
-    let i18n = createI18n(save.lang ?? defaultLang());
+    let i18n = createI18n(gameLang(save.lang));
+    if (siteLangChosen()) save.lang = null; // the site language has been chosen: an old in-game choice no longer counts
     let session: Session | null = null, hud: PuzzleHud | null = null, dialogue: Dialogue | null = null;
     let screen: { name: PScreen; params: PParams; element: HTMLElement } | null = null;
     let current: PuzzleLevel | null = null, resultsShown = false, touched = false;
@@ -271,7 +273,7 @@ export const antRaid: GameModule = {
         resumeLevel();
       },
       setLang(lang: Lang) {
-        save.lang = lang; persist();
+        save.lang = null; persist(); setSiteLang(lang, 'game');
         i18n = createI18n(lang);
         audio.sfx('ui');
         if (session) mountHud();

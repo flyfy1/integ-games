@@ -1,9 +1,10 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createAudio, type Cheer } from './audio';
 
 /** A first clear that finishes a chapter, or the whole set. */
 type Milestone = 'chapter' | 'all' | null;
-import { createI18n, defaultLang, type I18n } from './i18n';
+import { createI18n, type I18n } from './i18n';
 import { iconSvg } from './icons';
 import { CHAPTERS, LEVELS, levelById, levelCode, type LevelDef } from './levels';
 import progressAdapter from './progress-adapter';
@@ -55,7 +56,8 @@ export const frostGlide: GameModule = {
   progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save = loadSave(services);
-    let i18n: I18n = createI18n(save.lang ?? defaultLang());
+    let i18n: I18n = createI18n(gameLang(save.lang));
+    if (siteLangChosen()) save.lang = undefined; // the site language has been chosen: an old in-game choice no longer counts
     const reduced = () => services.isReducedMotion;
     const now = () => performance.now();
     const writeSave = () => { try { services.storage.set(SAVE_KEY, save); } catch { /* storage full or blocked: play on */ } };
@@ -455,7 +457,7 @@ export const frostGlide: GameModule = {
         if (note) { note.textContent = lockReason(lv); note.classList.remove('warn'); void note.offsetWidth; note.classList.add('warn'); }
         audio.cue('nope');
       }
-      else if (act === 'lang') { save.lang = i18n.lang === 'en' ? 'zh' : 'en'; writeSave(); i18n = createI18n(save.lang); labels(); if (play) showTip(play.level); hud(); hideBanner(); showMenu(); layout(); }
+      else if (act === 'lang') { const next = i18n.lang === 'en' ? 'zh' : 'en'; save.lang = undefined; writeSave(); i18n = createI18n(next); setSiteLang(next, 'game'); labels(); if (play) showTip(play.level); hud(); hideBanner(); showMenu(); layout(); }
     });
     bar.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!el) return;

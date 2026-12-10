@@ -1,10 +1,11 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createAudio } from './audio';
 import { AFTER_HOURS, challengeLevel, DAILY_ID, dailyLevel, CHAPTERS, DEFENDERS, ENDLESS_LEVEL, ENDLESS_UNLOCK, LEVEL_LIST, levelById, META_UPGRADES, modeOf, nextLevelId, PUZZLE_SEED, PUZZLES } from './data';
 import type { LevelDef } from './types';
 import { dailyKey, dailyRandom, readDaily, recordDaily } from '../_shared/daily';
 import { shareResult } from '../_shared/resultLine';
-import { createI18n, defaultLang, type Lang } from './i18n';
+import { createI18n, type Lang } from './i18n';
 import { attachInput } from './input';
 import { createRenderer, type ViewState } from './render/renderer';
 import { applyChallenge, applyOutcome, buyUpgrade, grannyOffered, hintOffered, isUnlocked, loadSave, metaOf, resetSave, respec, writeSave, type Save } from './save';
@@ -45,6 +46,7 @@ export const midnightKitchen: GameModule = {
   mount(host: HTMLElement, services: GameServices): GameController {
     const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     let save: Save = loadSave(services.storage);
+    if (siteLangChosen()) save.lang = null; // the site language has been chosen: an old in-game choice no longer counts
     const reducedNow = () => services.isReducedMotion || save.settings.reducedFx;
     const root = document.createElement('div');
     root.className = `mk${reducedNow() ? ' reduced' : ''}`;
@@ -301,7 +303,7 @@ export const midnightKitchen: GameModule = {
     const resumeLevel = () => { if (screen?.name === 'pause') { closeScreen(); setState('level'); root.focus({ preventScroll: true }); } };
 
     const ui: UiContext = {
-      i18n: createI18n(save.lang ?? defaultLang()), save, audio, reduced: reducedNow(),
+      i18n: createI18n(gameLang(save.lang)), save, audio, reduced: reducedNow(),
       get inLevel() { return !!session; },
       go: (name, params) => { audio.sfx('ui'); go(name, params); },
       openLevel(levelId) {
@@ -337,7 +339,7 @@ export const midnightKitchen: GameModule = {
       retry() { if (night) startNight(night.level, night.loadout, night.gift, night.challenge); },
       quitToMap() { goHome(session?.level); },
       setLang(lang: Lang) {
-        save.lang = lang; persist();
+        save.lang = null; persist(); setSiteLang(lang, 'game');
         ui.i18n = createI18n(lang);
         audio.sfx('ui');
         if (session) buildHud();

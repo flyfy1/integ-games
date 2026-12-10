@@ -1,6 +1,7 @@
 // Ashfall — a cinematic post-apocalyptic side-scrolling action game in vanilla JS + Canvas 2D.
 // Fixed 60 Hz simulation, hit-stop and slow-motion on top, one render pass per animation frame.
 
+import { gameLang, setSiteLang } from '../../core/site-lang';
 import { DIFFICULTIES } from './campaign.js';
 import { createAudio } from './audio.js';
 import { LAYER_W, makeCanvas } from './art.js';
@@ -57,7 +58,7 @@ export function createAshfall(host, services) {
   let selectedLevel = initialLevel, runStartLevelId = initialLevel.id;
   let difficulty = Object.hasOwn(DIFFICULTIES, params.get('difficulty')) ? params.get('difficulty') : readStorage(services.storage, 'ashfall-difficulty', 'normal');
   if (!Object.hasOwn(DIFFICULTIES, difficulty)) difficulty = 'normal';
-  let locale = readStorage(services.storage, 'ashfall-language', navigator.language?.startsWith('zh') ? 'zh' : 'en');
+  let locale = gameLang(readStorage(services.storage, 'ashfall-language', null));
   let progress = loadProgress(services.storage, difficulty), saved = writeStorage(services.storage, 'ashfall-save-probe', 3), resume = loadResume(services.storage, difficulty), reward = 'edge';
   const tr = (en, zh) => locale === 'zh' ? zh : en;
   const tuning = () => DIFFICULTIES[difficulty];
@@ -220,7 +221,7 @@ export function createAshfall(host, services) {
     select: chooseLevel, start: launchSelection, continue: () => continueRun(true),
     replay: () => launchSelection(runStartLevelId), menu: showMenu, resume: () => launchSelection(resume?.level, true),
     difficulty: value => { if (g.mode !== 'title' || !Object.hasOwn(DIFFICULTIES, value)) return; difficulty = value; persist(writeStorage(services.storage, 'ashfall-difficulty', value)); progress = loadProgress(services.storage, value); records = loadRecords(services.storage, value); if (mutator !== 'none' && !progress.has(selectedLevel.id)) mutator = 'none'; resume = loadResume(services.storage, value); const url = new URL(location.href); url.searchParams.set('difficulty', value); history.replaceState(history.state, '', url); syncUI(); },
-    language: () => { locale = locale === 'zh' ? 'en' : 'zh'; persist(writeStorage(services.storage, 'ashfall-language', locale)); syncUI(); },
+    language: () => { locale = locale === 'zh' ? 'en' : 'zh'; persist(writeStorage(services.storage, 'ashfall-language', locale)); setSiteLang(locale, 'game'); syncUI(); },
     mode: value => { if (g.mode !== 'title' || !Object.hasOwn(MODES, value)) return; mode = value; if (mode !== 'time') mutator = 'none'; syncUI(); },
     mutator: value => { if (g.mode !== 'title' || mode !== 'time' || !Object.hasOwn(MUTATORS, value) || (value !== 'none' && !progress.has(selectedLevel.id))) return; mutator = value; syncUI(); },
     challenge: () => ({ mode, mutator, active: challenge, result: challengeResult, records }),

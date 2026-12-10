@@ -1,7 +1,9 @@
+import { siteLang } from '../../core/site-lang';
 /** Shove Pond interface text (English / 简体中文). Lessons and puzzles carry their own pairs. */
 export type Lang = 'en' | 'zh';
 export const isLang = (v: unknown): v is Lang => v === 'en' || v === 'zh';
-export const defaultLang = (): Lang => (typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language || '') ? 'zh' : 'en');
+/** The site language (src/core/site-lang.ts): the page and the game speak the same one. */
+export const defaultLang = (): Lang => siteLang();
 
 export const EN = {
   'title.name': 'Shove Pond', 'title.tag': 'Everyone draws three hops in secret. Then all the frogs jump at once.',

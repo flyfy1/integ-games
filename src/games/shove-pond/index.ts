@@ -1,8 +1,9 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createAudio } from './audio';
 import { botReactions, countRound, emptyStats, titlesFor, type SeatStats } from './banter';
 import { botPlan, type BotLevel } from './bot';
-import { FROG_NAMES, createI18n, defaultLang, type Key } from './i18n';
+import { FROG_NAMES, createI18n, type Key } from './i18n';
 import { LESSONS, PUZZLES, buildScenario, scenarioPlans, scenarioWon, type Scenario } from './levels';
 import { createOnline, forgetRoomInAddress, type OnlineLink } from './net';
 import { inviteLine, mountLobbyTag, shareInvite } from '../_shared/invite';
@@ -66,7 +67,8 @@ export const shovePond: GameModule = {
     migrateSave(services.storage); // an old save: progress to `pond`, the frog name to this device's `name`
     const save = readSave(services.storage);
     let frogName = readName(services.storage);
-    let i18n = createI18n(save.lang ?? defaultLang());
+    let i18n = createI18n(gameLang(save.lang));
+    if (siteLangChosen()) save.lang = undefined; // the site language has been chosen: an old in-game choice no longer counts
     const t = (k: Key, v?: Record<string, string | number>) => i18n.t(k, v);
     const persist = () => services.storage.set(SAVE_KEY, save);
     const reduced = () => services.isReducedMotion;
@@ -645,7 +647,7 @@ export const shovePond: GameModule = {
         { label: t('menu.ladder'), sub: save.ladder >= 3 ? t('menu.ladderDone') : t('menu.ladderSub', { n: save.ladder + 1 }), fn: () => startLocalMatch('ladder') },
         { label: t('menu.pass'), sub: t('menu.passSub'), fn: () => openPass() },
         { label: t('menu.online'), sub: relayText, disabled: relay !== 'up', fn: () => openOnline() },
-        { label: t('menu.lang'), fn: () => { save.lang = i18n.lang === 'zh' ? 'en' : 'zh'; i18n = createI18n(save.lang); persist(); openMenu(); refreshHudOnly(); } }
+        { label: t('menu.lang'), fn: () => { const next = i18n.lang === 'zh' ? 'en' : 'zh'; save.lang = undefined; i18n = createI18n(next); persist(); setSiteLang(next, 'game'); openMenu(); refreshHudOnly(); } }
       ]);
       resumeFromMenu = resume;
       if (relay === 'checking') void online.checkRelay().then(() => { if (panel && phase === 'card' && !scene?.kind) openMenu(); else if (panel?.textContent?.includes(t('menu.checking'))) openMenu(); });

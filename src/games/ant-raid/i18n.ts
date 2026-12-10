@@ -1,12 +1,11 @@
+import { siteLang } from '../../core/site-lang';
 import type { DenyReason, Lang, Loc } from './types';
 
 /** Interface words in English and Chinese. Level, caste and story text live with their data as `Loc` pairs. */
 export type { Lang } from './types';
 export const isLang = (value: unknown): value is Lang => value === 'en' || value === 'zh';
-export function defaultLang(): Lang {
-  const nav = typeof navigator !== 'undefined' ? (navigator.languages?.[0] ?? navigator.language ?? '') : '';
-  return /^zh/i.test(nav) ? 'zh' : 'en';
-}
+/** The site language (src/core/site-lang.ts): the page and the game speak the same one. */
+export function defaultLang(): Lang { return siteLang(); }
 
 const STRINGS = {
   'title.name': ['Crumb Raiders', '蚂蚁进攻'],

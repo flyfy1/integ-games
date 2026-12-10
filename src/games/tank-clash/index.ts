@@ -1,3 +1,4 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameModule, GameServices } from '../../core/game-types';
 import {
   BUTTON_INDEX,
@@ -23,7 +24,7 @@ import {
   type ArenaState,
   type SoundCue
 } from './engine';
-import { defaultLang, isLang, t, type Key, type Lang } from './i18n';
+import { t, type Key, type Lang } from './i18n';
 import { CHASSIS_ORDER } from './maps';
 import progressAdapter from './progress-adapter';
 import { BEST_KEY, CAMPAIGN_KEY, loadCampaign, nextStage, readBest, stageUnlocked, type CampaignSave, type ResumeSave } from './save';
@@ -97,7 +98,8 @@ function cycleChassis(current: ChassisId, delta: number): ChassisId {
 
 function mount(host: HTMLElement, services: GameServices) {
   const storedLang = services.storage.get<unknown>('lang', null);
-  let lang: Lang = isLang(storedLang) ? storedLang : defaultLang();
+  let lang: Lang = gameLang(storedLang);
+  if (siteLangChosen() && storedLang !== null) services.storage.remove('lang'); // the site language has been chosen: an old in-game choice no longer counts
   const tr = (key: Key, params?: Record<string, string | number>) => t(lang, key, params);
 
   const storedMaps = services.storage.get<Record<string, number[]>>('button-maps', {});
@@ -672,7 +674,7 @@ function mount(host: HTMLElement, services: GameServices) {
 
   function toggleLang() {
     lang = lang === 'zh' ? 'en' : 'zh';
-    services.storage.set('lang', lang);
+    services.storage.remove('lang'); setSiteLang(lang, 'game');
     renderBar();
     if (inLobby) showLobby();
     else if (gamePaused) ui.showPause(lang, pauseNote());

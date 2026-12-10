@@ -1,7 +1,9 @@
+import { siteLang } from '../../core/site-lang';
 /** Frost Glide interface text (English / 简体中文). Chapter and level names and tips carry their own pairs in level-data.ts. */
 export type Lang = 'en' | 'zh';
 export const isLang = (v: unknown): v is Lang => v === 'en' || v === 'zh';
-export const defaultLang = (): Lang => (typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language || '') ? 'zh' : 'en');
+/** The site language (src/core/site-lang.ts): the page and the game speak the same one. */
+export const defaultLang = (): Lang => siteLang();
 
 const EN = {
   title: 'Frost Glide',

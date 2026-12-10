@@ -1,3 +1,4 @@
+import { siteLang } from '../../core/site-lang';
 import type { Loc } from './types';
 
 /**
@@ -9,7 +10,8 @@ export type Lang = 'en' | 'zh';
 export const LANGS: readonly Lang[] = ['en', 'zh'];
 export const isLang = (value: unknown): value is Lang => value === 'en' || value === 'zh';
 /** Chinese browsers start in Chinese, everyone else in English; the in-game toggle overrides and is remembered. */
-export const defaultLang = (): Lang => (typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language || '') ? 'zh' : 'en');
+/** The site language (src/core/site-lang.ts): the page and the game speak the same one. */
+export const defaultLang = (): Lang => siteLang();
 
 export const EN = {
   'title.name': 'Midnight Kitchen', 'title.tag': 'The fridge door closes. The kitchen wakes up. Keep the cake safe until dawn.',

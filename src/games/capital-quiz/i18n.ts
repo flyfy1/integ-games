@@ -1,3 +1,4 @@
+import { siteLang } from '../../core/site-lang';
 /** Geo Quiz in-game localisation (English / 简体中文). Scoped to this game on purpose; the site shell stays English. */
 import { COUNTRIES, type CountryEntry, type Region } from './data';
 import { NAMES_ZH, REGION_ZH } from './names-zh';
@@ -6,7 +7,8 @@ export type Lang = 'en' | 'zh';
 export const LANGS: readonly Lang[] = ['en', 'zh'];
 export const isLang = (v: unknown): v is Lang => v === 'en' || v === 'zh';
 /** Chinese browsers start in Chinese, everyone else in English; the in-game toggle overrides and is remembered. */
-export const defaultLang = (): Lang => (typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language || '') ? 'zh' : 'en');
+/** The site language (src/core/site-lang.ts): the page and the game speak the same one. */
+export const defaultLang = (): Lang => siteLang();
 
 export const EN = {
   'lang.label': 'Language', 'lang.en': 'EN', 'lang.zh': '中文',

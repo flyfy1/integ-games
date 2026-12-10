@@ -1,8 +1,9 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { dailyRandom, recordDaily } from '../_shared/daily';
 import { createAudio } from './audio';
 import { CHAPTERS, ENDLESS_UNLOCK, levelById, LEVEL_LIST, makeEndlessLevel, META_UPGRADES, nextLevelId } from './data';
-import { createI18n, defaultLang, type Lang } from './i18n';
+import { createI18n, type Lang } from './i18n';
 import { attachInput } from './input';
 import { createRenderer, type ViewState } from './render/renderer';
 import { toScreen } from './render/layout';
@@ -43,6 +44,7 @@ export const antRaidClassic: GameModule = {
   mount(host: HTMLElement, services: GameServices): GameController {
     const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     let save: Save = loadSave(services.storage);
+    if (siteLangChosen()) save.lang = null; // the site language has been chosen: an old in-game choice no longer counts
     const reducedNow = () => services.isReducedMotion || save.settings.reducedFx;
     const root = document.createElement('div');
     root.className = `ar${reducedNow() ? ' reduced' : ''}`;
@@ -244,7 +246,7 @@ export const antRaidClassic: GameModule = {
     const resumeRaid = () => { if (screen?.name === 'pause' || screen?.name === 'settings') { closeScreen(); setMenuMute(false); setState('level'); root.focus({ preventScroll: true }); } };
 
     const ui: UiContext = {
-      i18n: createI18n(save.lang ?? defaultLang()), save, audio, reduced: reducedNow(), storage: services.storage,
+      i18n: createI18n(gameLang(save.lang)), save, audio, reduced: reducedNow(), storage: services.storage,
       go: (name, params) => { audio.sfx('ui'); go(name, params); },
       openLevel(id) {
         const level = levelById(id);
@@ -280,7 +282,7 @@ export const antRaidClassic: GameModule = {
       restart() { if (raid) { if (raid.level.endless) ui.startEndless(!!raid.level.endless.daily); else startRaid(raid.level, raid.loadout); } },
       quit() { const level = session?.level; go(level?.endless ? 'title' : 'map', { chapter: level?.chapter || undefined }); },
       setLang(lang: Lang) {
-        save.lang = lang; persist();
+        save.lang = null; persist(); setSiteLang(lang, 'game');
         ui.i18n = createI18n(lang);
         audio.sfx('ui');
         if (session && hud) { hud.element.remove(); hud = createHud({ i18n: ui.i18n, audio, touch, coach: coachStore }, session, { pause: pauseGame, toggleSpeed }); root.insertBefore(hud.element, canvas.nextSibling); layout(); }

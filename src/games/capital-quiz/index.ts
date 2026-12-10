@@ -1,3 +1,4 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule } from '../../core/game-types';
 import { COUNTRIES, REGION_COLORS, flagEmoji, type CountryEntry, type Difficulty, type Region, type ShapeEntry } from './data';
 import { dailyKey, dailyRandom, playedToday, readDaily, recordDaily } from '../_shared/daily';
@@ -6,7 +7,7 @@ import { BLITZ_MS, BLITZ_PENALTY_MS, EXAM_PASS, JOURNEY, STOPS, SURVIVAL_LIVES, 
 import progressAdapter from './progress-adapter';
 import { ATLAS_KEY, JOURNEY_KEY, REVIEW_KEY, bestKey, readJourney } from './save';
 import { SHAPE_VIEWBOX } from './shapes';
-import { LANGS, capitalLabel, capitalName, countryLabel, countryName, defaultLang, isLang, regionName, t, type Key, type Lang } from './i18n';
+import { LANGS, capitalLabel, capitalName, countryLabel, countryName, isLang, regionName, t, type Key, type Lang } from './i18n';
 import { BASE_POINTS, MODES, PLAYS, QuestionClock, ROUND_LENGTH, TIME_LIMIT_MS, answerOf, atlasTotal, buildMixRound, buildRound, cleanAtlas, isMode, isPlay, poolFor, pointsFor, timedBase, timedPointsFor, weigher, type Kind, type Mode, type Play, type Question } from './logic';
 
 /** The challenge modes next to the classic rounds. Daily, Journey and Type are ten-question rounds; Blitz and Survival run until time or lives run out. */
@@ -239,7 +240,8 @@ const game: GameModule = {
     if (!document.getElementById(STYLE_ID)) { const style = document.createElement('style'); style.id = STYLE_ID; style.textContent = CSS; document.head.append(style); }
     const motion = !services.isReducedMotion && typeof requestAnimationFrame === 'function';
     const storedLang = services.storage.get<unknown>(LANG_KEY, null);
-    let lang: Lang = isLang(storedLang) ? storedLang : defaultLang();
+    let lang: Lang = gameLang(storedLang);
+    if (siteLangChosen() && storedLang !== null) services.storage.remove(LANG_KEY); // the site language has been chosen: an old in-game choice no longer counts
     const tr = (key: Key, params?: Record<string, string | number>) => t(lang, key, params);
     let mode: Play | null = null;
     let round: Question[] = [], index = 0, score = 0, streak = 0, correct = 0, missed: string[] = [], results: Result[] = [], timeLost = 0;
@@ -698,7 +700,7 @@ const game: GameModule = {
     /** Switch language and repaint the current screen; round, score and streak are untouched. */
     function setLang(l: Lang) {
       if (l === lang) return;
-      lang = l; services.storage.set(LANG_KEY, l); paintLangBar();
+      lang = l; services.storage.remove(LANG_KEY); setSiteLang(l, 'game'); paintLangBar();
       if (view === 'menu') showMenu();
       else if (view === 'journey') showJourney();
       else if (view === 'question') { const input = root.querySelector<HTMLInputElement>('[data-type-input]'); if (input && !answered) typedText = input.value; showQuestion(false); }

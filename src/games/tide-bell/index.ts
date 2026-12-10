@@ -1,9 +1,10 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { dailyKey, dailySeed, playedToday, readDaily, recordDaily } from '../_shared/daily';
 import { resultLine, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
 import { createAudio } from './audio';
 import type { Generated } from './generate';
-import { createI18n, defaultLang, type I18n } from './i18n';
+import { createI18n, type I18n } from './i18n';
 import { iconSvg } from './icons';
 import { CHAPTERS, LEVELS, levelById, nextLevelId, type Icon, type LevelDef } from './levels';
 import { createRenderer } from './render';
@@ -64,7 +65,8 @@ export const tideBell: GameModule = {
   progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save = loadSave(services);
-    let i18n: I18n = createI18n(save.lang ?? defaultLang());
+    let i18n: I18n = createI18n(gameLang(save.lang));
+    if (siteLangChosen()) save.lang = undefined; // the site language has been chosen: an old in-game choice no longer counts
     const reduced = () => services.isReducedMotion;
     const writeSave = () => { try { services.storage.set(SAVE_KEY, save); } catch { /* storage full or blocked: play on */ } };
 
@@ -366,7 +368,7 @@ export const tideBell: GameModule = {
       else if (act === 'daily') startDaily();
       else if (act === 'share' && shareText) { const line = shareText; void shareResult(line, services.track).then((outcome) => { const label = shareFeedback(outcome, line, i18n.lang === 'zh'); if (label) el.textContent = label; }); }
       else if (act === 'level') { const lv = levelById(el.dataset.id ?? ''); if (lv) startLevel(lv); }
-      else if (act === 'lang') { save.lang = i18n.lang === 'en' ? 'zh' : 'en'; writeSave(); i18n = createI18n(save.lang); labels(); if (play) showLesson(play.level); hud(); showMenu(); layout(); }
+      else if (act === 'lang') { const next = i18n.lang === 'en' ? 'zh' : 'en'; save.lang = undefined; writeSave(); i18n = createI18n(next); setSiteLang(next, 'game'); labels(); if (play) showLesson(play.level); hud(); showMenu(); layout(); }
     });
     bar.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!el) return;

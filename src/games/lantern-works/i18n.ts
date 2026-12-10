@@ -1,9 +1,11 @@
+import { siteLang } from '../../core/site-lang';
 import type { Loc } from './types';
 
 /** Lantern Works interface text (English / 简体中文). Levels, parts and dial settings carry their own pairs. */
 export type Lang = 'en' | 'zh';
 export const isLang = (v: unknown): v is Lang => v === 'en' || v === 'zh';
-export const defaultLang = (): Lang => (typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language || '') ? 'zh' : 'en');
+/** The site language (src/core/site-lang.ts): the page and the game speak the same one. */
+export const defaultLang = (): Lang => siteLang();
 
 export const EN = {
   'title.name': 'Lantern Works', 'title.tag': 'Lay belts, fold, dye and light: build a little workshop that fills every festival order.',

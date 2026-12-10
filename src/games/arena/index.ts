@@ -9,7 +9,7 @@ import progressAdapter, { resumeStage } from './progress-adapter';
 import { PROFILE_KEY, STAGE_CHAIN, TALENT_IDS, bankRun, buyTalent, liveTotals, newFeats, readProfile, talentBonus, type Feat, type Profile } from './meta';
 import { burstRect, cardRects, createRenderer, resultButtons, xpBarRect, type Ui, type View } from './render';
 import { chooseUpgrade, closeChest, createState, runJade, step, STEP, type Input, type RunConfig, type SimEvent, type State } from './sim';
-import { generalName, itemName, stageName, tr } from './text';
+import { generalName, itemName, stageName, tr, zh } from './text';
 
 /**
  * Pocket Survivor shell: owns the canvas size, input, the camp screens, audio cues and the fixed-step loop. The rules
@@ -129,7 +129,7 @@ export const arena: GameModule = { progress: progressAdapter, meta: { slug: 'are
     if (loadout.daily) {
       const record = recordDaily(services.storage, state.score);
       lines.push({ text: tr(`Daily streak ${record.streak} · today's best ${record.scores[dailyKey()]}`, `每日连续 ${record.streak} 天 · 今日最佳 ${record.scores[dailyKey()]}`), color: '#2f5f8a' });
-      shareText = resultLine('arena', { score: state.score, day: dailyKey(), streak: record.streak, zh: /^zh\b/i.test(navigator.language || '') });
+      shareText = resultLine('arena', { score: state.score, day: dailyKey(), streak: record.streak, zh: zh() });
     }
     result = { lines: lines.slice(0, 4), camp: !seat, share: loadout.daily } as Ui['result'];
   };

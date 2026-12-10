@@ -1,3 +1,4 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import progressAdapter from './progress-adapter';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { dailyKey, dailyRandom, playedToday, readDaily, recordDaily } from '../_shared/daily';
@@ -6,7 +7,7 @@ import { MONSTER_COUNT, monsterSvg, palSvg } from './art';
 import { createAudio } from './audio';
 import { createBoard } from './board';
 import { MAX_STEP, generate } from './generate';
-import { createI18n, defaultLang, type I18n, type Key } from './i18n';
+import { createI18n, type I18n, type Key } from './i18n';
 import { iconSvg, type IconName } from './icons';
 import { LEVELS, WORLDS, levelById } from './levels';
 import {
@@ -69,7 +70,8 @@ export const plusPals: GameModule = {
   progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save: Save = loadSave(services);
-    let i18n: I18n = createI18n(save.lang ?? defaultLang());
+    let i18n: I18n = createI18n(gameLang(save.lang));
+    if (siteLangChosen()) save.lang = undefined; // the site language has been chosen: an old in-game choice no longer counts
     const t = (key: Key, vars?: Record<string, string | number>) => i18n.t(key, vars);
     const reduced = () => services.isReducedMotion;
     const persist = () => writeSave(services, save);
@@ -645,7 +647,7 @@ export const plusPals: GameModule = {
         case 'tier': if (TIERS.includes(el.dataset.value as Tier)) { save.tier = el.dataset.value as Tier; delete save.voice; delete save.dots; persist(); applySettings(); track('pp_tier', { tier: save.tier }); showParent(); } break;
         case 'voice': save.voice = el.dataset.value === 'on'; persist(); applySettings(); showParent(); break;
         case 'dots': save.dots = el.dataset.value === 'on'; persist(); applySettings(); showParent(); break;
-        case 'lang': if (el.dataset.value === 'zh' || el.dataset.value === 'en') { save.lang = el.dataset.value; persist(); i18n = createI18n(save.lang); applySettings(); showParent(); } break;
+        case 'lang': if (el.dataset.value === 'zh' || el.dataset.value === 'en') { const next = el.dataset.value; save.lang = undefined; persist(); i18n = createI18n(next); setSiteLang(next, 'game'); applySettings(); showParent(); } break;
         case 'reset': showResetConfirm(); break;
         case 'reset-yes': { services.resetProgress?.(); const keep = { lang: save.lang, tier: save.tier, voice: save.voice, dots: save.dots }; save = { ...emptySave(), ...keep }; persist(); services.storage.remove('daily'); showParent(); break; }
         default: return;

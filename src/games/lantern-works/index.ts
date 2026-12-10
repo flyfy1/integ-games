@@ -1,9 +1,10 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { dailyKey, dailySeed, dailyStorageKey, readDaily, recordDaily } from '../_shared/daily';
 import { resultLine, shareFeedback, shareResult } from '../_shared/resultLine';
 import { createAudio } from './audio';
 import { CHAPTERS, LEVELS, NIGHT_LEVEL, levelById, nextLevelId, nightTray } from './data/levels';
-import { createI18n, defaultLang, type Key, type Lang } from './i18n';
+import { createI18n, type Key, type Lang } from './i18n';
 import { DIAL_NAMES, PARTS, PART_ORDER, dialOptions } from './parts';
 import progressAdapter from './progress-adapter';
 import { createRenderer, type Tool, type ViewState } from './render/renderer';
@@ -67,7 +68,8 @@ export const lanternWorks: GameModule = {
   progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save: Save = loadSave(services.storage);
-    let i18n = createI18n(save.lang ?? defaultLang());
+    let i18n = createI18n(gameLang(save.lang));
+    if (siteLangChosen()) save.lang = null; // the site language has been chosen: an old in-game choice no longer counts
     const reducedNow = () => services.isReducedMotion || save.settings.reduced;
     const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
@@ -211,7 +213,7 @@ export const lanternWorks: GameModule = {
     }
 
     function setLang(lang: Lang) {
-      save.lang = lang; persist(); i18n = createI18n(lang); audio.ui();
+      save.lang = null; persist(); i18n = createI18n(lang); setSiteLang(lang, 'game'); audio.ui();
       if (play) { rebuildHud(); }
       if (screenName === 'title') titleScreen(); else if (screenName === 'map') mapScreen();
     }

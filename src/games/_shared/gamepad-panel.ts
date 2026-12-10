@@ -3,8 +3,9 @@ import type { GameStorage } from '../../core/game-types';
 import { actionsFor, gamepadProfiles, type BridgeControl, type BridgeProfile, type GamepadBridge } from './gamepad-bridge';
 import { createInput, type PadStatus } from './gamepad-kit';
 
-const zh = () => /^zh\b/i.test(navigator.language || '');
-export const tr = (en: string, cn: string) => (zh() ? cn : en);
+import { siteLang, tr } from '../../core/site-lang';
+const zh = () => siteLang() === 'zh';
+export { tr };
 
 const NAMES: Record<'ps' | 'xbox', Partial<Record<BridgeControl, string>>> = {
   ps: { south: '✕', east: '○', west: '□', north: '△', l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', select: 'Select', l3: 'L3', r3: 'R3' },

@@ -1,9 +1,11 @@
+import { siteLang } from '../../core/site-lang';
 /** Plus Pals interface text (English / 简体中文). Short and plain: the child plays from icons, the words are for the grown-up. */
 import type { Lang } from './types';
 
 export type { Lang };
 export const isLang = (v: unknown): v is Lang => v === 'en' || v === 'zh';
-export const defaultLang = (): Lang => (typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language || '') ? 'zh' : 'en');
+/** The site language (src/core/site-lang.ts): the page and the game speak the same one. */
+export const defaultLang = (): Lang => siteLang();
 
 const EN = {
   title: 'Plus Pals',

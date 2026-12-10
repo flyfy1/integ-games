@@ -1,4 +1,5 @@
 import type { GameModule, GameServices } from '../../core/game-types';
+import { siteLang } from '../../core/site-lang';
 import { createMobileControls } from '../_shared/mobile-controls';
 import { createInput, startLoop, type KeyboardMap, type PadState, type VirtualPad } from '../_shared/gamepad-kit';
 import { ARENAS, arenaById } from './arenas';
@@ -17,7 +18,7 @@ const KEYS: KeyboardMap[] = [
   { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', buttons: [['KeyF', 'Space'], 'KeyG', 'KeyR', [], [], [], [], [], 'KeyT', 'KeyP'] },
   { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', buttons: [['KeyK', 'Enter'], 'KeyL', 'Semicolon', [], [], [], [], [], 'Quote', 'KeyO'] }
 ];
-const zh = () => /^zh\b/i.test(navigator.language || '');
+const zh = () => siteLang() === 'zh';
 
 type Screen = 'menu' | 'tour' | 'card' | 'count' | 'fight' | 'ko' | 'result' | 'over';
 type MenuMode = Mode | 'tour';

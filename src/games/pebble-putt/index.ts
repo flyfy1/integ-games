@@ -1,7 +1,8 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createAudio } from './audio';
 import { GARDENS, HOLES, gardenOf, holeById } from './holes';
-import { createI18n, defaultLang, PLAYER_COLORS, PLAYER_NAMES, type Key, type Lang } from './i18n';
+import { createI18n, PLAYER_COLORS, PLAYER_NAMES, type Key, type Lang } from './i18n';
 import { BALL_R, DT, anyMoving, createWorld, height, simulateShot, step, strike, type SimEvent, type World } from './physics';
 import progressAdapter from './progress-adapter';
 import { acesFound, isUnlocked, loadSave, nextHole, recordHole, totalStars, writeSave, type Save, blankSave } from './save';
@@ -60,7 +61,8 @@ export const pebblePutt: GameModule = {
   progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save: Save = loadSave(services.storage);
-    let i18n = createI18n(save.lang ?? defaultLang());
+    let i18n = createI18n(gameLang(save.lang));
+    if (siteLangChosen()) save.lang = undefined; // the site language has been chosen: an old in-game choice no longer counts
     const t = (k: Key, v?: Record<string, string | number>) => i18n.t(k, v);
     const reducedNow = () => services.isReducedMotion || save.settings.reduced;
 
@@ -247,7 +249,7 @@ export const pebblePutt: GameModule = {
     }
 
     function setLang(lang: Lang) {
-      save.lang = lang; i18n = createI18n(lang); persist();
+      save.lang = undefined; i18n = createI18n(lang); persist(); setSiteLang(lang, 'game');
       loading.textContent = t('hud.loading');
       if (play) { buildHud(); showCaption(); } else if (screenName === 'map') mapScreen(); else if (screenName === 'party') partyScreen(); else if (screenName !== 'settings') titleScreen();
     }

@@ -1,11 +1,12 @@
 /**
  * Display text for Pocket Survivor in English and Chinese. The simulation only emits ids and English keys; everything
- * the player reads is picked here at draw time, following the arcade's `navigator.language` convention.
+ * the player reads is picked here at draw time, following the site language (src/core/site-lang.ts).
  */
 import { BOSS_NAMES, GENERALS, PASSIVE_CARDS, STAGES, WEAPON_CARDS, type BossVariant, type GeneralId, type PassiveId, type StageId, type WeaponId } from './data';
 import type { Card } from './sim';
+import { siteLang } from '../../core/site-lang';
 
-export const zh = () => /^zh\b/i.test(globalThis.navigator?.language || '');
+export const zh = () => siteLang() === 'zh';
 export const tr = (en: string, cn: string) => (zh() ? cn : en);
 
 export const itemName = (key: string, evolved = false): string => {

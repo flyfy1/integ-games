@@ -1,6 +1,7 @@
+import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameModule, GameServices } from '../../core/game-types';
 import { BUTTON_INDEX, createInput, createSound, startLoop, type ButtonName, type PadState } from '../_shared/gamepad-kit';
-import { defaultLang, isLang, t, type Key, type Lang, type SpokenKey } from './i18n';
+import { t, type Key, type Lang, type SpokenKey } from './i18n';
 import { dailyKey, dailyRandom, playedToday, readDaily, recordDaily } from '../_shared/daily';
 import progressAdapter from './progress-adapter';
 import { CARRY_LEVEL, COMBO_LEVELS, combosOpen, RACE_LEVEL, shortLevel, bestStars, DIFFICULTIES, DIFFICULTY_ICONS, isMastered, isOpen, journeyFrontier, levelStars, LEVELS, masteredCount, maxScore, PARTY_LEVEL, parseProgress, recordResult, starCount, STARS_PER_STICKER, starsFor, starsToNextSticker, stickerCount, STICKERS, totalScore, type Difficulty, type Level, type Progress } from './levels';
@@ -56,7 +57,8 @@ function mount(host: HTMLElement, services: GameServices) {
   const stored = services.storage.get<unknown>('lang', null);
   const storedProgress = services.storage.get<unknown>('progress', null);
   const storedMaps = services.storage.get<Record<string, number[]>>('button-maps', {});
-  let lang: Lang = isLang(stored) ? stored : defaultLang();
+  let lang: Lang = gameLang(stored);
+  if (siteLangChosen() && stored !== null) services.storage.remove('lang'); // the site language has been chosen: an old in-game choice no longer counts
   let progress: Progress = parseProgress(storedProgress);
   let difficulty = (DIFFICULTIES as readonly number[]).includes(services.storage.get('difficulty', 0)) ? services.storage.get<Difficulty>('difficulty', 0) : 0;
   const tr = (key: Key, params?: Record<string, string | number>) => t(lang, key, params);
@@ -322,7 +324,7 @@ function mount(host: HTMLElement, services: GameServices) {
     if (action === 'skip') skipLevel();
     if (action === 'setup') startCalibration();
     if (action === 'skip-button') advanceCalibration();
-    if (action === 'lang') { lang = lang === 'zh' ? 'en' : 'zh'; services.storage.set('lang', lang); renderBar(); }
+    if (action === 'lang') { lang = lang === 'zh' ? 'en' : 'zh'; services.storage.remove('lang'); setSiteLang(lang, 'game'); renderBar(); }
     canvas.focus({ preventScroll: true });
   }, { signal });
 

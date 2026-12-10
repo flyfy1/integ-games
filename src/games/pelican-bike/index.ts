@@ -1,4 +1,5 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
+import { siteLang } from '../../core/site-lang';
 import { createPelicanAudio } from './audio';
 import progressAdapter from './progress-adapter';
 import { HISCORE_KEY, LEGACY_KEY, legacyFrom, readBook, readHiScore, readLegacy, resumeStage, stageOpen, STAGES_KEY, STORM_KEY, stormOpen as stormOpenIn } from './save';
@@ -23,7 +24,7 @@ export function nextInCoast(id: number): number {
   const i = st.indexOf(id);
   return i >= 0 && i + 1 < st.length ? st[i + 1] : -1;
 }
-const zh = () => /^zh\b/i.test(navigator.language || '');
+const zh = () => siteLang() === 'zh';
 
 function clamp(v: number, a: number, b: number) { return v < a ? a : v > b ? b : v; }
 function lerp(a: number, b: number, t: number) { return a + (b - a) * t; }
