@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,14 +11,11 @@ import (
 
 func testServer(t *testing.T) *server {
 	t.Helper()
-	db, err := sql.Open("sqlite", t.TempDir()+"/games.db")
+	db, err := openDB(t.TempDir() + "/games.db")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := migrate(db); err != nil {
-		t.Fatal(err)
-	}
 	return &server{db: db}
 }
 

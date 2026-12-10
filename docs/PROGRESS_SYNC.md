@@ -95,6 +95,73 @@ backend change. At most 200 games per account. Rate: 60 PUTs per minute per user
 Bodies ≤ 512 KB. 401 without a valid session. CORS as the rest of the API. Timestamps from clients are clamped to
 "server now + 5 min" so a wrong clock cannot pin a key forever.
 
+## Clarifications (added with the backend; the rules above are unchanged)
+
+These settle what the text above leaves open. The server implements them and the shared fixture pins them, so the
+client must do the same.
+
+Merge ties and order:
+
+- "Plain code-unit comparison" is JavaScript's `<` on strings: UTF-16 code units. It is not UTF-8 byte order
+  (the two differ between a character above U+FFFF and one in U+E000–U+FFFF); the server compares the same way.
+- `kind` when both sides have the same `updatedAt`: the larger `kind` string (`mode` > `level` > `game`).
+- `best` when the sides disagree on `better` and have the same `updatedAt`: the side whose `better` is the larger
+  string (`low`) wins `best` and `better` together.
+- `resume` when both sides have the same `t`: the larger `unit` string.
+- `best` and `better` travel together. A record with `best` must have `better` (the server answers 400
+  otherwise); a `better` without `best` means nothing and is dropped.
+- The record merge is commutative and idempotent always, and associative as long as every copy of a unit agrees
+  on `better`. When copies disagree (the game changed its mind) the "newer side wins" rule depends on the order
+  of merging: a merged record keeps the larger `updatedAt` but not the age of its `best`. Example with
+  (best, better, updatedAt): a = (10, high, 1), b = (5, low, 2), c = (3, high, 3) gives 3 for (a·b)·c and 10 for
+  a·(b·c). It does no harm to the sync: every device merges the server's answer, and merging a result with any of
+  its inputs again changes nothing, so all devices end on what the server holds. Associativity tests on generated
+  data must give each unit one `better`.
+
+The fixture `tests/fixtures/progress-merge.json`: an array of `{ name, a, b, want }` where `want` is merge(a, b)
+and merge(b, a). `records` in `want` are sorted by `unit` (code-unit order); sort a merge result the same way
+before comparing, and compare `keys` as a map. The top-level `updatedAt` is 0 on all three and is not part of the
+merge. Every `a`, `b` and `want` is a body the API accepts unchanged.
+
+What the server accepts:
+
+- Counters and times (`epoch`, `status`, `stars`, `plays`, `firstClearedAt`, `updatedAt`, `t`) are integers;
+  `best` may be a fraction. A negative counter or time, or one too large to be an integer, is refused with 400.
+  `epoch` may be at most 2^53 − 1. A time later than server now + 5 min is stored as now + 5 min; it is not an
+  error.
+- `v` must be a string holding JSON text (what `JSON.stringify` returns); anything else is refused with 400. A key
+  entry has exactly one of `v` and `gone: true`.
+- A `unit` that breaks its rule (length or alphabet) is a malformed body: 400, like any field out of its range.
+  413 is for sizes and counts, and its body is `{ "error": string, "limit": name, "max": number }` with `limit`
+  one of `body_bytes`, `records_per_game`, `keys_per_game`, `key_name_chars`, `key_value_bytes`,
+  `keys_total_bytes`, `games_per_account`.
+- How the limits count: a key name in UTF-16 code units (`name.length`, may be 0); a value in UTF-8 bytes of `v`;
+  "all keys of a game" is the sum of the values' bytes; a `gone` entry counts as one of the 200 keys. The
+  per-game limits apply to the body and to the merged result that would be stored, so a push within the limits
+  can still be refused when the account already holds other records or keys of that game.
+- A unit that appears twice in one body is merged with itself by the record rules.
+- The rate limit is a fixed window of one minute per user starting at the user's first push; `Retry-After` is the
+  number of seconds until it ends.
+
+What the server answers and keeps:
+
+- `updatedAt` moves only when a push changes what is stored. A game whose merged state is empty at epoch 0 is not
+  stored and is not listed.
+- When the stored `epoch` is larger than the pushed one, the answer is the stored state and the device must
+  replace its own with it (records, keys and resume), as the merge rule says.
+- Tombstones: a `gone` key whose `t` is more than 90 days before server now is dropped from the merged result
+  (after it has done its work in that merge) and so from the answer. A device should drop its own that old as
+  well, or simply keep what the server answers. A device that was away longer than that and still holds the old
+  value will bring the key back.
+- The summary in `GET /api/progress` counts the game's `kind: 'level'` records when it has any, otherwise its
+  `kind: 'game'` records; `mode` records are never counted. `units` is how many are counted, `cleared` how many of
+  them have status 2, `stars` their sum, `lastUnit` the counted unit with the largest `updatedAt` (the larger
+  unit on a tie; `''` when nothing is counted). `resume` is left out when the game has none.
+- `DELETE` forgets what the server holds. A device that still has the game locally will upload it again with its
+  next push, so "forget" in the client must clear the local copy (on that device) as well; other devices that
+  still hold it will bring it back when they next sync. If a forget must stick across devices, it needs a rule
+  this contract does not have yet.
+
 ## Client
 
 - `src/core/progress.ts`: the types above, the pure merge (`mergeRecord`, `mergeGame`), validation and limits.

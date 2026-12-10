@@ -26,10 +26,11 @@ import (
 var validGames = map[string]bool{"merge-2048": true, "block-drop": true, "snake": true, "mines": true, "solitaire": true, "sudoku": true, "word-grid": true, "memory": true, "stack": true, "flap": true, "breakout": true, "invaders": true, "runner": true, "platformer": true, "drive": true, "fruit-merge": true, "bubble": true, "hex-puzzle": true, "knife": true, "arena": true, "ashfall": true}
 
 type server struct {
-	db     *sql.DB
-	auth   authConfig
-	rooms  *roomHub
-	puzzle *puzzleStats
+	db       *sql.DB
+	auth     authConfig
+	rooms    *roomHub
+	puzzle   *puzzleStats
+	progress *progressSync
 }
 type authConfig struct{ issuer, clientID, secret, callback, frontend string }
 type profile struct {
@@ -41,12 +42,8 @@ type contextKey string
 const userKey contextKey = "user"
 
 func main() {
-	dbPath := env("GAMES_DB_PATH", "games.db")
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := openDB(env("GAMES_DB_PATH", "games.db"))
 	if err != nil {
-		log.Fatal(err)
-	}
-	if err := migrate(db); err != nil {
 		log.Fatal(err)
 	}
 	s := &server{db: db, auth: authConfig{strings.TrimRight(env("INTEG_AUTH_ISSUER", "https://auth.integ.life"), "/"), os.Getenv("INTEG_AUTH_CLIENT_ID"), os.Getenv("INTEG_AUTH_CLIENT_SECRET"), os.Getenv("INTEG_AUTH_REDIRECT_URI"), env("GAMES_FRONTEND_URI", "https://games.integ.life/")}}
@@ -78,9 +75,30 @@ func (s *server) routes() http.Handler {
 	}
 	m.HandleFunc("POST /api/puzzle-stats", s.puzzleEvent)
 	m.HandleFunc("GET /api/puzzle-stats", s.puzzleSummary)
+	s.progressRoutes(m)
 	return security(m)
 }
 
+// openDB opens the database file and brings its schema up to date. Every pooled connection waits up to 5 s for
+// SQLite's write lock instead of failing at once (a progress push holds it for a whole merge) and enforces
+// foreign keys, so removing a user removes what hangs off it.
+func openDB(path string) (*sql.DB, error) {
+	sep := "?"
+	if strings.Contains(path, "?") { // a GAMES_DB_PATH that already carries options
+		sep = "&"
+	}
+	db, err := sql.Open("sqlite", path+sep+"_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	if err != nil {
+		return nil, err
+	}
+	if err := migrate(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// migrate only ever adds: CREATE ... IF NOT EXISTS, so it runs on every start and leaves existing rows alone.
 func migrate(db *sql.DB) error {
 	_, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL UNIQUE, email TEXT NOT NULL, display_name TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -88,7 +106,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT 
 CREATE TABLE IF NOT EXISTS scores(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, game_slug TEXT NOT NULL, best_score INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user_id, game_slug));
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS scores_rank ON scores(best_score DESC);
-` + puzzleSchema)
+` + puzzleSchema + progressSchema)
 	return err
 }
 
@@ -292,7 +310,7 @@ func security(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Last-Event-ID")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
