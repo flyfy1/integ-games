@@ -83,7 +83,9 @@ export function createGamepadPanel(host: HTMLElement, { slug, bridge, storage }:
   function close() { bridge.capture(null); listening = null; panel.hidden = true; }
   return {
     toggle() { if (panel.hidden) { render(); panel.hidden = false; } else close(); },
-    refresh(state: PadStatus) { panel.setAttribute('aria-label', tr('Controller settings', '手柄设置')); if (!panel.hidden && !listening && stateKey(state) !== last) render(state); },
+    refresh(state: PadStatus) { if (!panel.hidden && !listening && stateKey(state) !== last) render(state); },
+    /** The site language changed: say everything again in it. */
+    relabel() { panel.setAttribute('aria-label', tr('Controller settings', '手柄设置')); if (!panel.hidden && !listening) render(); },
     destroy() { bridge.capture(null); panel.remove(); }
   };
 }

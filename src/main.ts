@@ -621,6 +621,7 @@ function refreshPlayChrome(): void {
   setShareStatus('');
   syncVersusButton(game.slug);
   repaintGamepad?.();
+  gamepadPanel?.relabel();
 }
 
 function toggleShellPause() { if (paused) { if (!document.hidden) { controller?.resume(); togglePause(false); } } else pauseActiveGame(); }
