@@ -85,7 +85,12 @@ describe('result line', () => {
       Object.defineProperty(nav, 'share', { configurable: true, value: undefined });
       expect(await shareResult(line, track)).toBe('copied');
       expect(writes).toEqual([line.copy]);
-      expect(events).toEqual([['result_share', { game: 'merge-2048', method: 'share' }], ['result_share', { game: 'merge-2048', method: 'copy' }]]);
+      // the arcade's one share event (the shell's Share button sends the same name and params)
+      const params = (method: string) => ({ method, content_type: 'result', item_id: 'merge-2048', source: 'result' });
+      expect(events).toEqual([['share', params('native')], ['share', params('copy')]]);
+      Object.defineProperty(nav, 'clipboard', { configurable: true, value: undefined });
+      expect(await shareResult(line, track)).toBe('failed');
+      expect(events[2]).toEqual(['share', params('manual')]);
     } finally {
       for (const [key, desc] of Object.entries(original)) {
         if (desc) Object.defineProperty(nav, key, desc); else delete (nav as unknown as Record<string, unknown>)[key];

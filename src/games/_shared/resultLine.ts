@@ -94,17 +94,34 @@ export type ShareOutcome = 'shared' | 'copied' | 'cancelled' | 'failed';
 type Track = (name: string, params: Record<string, number | string>) => void;
 
 /**
+ * The one analytics event for every share in the arcade, from the shell's Share button (play bar or in-stage) and
+ * from a game's "share result": GA's recommended `share` event.
+ *   method        native (system share sheet) | copy (clipboard) | manual (neither worked: the text was shown to copy)
+ *   content_type  game (the game link) | room (a room invite link) | result (an end-of-round result line)
+ *   item_id       the game's slug
+ *   source        bar | stage (the shell's two buttons) | result (a game's result screen)
+ * A cancelled share sheet sends nothing.
+ */
+export const SHARE_EVENT = 'share';
+export type ShareMethod = 'native' | 'copy' | 'manual';
+export type ShareKind = 'game' | 'room' | 'result';
+export type ShareSource = 'bar' | 'stage' | 'result';
+export function shareEventParams(slug: string, method: ShareMethod, kind: ShareKind, source: ShareSource): Record<string, string> {
+  return { method, content_type: kind, item_id: slug, source };
+}
+
+/**
  * Web Share first, then the clipboard. A cancelled share sheet returns 'cancelled' and copies nothing. Reports
- * `result_share {game, method: share | copy | manual}` (nothing on cancel); call it straight from the click so the
- * share sheet keeps the user activation.
+ * `share {method: native | copy | manual, content_type: result, item_id: <slug>, source: result}` (nothing on
+ * cancel); call it straight from the click so the share sheet keeps the user activation.
  */
 export async function shareResult(result: ResultLine, track?: Track): Promise<ShareOutcome> {
   const nav = typeof navigator === 'undefined' ? undefined : navigator;
-  const report = (method: 'share' | 'copy' | 'manual') => { try { track?.('result_share', { game: result.slug, method }); } catch { /* analytics is optional */ } };
+  const report = (method: ShareMethod) => { try { track?.(SHARE_EVENT, shareEventParams(result.slug, method, 'result', 'result')); } catch { /* analytics is optional */ } };
   if (nav && typeof nav.share === 'function') {
     try {
       await nav.share({ title: result.title, text: result.text, url: result.url });
-      report('share');
+      report('native');
       return 'shared';
     } catch (error) {
       if ((error as { name?: string } | null)?.name === 'AbortError') return 'cancelled';
