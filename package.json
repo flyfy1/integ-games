@@ -17,7 +17,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@integ-life/ui": "file:vendor/integ-life-ui-0.8.2.tgz",
+    "@integ-life/ui": "file:vendor/integ-life-ui-0.8.3.tgz",
     "three": "^0.187.0",
     "vite-plugin-pwa": "^1.2.0"
   },
