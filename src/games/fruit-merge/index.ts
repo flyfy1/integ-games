@@ -2,7 +2,7 @@ import type { GameController, GameModule, GameServices } from '../../core/game-t
 import { makeKit } from '../arcade-kit';
 import { dailyKey, dailyRandom, readDaily, recordDaily } from '../_shared/daily';
 import { resultLine, shareButtonLabel, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
-import { tr } from '../_shared/gamepad-panel';
+import { siteLang, tr } from '../../core/site-lang';
 import { FRUITS } from './fruits';
 import { HELPER_CAP, JAR_PUZZLES, JAR_SKINS, MISSION_POOL, goalMet, jarStars, puzzleBudget, twoStarDrops, type FruitMode, type JarGoal, type Mission } from './modes';
 import progressAdapter from './progress-adapter';
@@ -198,7 +198,7 @@ export const fruitMerge: GameModule = {
         lostFor = 0; aimPointer = undefined; dropBuffer = 0;
         services.sound.play('fail');
         if (scoring()) k.score(world.score);
-        if (mode === 'daily' && !versus) { const rec = recordDaily(store, world.score, '', dayKey); todayBest = rec.scores[dayKey]; shareLine = resultLine('fruit-merge', { score: world.score, day: dayKey, streak: rec.streak, zh: /^zh\b/i.test(globalThis.navigator?.language || '') }); refreshBar(); }
+        if (mode === 'daily' && !versus) { const rec = recordDaily(store, world.score, '', dayKey); todayBest = rec.scores[dayKey]; shareLine = resultLine('fruit-merge', { score: world.score, day: dayKey, streak: rec.streak, zh: siteLang() === 'zh' }); refreshBar(); }
         if (mode === 'puzzle' && !versus) finishPuzzle(false);
       }
     };

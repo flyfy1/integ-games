@@ -1,3 +1,4 @@
+import { siteLang } from '../../core/site-lang';
 import type { GameModule, GameServices } from '../../core/game-types';
 import { best } from '../_shared/game-ui';
 import { dailyKey, dailyRandom, readDaily, recordDaily } from '../_shared/daily';
@@ -17,7 +18,7 @@ const CLEAR_MS = 300, CLEAR_MS_REDUCED = 150;
 /** Space is the hard-drop key, so a player mashing it at the end must not skip the result panel. */
 const RETRY_GUARD_MS = 300, RETRY_GUARD_SPACE_MS = 1100;
 
-const zh = () => /^zh\b/i.test(globalThis.navigator?.language || '');
+const zh = () => siteLang() === 'zh';
 const tr = (en: string, cn: string) => (zh() ? cn : en);
 const css = (element: HTMLElement, styles: Partial<CSSStyleDeclaration>) => Object.assign(element.style, styles);
 type Cue = Parameters<GameServices['sound']['play']>[0];

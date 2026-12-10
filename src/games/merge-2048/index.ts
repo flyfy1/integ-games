@@ -1,3 +1,4 @@
+import { siteLang } from '../../core/site-lang';
 import type { GameController, GameModule } from '../../core/game-types';
 import { dailyKey, dailySeed, readDaily, recordDaily } from '../_shared/daily';
 import { resultLine, shareButtonLabel, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
@@ -11,7 +12,7 @@ import { MOVE_PUZZLES, puzzleStars, twoStarMoves } from './puzzles';
 import { BEST_KEYS, BEST_TILE_KEY, MODE_ORDER, PUZZLE_STARS_KEY, puzzleOpen as isPuzzleOpen, readMode, readNumber, readPuzzleIndex, readPuzzleStars, type ModeId } from './save';
 
 /** English or Chinese, picked from the browser language like the other cabinets; evaluated at render time. */
-const zh = () => /^zh\b/i.test(globalThis.navigator?.language || '');
+const zh = () => siteLang() === 'zh';
 const tr = (en: string, cn: string) => (zh() ? cn : en);
 
 /** Each board keeps its own save and best; only the classic 4×4 keeps the original keys and reports to the leaderboard. */
