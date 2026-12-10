@@ -131,7 +131,7 @@ function applyPageMetadata(game?: GameCatalogEntry): void {
 
 function layout(content: string): string {
   const player = currentPlayer();
-  return `<integ-family-bar product="games" home-href="${href()}" default-theme="dark"><div data-il-actions>${player ? `<details class="game-account-menu"><summary class="il-control" aria-label="Account" title="Account"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></summary><div><strong>${escapeHTML(player.name)}</strong>${syncLineHTML()}<a class="il-control account-link" href="${href('?view=progress')}" data-route>${tr('My progress', '我的进度')}</a><button class="il-control" data-action="logout">Log out</button></div></details>` : '<button class="il-control" data-il-compact="account" aria-label="Log in" title="Log in" data-action="login">Log in</button>'}<button class="il-control" data-action="mute" aria-pressed="${shell.getMuted()}" aria-label="${shell.getMuted() ? 'Enable sound' : 'Mute sound'}">${shell.getMuted() ? '◌' : '♪'}</button></div></integ-family-bar><main class="app-shell">${loginError ? `<p class="auth-notice" role="alert">${escapeHTML(loginError)}</p>` : ''}${content}</main>`;
+  return `<integ-family-bar product="games" home-href="${href()}" default-theme="dark"><div data-il-actions>${player ? `<details class="game-account-menu"><summary class="il-control" aria-label="Account" title="Account"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></summary><div><strong>${escapeHTML(player.name)}</strong>${syncLineHTML()}<a class="il-control account-link" href="${href('?view=progress')}" data-route>${tr('My progress', '我的进度')}</a><button class="il-control" data-action="logout">${tr('Log out', '退出登录')}</button></div></details>` : '<button class="il-control" data-il-compact="account" aria-label="Log in" title="Log in" data-action="login">Log in</button>'}<button class="il-control" data-action="mute" aria-pressed="${shell.getMuted()}" aria-label="${shell.getMuted() ? 'Enable sound' : 'Mute sound'}">${shell.getMuted() ? '◌' : '♪'}</button></div></integ-family-bar><main class="app-shell">${loginError ? `<p class="auth-notice" role="alert">${escapeHTML(loginError)}</p>` : ''}${content}</main>`;
 }
 
 function home(): string {
@@ -313,12 +313,12 @@ function showProgressHint(): void {
   sync.hintShown();
 }
 /** The home page's Continue row: the games played most recently, with where the player is. Works signed out. */
-function continueRow(): string {
+function continueRow(keepHint = false): string {
   const played = [...progressView.values()].filter((summary) => summary.lastAt > 1 && findGame(summary.slug)).sort((a, b) => b.lastAt - a.lastAt).map((summary) => summary.slug);
   // Games played before progress was recorded (or with nothing recorded yet) follow, in the order the shell remembers.
   const recent = shell.recentlyPlayed().filter((slug) => !played.includes(slug) && findGame(slug) && isListed(slug));
   const games = [...played, ...recent].slice(0, 6).map((slug) => findGame(slug)!);
-  const hint = sync.hintDue() ? progressHintHTML() : '';
+  const hint = sync.hintDue() || keepHint ? progressHintHTML() : ''; // (a hint already on the page stays until it is dismissed)
   if (!games.length) return hint ? `<section class="section continue-section" data-continue>${hint}</section>` : '<span data-continue hidden></span>';
   const note = sync.signedIn() ? '' : `<p class="continue-note">${LOCAL_ONLY()}</p>`;
   return `<section class="section continue-section" data-continue><div class="section-heading"><div><h2>${tr('Continue', '继续玩')}</h2>${note}</div><a class="continue-more" href="${href('?view=progress')}" data-route>${tr('My progress', '我的进度')} <span aria-hidden="true">→</span></a></div>${hint}<div class="continue-row">${games.map((game) => {
@@ -355,7 +355,7 @@ function repaintProgress(): void {
   readProgressView();
   if (appRoot.querySelector('[data-progress-page]')) { paintProgressPage(); return; }
   const row = appRoot.querySelector('[data-continue]');
-  if (row) { row.outerHTML = continueRow(); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); }
+  if (row) { row.outerHTML = continueRow(!!row.querySelector('[data-progress-hint]')); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); }
 }
 async function forget(slug: string): Promise<void> {
   appRoot.querySelectorAll<HTMLButtonElement>('.progress-confirm button').forEach((button) => { button.disabled = true; });
@@ -576,5 +576,5 @@ window.addEventListener('online', () => sync.retryNow());
 // Another tab signed in or out: this page's data may be someone else's now. Start again (not under a game).
 window.addEventListener('storage', (event) => { if (event.key === sessionKey && !activeSlug) location.reload(); });
 void loadPlayer().then((player) => { sync.setUser(player); return render(); }).then(() => {
-  window.setTimeout(() => { void sync.syncAll().then(() => { if (!activeSlug) repaintProgress(); }); }, 400);
+  window.setTimeout(() => { if (sync.signedIn()) void sync.syncAll().then(() => { if (!activeSlug) repaintProgress(); }); }, 400);
 });

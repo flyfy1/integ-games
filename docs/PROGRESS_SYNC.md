@@ -217,7 +217,101 @@ type ProgressAdapter = {
   action. zh and en. No nagging: the sign-in hint appears once after a first cleared level and in the account
   menu, never as a modal over a game (many players are small children).
 
+## Client notes (added with the client; the API and the merge rules are unchanged)
+
+What `src/core/progress-sync.ts` does where the text above is silent. Each choice is the one that is safest for
+the player's data.
+
+Local store:
+
+- A key's stamp also holds a digest of the value. A value whose digest does not match (or that has no stamp
+  after the one-time stamping ran) was written by something else, such as a tab still running the old bundle: it
+  is treated as written now. Before the one-time stamping has run, an unstamped value counts as the fixed old
+  time (1).
+- A local write is always newer than what it replaces (`t` = max(now, previous `t` + 1)), so a clock that jumped
+  back cannot make a new save lose to its own older copy. Writing the same value again does not move its stamp
+  and pushes nothing.
+- Only `storage.remove()` makes a `gone` entry. A value that is simply missing (cleared by the browser, by hand)
+  is never reported as removed: the account's copy comes back instead. Removing a key that never existed makes no
+  entry. `gone` entries older than 90 days are dropped, as on the server.
+- When localStorage refuses a write (full, private mode), the game's value and its stamp stay as they were and
+  nothing throws. A local store that cannot be parsed reads as empty; the game's own values are untouched and an
+  adapter game's records are rebuilt from its save.
+- The first time an adapter reads a save that predates sync, its records get the fixed old time (1), not "now":
+  old progress does not pose as just played and does not trigger the sign-in hint.
+- The shell's remembered best scores (`shell` scope, `best:<slug>`) become each game's `kind: 'game'` record in
+  the same one-time pass, so they reach the account.
+
+Exchange:
+
+- Adapters live in `src/games/<slug>/progress-adapter.ts` (default export, also set as `module.progress`), so an
+  exchange away from the game's page (sign-in, page load) loads the adapter without the game. A game is never
+  pushed before the shell knows whether it has an adapter (its `deviceKeys` must be known first).
+- Page load while signed in: one `GET /api/progress` after the first paint, then only the games that have
+  unconfirmed local changes are pushed and only the games whose `updatedAt` changed are fetched, three at a time.
+  A game with nothing local is read with `GET`, not `PUT`.
+- The 2.5 s wait before mount counts from the moment the game's module is loaded. On a phone the exchange runs
+  while the start screen is up; a reply that arrives before the player taps is applied.
+- "Running" covers every tab of the browser: a reply for a game that is open in another tab is kept, not
+  applied. The claim is given up on `pagehide` and expires after 150 s without renewal (a crashed tab).
+- A reply kept for the next open is stored (`integ-games:ps1:p:<slug>`); nothing of it, records included, is
+  applied while the game runs. At the next open it is merged with the local copy, then the adapter absorbs.
+- After the adapter raised a save during an exchange, the raised save is pushed once more, and only once.
+- `keepalive` is used on `pagehide` / hidden only when the body is under 60 KB (browsers refuse larger keepalive
+  bodies); a larger one is sent as an ordinary request.
+- `resume` is not recorded for a game nobody has played. It is for the shell's display ("Plus Pals · 2-3"); a
+  game takes its own "continue" target from its save, which the adapter has raised.
+- Limits: a value over 64 KB, keys beyond the 200 newest, or the largest values beyond 256 KB in all are left
+  out of the push and stay on the device; everything else of the game still syncs. After a 413 the game is not
+  sent again until its body is smaller than the one refused (400/422: not again in this session). A missing
+  endpoint (404), a 5xx, a reply that is not JSON and a request that takes over 15 s all count as "offline":
+  retries wait 5 s, 10 s, 20 s … up to 5 min, and writes made meanwhile add no requests of their own. 429 waits
+  for `Retry-After` (60 s when absent, 10 min at most), then tries once.
+- The whole-game record: status "started" from the first real input of a round, `best` from `reportScore`,
+  `plays` from `reportEnd`, "cleared" only on exactly `reportComplete(1)` (many games pass a level number or a
+  fraction to `reportComplete`, which says nothing about the whole game).
+- Device keys the shell knows without an adapter: `seed` (every game), `button-maps` (Pad Pals),
+  `ashfall-save-probe` (Ashfall).
+
+Accounts:
+
+- After signing out, the data on the device still belongs to the account that was signed in. It stays playable,
+  and whatever is played as a guest after that goes to that account when it signs in again. Only a browser on
+  which nobody ever signed in holds true guest data (merged into the first account that signs in). Without this
+  rule a second account would inherit the first one's leftovers.
+- Setting an account's data aside copies first and removes the live copy only when every copy was written. When
+  there is no room, games the account already holds in full are let go (they come back from the server) and only
+  the unsynced ones are kept; when even that does not fit, nothing is moved, nothing is merged into the new
+  account, sync stays off for it on this browser, and the account menu says so. Device keys are not moved: they
+  belong to the device.
+- A tab that finds the live data handed to another account (a sign-in in another tab) stops writing its game's
+  saves and stops sending; the menu asks for a reload. The shell reloads such a tab by itself when no game is open.
+- A reply that arrives after the user changed (sign-out, another account, a 401) is dropped. A 401 ends the
+  session locally with no retry; local play goes on.
+
+Reset and forget:
+
+- `services.resetProgress()` starts the new epoch and drops the game's records, "continue" point and the shell's
+  remembered best; the game then clears its own keys. Keys the game does not clear stay, under the new epoch. The
+  push goes out 0.3 s later so it carries the cleared keys. Another device that played before it learned of the
+  reset loses that play at its next sync (the larger epoch replaces it entirely).
+- "Forget" and "Forget everything" in "My progress" do not use `DELETE` (a device that still held the game would
+  upload it again). Signed in, they are a reset: the local copy is cleared and a new, empty epoch is pushed, so
+  every other device replaces its copy at its next sync; if the account turns out to be at a later epoch, the
+  client goes one past it. "Forget everything" first asks `GET /api/progress` so that games only the account
+  holds are included, and does nothing when that fails. Signed out, only this device's copy is cleared and no
+  epoch is started: a guest must not be able to empty an account they sign in to later. The `DELETE` endpoints
+  stay for account data removal and are not called by the UI. A forgotten game leaves a row with an epoch and
+  nothing else on the server.
+
+Shell UI: the shell is English; new strings follow the one bilingual mechanism it already has (`tr(en, zh)` by
+`navigator.language`, as the controller panel and the share text do). The Continue row and "My progress" are
+built from this device's records only (the server's `summary` is not used), so they work signed out and cost no
+request; the old "Continue playing" rail is replaced, and games played before records existed still appear, from
+the shell's recent list. "My progress" is the home page with `?view=progress`.
+
 ## Privacy
 
 Only game progress is stored: unit ids, numbers, times and the game's own save keys. No free text from the player
-is added by this feature. `DELETE /api/progress` removes it all.
+is added by this feature. One game's own save does hold text the player typed (Shove Pond, `save.name`, at most 14
+characters): its adapter must keep that out of the synced keys. `DELETE /api/progress` removes it all.

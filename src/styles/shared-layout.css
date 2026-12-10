@@ -131,3 +131,5 @@ body { background:var(--il-bg); }
 .progress-forget-all { color:var(--il-muted); }
 .progress-signin { margin:22px 0 0; }
 @media (max-width:560px) { .progress-item { grid-template-columns:48px minmax(0,1fr); } .progress-actions { grid-column:1 / -1; } .progress-actions>* { flex:1; } }
+.progress-page .secondary-button,.progress-hint .secondary-button { background:var(--il-surface); border-color:var(--il-border); color:var(--il-text); }
+.progress-item .secondary-button { background:transparent; }
