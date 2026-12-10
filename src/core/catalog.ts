@@ -1,4 +1,4 @@
-import type { GameCatalogEntry, GameCategory, GameModule, GameModuleCategory, GameModuleLoader } from './game-types';
+import type { GameCatalogEntry, GameCategory, GameModule, GameModuleCategory, GameModuleLoader, ProgressAdapter } from './game-types';
 import rawCatalogRows from './catalog-data.json';
 
 type CatalogGame = GameCatalogEntry;
@@ -57,6 +57,14 @@ export async function loadGame(slug: string): Promise<GameModule> {
   const module = await loader();
   if (module.default.meta.slug !== slug) throw new Error(`Game module slug mismatch: ${slug}`);
   return module.default;
+}
+
+/** Level games keep their progress adapter in its own small file, so the shell can load it without the game. */
+const adapterLoaders = import.meta.glob<{ default: ProgressAdapter }>('../games/*/progress-adapter.ts');
+export function hasProgressAdapter(slug: string): boolean { return `../games/${slug}/progress-adapter.ts` in adapterLoaders; }
+export async function loadProgressAdapter(slug: string): Promise<ProgressAdapter | undefined> {
+  const loader = adapterLoaders[`../games/${slug}/progress-adapter.ts`];
+  return loader ? (await loader()).default : undefined;
 }
 
 export function findGame(slug: string): CatalogGame | undefined {

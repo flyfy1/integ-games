@@ -14,7 +14,11 @@ export function consumeLoginResult(): string | undefined {
   return error;
 }
 
-function token(): string | null { return localStorage.getItem(tokenKey); }
+function token(): string | null { try { return localStorage.getItem(tokenKey); } catch { return null; } }
+/** The session token account progress sends (src/core/progress-sync.ts), and what it does when the server says 401. */
+export const sessionKey = tokenKey;
+export function sessionToken(): string | null { return token(); }
+export function endSession(): void { try { localStorage.removeItem(tokenKey); } catch { /* nothing stored */ } player = undefined; }
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   const session = token();

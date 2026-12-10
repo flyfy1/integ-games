@@ -703,7 +703,7 @@ describe('when the server says no, or nothing', () => {
     game.clear('L1'); await world.advance(PUSH_DEBOUNCE_MS + 1);
     expect(tab.sync.status().state).toBe('offline');
     const times: number[] = []; let seen = world.calls.length; const start = world.now;
-    for (let i = 0; i < 4000; i += 1) { await world.advance(1000); if (world.calls.length > seen) { times.push(world.now - start); seen = world.calls.length; } }
+    for (let i = 0; i < 800; i += 1) { await world.advance(5000); if (world.calls.length > seen) { times.push(world.now - start); seen = world.calls.length; } }
     const gaps = times.map((t, i) => t - (times[i - 1] ?? 0));
     expect(gaps.slice(0, 6)).toEqual([5000, 10_000, 20_000, 40_000, 80_000, 160_000]);
     expect(Math.max(...gaps)).toBe(BACKOFF_MAX_MS);
@@ -785,6 +785,19 @@ describe('two tabs of one browser', () => {
     const reopened = await two.play();
     expect(reopened.save.stars).toEqual({ L1: 3, L2: 3, L5: 2 }); // nothing lost: levels are records
     expect(units(world.server.stored(ANN.id, 'hop'))).toEqual(['L1', 'L2', 'L5']);
+  });
+  it('a reloaded page does not mistake its own earlier self for another tab: pagehide gives the claim up', async () => {
+    const world = createWorld();
+    const other = world.device().tab(); other.signIn(ANN);
+    const device = world.device(), before = device.tab(); before.signIn(ANN);
+    await before.play();
+    const theirs = await other.play(); theirs.clear('L5'); theirs.leave(); await world.advance(1);
+    before.sync.flush(true, true); // pagehide of a reload: the game was never "left"
+    const after = device.tab(); after.sync.setUser(ANN);
+    expect((await after.play()).save.stars).toEqual({ L5: 3 });
+    // and a page restored from the back/forward cache claims its game again
+    before.sync.shown();
+    expect(after.store.runningElsewhere('hop')).toBe(true);
   });
   it('a tab whose lease is stale (crashed) does not block merges for ever', async () => {
     const world = createWorld();

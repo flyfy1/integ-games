@@ -6,7 +6,17 @@ const VERSION = 'v1';
 const keyFor = (scope: string, key: string) => `integ-games:${VERSION}:${scope}:${key}`;
 
 /** The store every game's saves go through: values stay where they always were, each write also gets a stamp. */
-export const progressStore = new ProgressStore();
+export const progressStore = new ProgressStore({ tab: tabId() });
+/** One id per browser tab, kept across reloads, so a reloaded page recognises its own "this game is open" mark. */
+function tabId(): string {
+  const fresh = Math.random().toString(36).slice(2, 10);
+  try {
+    const kept = sessionStorage.getItem('integ-games:tab');
+    if (kept) return kept;
+    sessionStorage.setItem('integ-games:tab', fresh);
+  } catch { /* no sessionStorage: a new id per page */ }
+  return fresh;
+}
 
 export function storageFor(scope: string): GameStorage {
   // A game's own storage: same keys and values, plus what account progress needs (src/core/progress-sync.ts).

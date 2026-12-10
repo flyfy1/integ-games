@@ -740,14 +740,21 @@ export class ProgressSync {
     this.notify();
   }
 
-  /** The page is being hidden or closed: send what the running game has, in a request that outlives the page. */
-  flush(keepalive = true): void {
+  /**
+   * The page is being hidden or closed: send what the running game has, in a request that outlives the page.
+   * `leaving` (pagehide: a reload, a navigation, a closed tab) also gives up this tab's claim on the game, so
+   * the page that comes next is not told the game is "running elsewhere".
+   */
+  flush(keepalive = true, leaving = false): void {
     for (const session of this.sessions.values()) {
       if (session.phase !== 'running') continue;
       this.refresh(session.slug, session.adapter);
       if (this.canSync() && this.store.isDirty(session.slug)) void this.syncGame(session.slug, keepalive);
+      if (leaving) this.store.dropLease(session.slug);
     }
   }
+  /** The page is shown again (it came back from the back/forward cache): the running game is claimed again. */
+  shown(): void { for (const session of this.sessions.values()) if (session.phase === 'running') this.store.touchLease(session.slug); }
   /** Push every game with unconfirmed changes and wait for it, but no longer than `capMs` (before signing out). */
   async flushAll(capMs: number): Promise<void> {
     if (!this.canSync()) return;
