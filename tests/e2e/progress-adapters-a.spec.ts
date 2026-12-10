@@ -83,7 +83,8 @@ test('Frost Glide: two levels cleared on one device are cleared on the other, wh
 
   // The second device: the shell knows where the player is before the game is opened, and the game agrees.
   await d.b.goto('/');
-  await expect(d.b.locator('[data-continue-card="frost-glide"]')).toContainText(third.id);
+  await expect(d.b.locator('[data-continue-card="frost-glide"]')).toContainText('1-3 · Turnabout'); // the level's own name, never its id
+  await expect(d.b.locator('[data-continue-card="frost-glide"]')).not.toContainText(third.id);
   const rootB = await openGame(d.b, 'frost-glide', '[data-frost-glide]');
   expect(await fg(d.b, (h) => h.code)).toBe('1-3');
   expect(await fg(d.b, (h) => h.open)).toEqual([1, 2, 3, 4, 5]);
@@ -203,6 +204,8 @@ test('Block Drop: a Dig puzzle solved on one device has its stars on the other, 
   await expect(rootA.locator('[data-mode-bar]')).toContainText('Dig 2');
   await expect.poll(() => cleared(d.server, 'block-drop'), SYNC).toEqual(['dig-1']);
   expect(unit(d.server, 'block-drop', 'dig-1')).toMatchObject({ kind: 'level', stars: 3 });
+  // "Next puzzle" was written after the clear: wait for the push that carries it (the page-load exchange may have sent the clear alone).
+  await expect.poll(() => d.server.stored(ANN.id, 'block-drop')?.keys['dig-index']?.v, SYNC).toBe('1');
 
   const rootB = await openGame(d.b, 'block-drop', ROOT);
   await expect(rootB.locator('[data-mode-bar]')).toContainText('Dig 2'); // where the first device stopped

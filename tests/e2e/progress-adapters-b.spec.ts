@@ -115,7 +115,7 @@ test('Shove Pond: lessons follow the account, and the frog name never leaves the
 
   // Device B continues at lesson 3 and has no name from the account.
   await b.goto('/');
-  await expect(b.locator('[data-continue-card="shove-pond"]')).toContainText('lesson-lead');
+  await expect(b.locator('[data-continue-card="shove-pond"]')).toContainText('Lesson 3'); // lesson-lead, in the game's words
   const rootB = await openGame(b, 'shove-pond', '[data-shove-pond]');
   await expect(rootB).toHaveAttribute('data-scene', 'lesson-3');
   expect(await b.evaluate((key) => localStorage.getItem(key), KEY('shove-pond', 'name'))).toBeNull();
@@ -130,7 +130,7 @@ test('Shove Pond: lessons follow the account, and the frog name never leaves the
 });
 
 test('Tank Clash: stars, the Hard crown and Continue follow the account', async ({ browser, baseURL }, testInfo) => {
-  const { a, b, cleared, close } = await twoDevices(browser, baseURL, testInfo);
+  const { a, b, records, cleared, close } = await twoDevices(browser, baseURL, testInfo);
   type Hook = { getState(): { stageIndex: number; difficulty: string; enemiesRemainingToSpawn: unknown[]; spawnWarnings: unknown[]; tanks: { team: number; alive: boolean }[] }; getScreen(): string; getCampaign(): { stars: number[]; crowns: boolean[]; resume: { stageIndex: number } | null }; startBattle(): void; setConfig(patch: Record<string, unknown>): void; step(frames?: number): void };
   const hook = <T>(page: Page, fn: (hook: Hook) => T) => page.evaluate(`(${fn.toString()})(globalThis.__tankClash)`) as Promise<T>;
   // Device A: start stage 1 on Hard, take the enemies away, and let the game end and record the stage itself.
@@ -146,11 +146,12 @@ test('Tank Clash: stars, the Hard crown and Continue follow the account', async 
   expect(await hook(a, (h) => h.getScreen())).toBe('results');
   const saved = await hook(a, (h) => h.getCampaign());
   expect(saved.stars[0]).toBeGreaterThan(0); expect(saved.crowns[0]).toBe(true); expect(saved.resume?.stageIndex).toBe(1);
-  await expect.poll(() => cleared('tank-clash'), { timeout: 10_000 }).toEqual(['stage-1', 'stage-1:hard']);
+  await expect.poll(() => cleared('tank-clash'), { timeout: 10_000 }).toEqual(['stage-1']);
+  expect(records('tank-clash').find((record) => record.unit === 'stage-1:hard')).toMatchObject({ kind: 'mode', status: 2 }); // the Hard crown is a flag, not a second level
 
   // Device B: the same stars and crown, the lobby on stage 2 with the same Continue.
   await b.goto('/');
-  await expect(b.locator('[data-continue-card="tank-clash"]')).toContainText('stage-2');
+  await expect(b.locator('[data-continue-card="tank-clash"]')).toContainText('Stage 2');
   const rootB = await openGame(b, 'tank-clash', '[data-tank-clash]');
   const there = await hook(b, (h) => h.getCampaign());
   expect(there.stars).toEqual(saved.stars); expect(there.crowns).toEqual(saved.crowns);
@@ -191,7 +192,7 @@ test('Pad Pals: stars and the open level follow the account', async ({ browser, 
 
   // Device B: the first level has its stars, the second is open and the cursor waits on it; one press starts it.
   await b.goto('/');
-  await expect(b.locator('[data-continue-card="pad-pals"]')).toContainText('two:0');
+  await expect(b.locator('[data-continue-card="pad-pals"]')).toContainText('Frog Pond'); // two:0
   await openGame(b, 'pad-pals', '[data-pad-pals] canvas');
   await tap(b); // title → map
   await expect.poll(async () => (await view(b)).screen).toBe('map');
@@ -206,7 +207,7 @@ test('Pad Pals: stars and the open level follow the account', async ({ browser, 
 
 test('Geo Quiz: the Journey and the atlas follow the account', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(90_000);
-  const { a, b, cleared, close } = await twoDevices(browser, baseURL, testInfo);
+  const { a, b, records, cleared, close } = await twoDevices(browser, baseURL, testInfo);
   // Device A really travels the first stop of Europe (a travel stop is cleared by finishing it, right or wrong).
   const rootA = await openGame(a, 'capital-quiz', '[data-cq]');
   await rootA.locator('[data-challenge="journey"]').click();
@@ -222,12 +223,13 @@ test('Geo Quiz: the Journey and the atlas follow the account', async ({ browser,
   const atlasLine = (root: typeof rootA) => root.locator('[data-mode] .cq-atlas small').allTextContents();
   const atlasA = await atlasLine(rootA);
   expect(atlasA).toHaveLength(4);
-  await expect.poll(() => cleared('capital-quiz').filter((unit) => !unit.includes(':')), { timeout: 10_000 }).toEqual(['europe-1']);
-  const collected = cleared('capital-quiz').filter((unit) => unit.includes(':'));
+  await expect.poll(() => cleared('capital-quiz'), { timeout: 10_000 }).toEqual(['europe-1']); // the levels are the Journey's stops
+  // ...and the atlas is a collection beside them: one mode record per country and kind.
+  const collected = records('capital-quiz').filter((record) => record.kind === 'mode' && record.status === 2 && record.unit.includes(':')).map((record) => record.unit).sort();
 
   // Device B: Europe shows its first stop done, the button goes to stop 2, and the atlas counts are the same.
   await b.goto('/');
-  await expect(b.locator('[data-continue-card="capital-quiz"]')).toContainText('europe-2');
+  await expect(b.locator('[data-continue-card="capital-quiz"]')).toContainText('Europe · Stop 2');
   const rootB = await openGame(b, 'capital-quiz', '[data-cq]');
   expect(await atlasLine(rootB)).toEqual(atlasA);
   expect(await b.evaluate((key) => { const atlas = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, string[]>; return Object.entries(atlas).flatMap(([kind, list]) => list.map((iso) => `${kind}:${iso}`)).sort(); }, KEY('capital-quiz', 'atlas'))).toEqual(collected);

@@ -3,7 +3,7 @@ import { accountCleared, accountKeys, accountRecords, openGame, signIn, stored, 
 
 /**
  * Pelican Pedal. Device A clears the first stage, device B (same account) opens the game on the next stage with
- * A's time, stars and ghost, clears that one, and A continues after it.
+ * A's time and stars (the ghost stays on A), clears that one, and A continues after it.
  *
  * The ride itself is not scripted (a platformer stage cannot be played blind): the stage is started with the
  * game's own start key, the rider is then put at the lighthouse through the game's play-test handle (`__sim`),
@@ -41,13 +41,16 @@ export default async function check({ a, b, server }: Devices, _testInfo: TestIn
   await clearShown(a, 37.5, 2);
   await expect.poll(() => accountCleared(server, SLUG), { timeout: 10_000 }).toEqual(['dawn-beach', 'dawn-beach:par']);
   expect(accountRecords(server, SLUG).find((record) => record.unit === 'dawn-beach')).toMatchObject({ kind: 'level', status: 2, stars: 2, best: 37.5, better: 'low' });
-  await expect.poll(() => accountKeys(server, SLUG)).toEqual(expect.arrayContaining(['ghost:0', 'hiscore', 'stages']));
+  await expect.poll(() => accountKeys(server, SLUG)).toEqual(expect.arrayContaining(['hiscore', 'stages']));
+  expect(accountKeys(server, SLUG).filter((name) => name.startsWith('ghost'))).toEqual([]); // the replay of the ride stays on the device it was ridden on
+  expect(await stored<{ time: number }>(a, SLUG, 'ghost:0')).toMatchObject({ v: 1, time: 37.5 });
+  expect(accountRecords(server, SLUG).find((record) => record.unit === 'dawn-beach:par')).toMatchObject({ kind: 'mode', status: 2 }); // a medal is a flag, not a level
   expect(accountKeys(server, SLUG)).not.toContain('legacyChain'); // this device's decision stays on it
   const first = await view(a);
 
   // ---- Device B, same account: the home page knows where to go on, and the game opens there with A's result.
   await signIn(b);
-  await expect(b.locator(`[data-continue-card="${SLUG}"]`)).toContainText('breezy-dunes');
+  await expect(b.locator(`[data-continue-card="${SLUG}"]`)).toContainText('1-2 · Breezy Dunes');
   await open(b);
   const second = await view(b);
   expect(second.sel).toBe(4); // Breezy Dunes, stage 1-2: the next one in play order
@@ -58,7 +61,7 @@ export default async function check({ a, b, server }: Devices, _testInfo: TestIn
   expect(second.hiScore).toBe(first.hiScore);
   expect(second.open).toEqual([true, false, false, false, true, ...Array(7).fill(false)]);
   expect(second.legacyChain).toBe(false); // not taken for a save from before the coasts
-  expect(await stored<{ time: number }>(b, SLUG, 'ghost:0')).toMatchObject({ v: 1, time: 37.5 }); // A's best ride came along
+  expect(await stored(b, SLUG, 'ghost:0')).toBeUndefined(); // the time, stars and medal came along; the ghost did not
 
   // ---- B rides on: Breezy Dunes. A, reopened, has both and continues at Rolling Tide.
   await clearShown(b, 61.2, 3);

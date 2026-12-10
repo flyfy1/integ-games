@@ -44,11 +44,11 @@ export default async function check({ a, b, server }: Devices, _testInfo: TestIn
   await expect.poll(() => accountCleared(server, SLUG), { timeout: 10_000 }).toEqual(['normal:1']);
   await expect.poll(() => accountKeys(server, SLUG), { timeout: 10_000 }).toEqual(['ashfall-campaign-v3-normal', 'ashfall-resume-v3-normal']); // never the write probe
   expect(accountRecords(server, SLUG).find((record) => record.unit === 'normal:2')).toMatchObject({ kind: 'level', status: 0 });
-  await expect(a.locator(`[data-continue-card="${SLUG}"]`)).toContainText('normal:2');
+  await expect(a.locator(`[data-continue-card="${SLUG}"]`)).toContainText('Level II'); // normal:2
 
   // ---- Device B, same account, never played: the home page knows, and the game continues the run.
   await signIn(b);
-  await expect(b.locator(`[data-continue-card="${SLUG}"]`)).toContainText('normal:2');
+  await expect(b.locator(`[data-continue-card="${SLUG}"]`)).toContainText('Level II');
   await openGame(b, SLUG, READY);
   await expect(b.locator('[data-level="1"]')).toContainText('CLEARED ✓');
   await expect(b.locator('[data-level="2"]')).toContainText('OPEN');
