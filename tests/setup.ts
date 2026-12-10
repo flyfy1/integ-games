@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
 
 const gradient = { addColorStop: () => undefined };
 const context = new Proxy({
@@ -28,3 +28,7 @@ if (!globalThis.localStorage) {
     clear: () => values.clear(), key: (index: number) => [...values.keys()][index] ?? null
   } });
 }
+
+// Every test starts with no site language chosen (src/core/site-lang.ts): the page and the games then follow
+// `navigator.language`, which is English in jsdom. A test that wants Chinese chooses it with `setSiteLang('zh')`.
+beforeEach(() => { try { localStorage.removeItem('integ-games:v1:shell:lang'); } catch { /* no storage */ } });
