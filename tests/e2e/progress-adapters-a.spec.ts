@@ -30,7 +30,7 @@ async function twoDevices(browser: Browser, baseURL: string | undefined, testInf
     await page.goto('/');
     await page.evaluate(() => localStorage.setItem('integ-games:session', 'mock-1'));
     await page.goto('/');
-    await expect(page.locator('.game-account-menu')).toBeVisible();
+    await expect(page.locator('integ-family-bar .il-account')).toBeVisible();
     contexts.push(context); pages.push(page);
   }
   return { server, a: pages[0], b: pages[1], errors, close: async () => { for (const context of contexts) await context.close(); } };

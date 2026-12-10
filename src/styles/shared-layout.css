@@ -21,11 +21,6 @@ body { background:var(--il-bg); }
 .game-stage:not(.is-immersive) .immersive-exit { display:none; }
 
 .il-family-bar [data-action="mute"] { width:44px; height:44px; padding:8px; border:0; background:transparent; }
-.game-account-menu { position:relative; }
-.game-account-menu summary { width:44px; height:44px; padding:8px; list-style:none; border:0; background:transparent; }
-.game-account-menu summary::-webkit-details-marker { display:none; }
-.game-account-menu>div { position:absolute; inset-inline-end:0; top:48px; z-index:25; min-width:180px; padding:16px; background:var(--il-surface); border:1px solid var(--il-border); border-radius:10px; box-shadow:0 12px 32px #0002; }
-.game-account-menu strong { display:block; overflow-wrap:anywhere; margin-bottom:12px; }
 
 /* Controller entry points: the home strip, the play-bar pill and its panel. */
 .pad-strip { display:flex; flex-wrap:wrap; align-items:center; gap:14px 18px; margin:44px 0 0; padding:16px 20px; border:2px solid #ffb547; border-radius:18px; background:#ffb5471f; }
@@ -90,8 +85,6 @@ body { background:var(--il-bg); }
 .sync-line[data-state="syncing"]::before { animation:sync-pulse 1s ease-in-out infinite alternate; }
 @keyframes sync-pulse { from { opacity:.35; } to { opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .sync-line[data-state="syncing"]::before { animation:none; } }
-.game-account-menu>div { min-width:230px; }
-.game-account-menu .account-link { display:flex; align-items:center; min-height:40px; margin-bottom:8px; text-decoration:none; }
 
 .continue-section .section-heading { align-items:center; }
 .continue-note { margin:4px 0 0; font-size:.85rem; color:var(--il-muted); }
@@ -137,21 +130,14 @@ body { background:var(--il-bg); }
 .progress-page .secondary-button,.progress-hint .secondary-button { background:var(--il-surface); border-color:var(--il-border); color:var(--il-text); }
 .progress-item .secondary-button { background:transparent; }
 
-/* The site language switch in the header: EN / 中文, the current one filled. 44px tall targets around a small pill. */
-.il-family-bar .site-lang { display:inline-flex; align-items:center; flex:none; height:44px; }
-.il-family-bar .site-lang button { display:inline-flex; align-items:center; height:44px; margin:0; padding:0; border:0; background:transparent; color:var(--il-muted); font:inherit; font-size:12px; font-weight:800; line-height:1; cursor:pointer; }
-.il-family-bar .site-lang button span { display:inline-flex; align-items:center; height:30px; padding:0 9px; border:1px solid var(--il-border); white-space:nowrap; }
-.il-family-bar .site-lang button:first-child span { border-radius:999px 0 0 999px; border-inline-end:0; }
-.il-family-bar .site-lang button:last-child span { border-radius:0 999px 999px 0; }
-.il-family-bar .site-lang button[aria-pressed="true"] span { background:var(--il-accent); border-color:var(--il-accent); color:var(--il-on-accent,#071712); }
-.il-family-bar .site-lang button:focus-visible { outline:none; }
-.il-family-bar .site-lang button:focus-visible span { outline:2px solid var(--il-focus,var(--il-accent)); outline-offset:2px; }
-
 /* The music control: a small menu in the header, and the same rows on the pause panel. */
 .game-music-menu { position:relative; flex:none; }
 .game-music-menu summary { display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0; list-style:none; cursor:pointer; }
 .game-music-menu summary::-webkit-details-marker { display:none; }
 .game-music-menu>div { position:absolute; inset-inline-end:0; top:48px; z-index:25; width:min(250px,calc(100vw - 24px)); padding:14px; background:var(--il-surface); border:1px solid var(--il-border); border-radius:10px; box-shadow:0 12px 32px #0002; }
+/* On phones the family bar's language and account controls sit right of the music button: the panel is pinned to the screen's right edge under the bar. */
+@media (max-width:700px) { .il-family-bar [data-action="mute"],.game-music-menu summary { width:40px; height:40px; } }
+@media (max-width:700px) { .game-music-menu>div { position:fixed; inset-inline-end:12px; top:calc(var(--integ-familybar-height, 48px) + 4px); } }
 [data-music-panel] { display:grid; gap:10px; font-size:14px; text-align:start; }
 [data-music-panel] .music-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 [data-music-panel] .music-name { font-weight:800; }

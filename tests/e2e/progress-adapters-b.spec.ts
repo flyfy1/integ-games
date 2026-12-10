@@ -36,7 +36,7 @@ async function twoDevices(browser: Browser, baseURL: string | undefined, testInf
     await page.goto('/');
     await page.evaluate(() => localStorage.setItem('integ-games:session', 'mock-1'));
     await page.goto('/');
-    await expect(page.locator('.game-account-menu')).toBeVisible();
+    await expect(page.locator('integ-family-bar .il-account')).toBeVisible();
     pages.push(page);
   }
   const records = (slug: string) => server.stored(ANN.id, slug)?.records ?? [];

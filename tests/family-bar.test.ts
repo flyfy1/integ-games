@@ -23,8 +23,8 @@ describe('shared family bar host integration', () => {
     expect(onMute).toHaveBeenCalledOnce();
     expect(bar.querySelector('[data-il-switch]')?.getAttribute('aria-label')).toBe('切换产品');
     const links = [...bar.querySelectorAll('.il-product-list a')];
-    // integ-ui 0.6.4 registry: 9 products (Investment, Family Daily and Things removed).
-    expect(links).toHaveLength(9);
+    // integ-ui 0.8.1 registry: every public product, 18 (Investment, Family Daily and Things stay out).
+    expect(links).toHaveLength(18);
     expect(links.some(link => link.getAttribute('href') === 'https://family.integ.life/')).toBe(false);
     expect(links.some(link => link.getAttribute('href') === 'https://things.integ.life/')).toBe(false);
     expect(links.every(link => link.querySelector('img')?.getAttribute('src')?.startsWith('data:image/svg+xml,'))).toBe(true);
@@ -37,7 +37,7 @@ describe('shared family bar host integration', () => {
     bar.setAttribute('product', 'games');
     bar.setAttribute('home-href', '/');
     document.body.append(bar);
-    expect(bar.querySelector('.il-family-bar')?.getAttribute('data-ui-version')).toBe('0.7.0');
+    expect(bar.querySelector('.il-family-bar')?.getAttribute('data-ui-version')).toBe('0.8.1');
     const wordmark = bar.querySelector<HTMLAnchorElement>('a.il-wordmark[data-il-home]')!;
     expect(wordmark.getAttribute('href')).toBe('/');
     const onHome = vi.fn((event: Event) => event.preventDefault());
@@ -46,6 +46,32 @@ describe('shared family bar host integration', () => {
     document.removeEventListener('il-home', onHome, true);
     expect(onHome).toHaveBeenCalledOnce();
     expect(bar.querySelector('.il-switch')?.tagName).toBe('BUTTON');
+  });
+
+  it('one shell (integ-ui 0.8): language and Sign in signed out, one avatar menu signed in, host actions kept', () => {
+    type Bar = HTMLElement & { language: unknown; account: unknown; signIn: unknown };
+    const bar = document.createElement('integ-family-bar') as Bar;
+    bar.setAttribute('product', 'games');
+    bar.innerHTML = '<div data-il-actions><button data-action="mute">♪</button><details data-music-menu><summary>♫</summary></details></div>';
+    document.body.append(bar);
+    const onLang = vi.fn(), onSignIn = vi.fn(), onSignOut = vi.fn();
+    bar.language = { value: 'en', options: [{ value: 'en', label: 'English' }, { value: 'zh', label: '中文' }], onChange: onLang };
+    bar.signIn = { label: 'Log in', onClick: onSignIn };
+    const language = bar.querySelector<HTMLSelectElement>('.il-bar-actions select[data-il-language]')!;
+    language.value = 'zh';
+    language.dispatchEvent(new Event('change'));
+    expect(onLang).toHaveBeenCalledWith('zh', expect.objectContaining({ value: 'zh' }));
+    bar.querySelector<HTMLButtonElement>('.il-signin')!.click();
+    expect(onSignIn).toHaveBeenCalledOnce();
+    bar.signIn = null;
+    bar.account = { name: 'Ann', items: [{ label: 'My progress', href: '/?view=progress' }], onSignOut };
+    expect(bar.querySelector('.il-family-bar')?.hasAttribute('data-il-signed-in')).toBe(true);
+    expect(bar.querySelector('.il-bar-actions [data-il-language]')).toBeNull();
+    expect(bar.querySelector('.il-menu [data-il-language]')).not.toBeNull();
+    expect(bar.querySelector('.il-menu')?.textContent).toContain('My progress');
+    expect(bar.querySelectorAll('[data-il-actions] > [data-action="mute"], [data-il-actions] > [data-music-menu]')).toHaveLength(2);
+    bar.querySelector<HTMLButtonElement>('[data-il-signout]')!.click();
+    expect(onSignOut).toHaveBeenCalledOnce();
   });
 
   it('keeps a chosen theme across route remounts while respecting the game default', () => {

@@ -141,13 +141,27 @@ function applyPageMetadata(game?: GameCatalogEntry): void {
   setMetaContent('meta[name="twitter:image"]', image);
 }
 
+/**
+ * The shared @integ-life/ui family bar. The sound and music buttons are the bar's two host actions (DOM children of
+ * data-il-actions, so their click handlers and the music panel stay as they are); language and the account (avatar
+ * menu when signed in, Sign in otherwise) are the bar's own controls, set as properties by wireFamilyBar().
+ */
 function layout(content: string): string {
-  const player = currentPlayer();
-  const lang = siteLang();
-  const langButton = (value: 'en' | 'zh', label: string, name: string) => `<button type="button" data-action="site-lang" data-lang="${value}" lang="${value === 'zh' ? 'zh-CN' : 'en'}" aria-pressed="${lang === value}" aria-label="${name}" title="${name}"><span>${label}</span></button>`;
-  const langSwitch = `<div class="site-lang" role="group" aria-label="${tr('Language', '语言')}" data-site-lang>${langButton('en', 'EN', tr('English', '英文'))}${langButton('zh', '中文', tr('Chinese', '中文'))}</div>`;
-  return `<integ-family-bar product="games" locale="${lang}" home-href="${href()}" default-theme="dark"><div data-il-actions>${langSwitch}${player ? `<details class="game-account-menu"><summary class="il-control" aria-label="${tr('Account', '账号')}" title="${tr('Account', '账号')}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></summary><div><strong>${escapeHTML(player.name)}</strong>${syncLineHTML()}<a class="il-control account-link" href="${href('?view=progress')}" data-route>${tr('My progress', '我的进度')}</a><button class="il-control" data-action="logout">${tr('Log out', '退出登录')}</button></div></details>` : `<button class="il-control" data-il-compact="account" aria-label="${tr('Log in', '登录')}" title="${tr('Log in', '登录')}" data-action="login">${tr('Log in', '登录')}</button>`}<button class="il-control" data-action="mute" aria-pressed="${shell.getMuted()}" aria-label="${muteLabel()}" title="${muteLabel()}">${shell.getMuted() ? '◌' : '♪'}</button><details class="game-music-menu" data-music-menu><summary class="il-control" aria-label="${tr('Music', '音乐')}" title="${tr('Music', '音乐')}">♫</summary><div data-music-panel>${musicPanelHTML()}</div></details></div></integ-family-bar><main class="app-shell">${loginError ? `<p class="auth-notice" role="alert">${escapeHTML(loginErrorText(loginError))}</p>` : ''}${content}</main>`;
+  return `<integ-family-bar product="games" locale="${siteLang()}" home-href="${href()}" default-theme="dark"><div data-il-actions><button class="il-control" data-action="mute" aria-pressed="${shell.getMuted()}" aria-label="${muteLabel()}" title="${muteLabel()}">${shell.getMuted() ? '◌' : '♪'}</button><details class="game-music-menu" data-music-menu><summary class="il-control" aria-label="${tr('Music', '音乐')}" title="${tr('Music', '音乐')}">♫</summary><div data-music-panel>${musicPanelHTML()}</div></details></div></integ-family-bar><main class="app-shell">${loginError ? `<p class="auth-notice" role="alert">${escapeHTML(loginErrorText(loginError))}</p>` : ''}${content}</main>`;
 }
+type FamilyBarElement = HTMLElement & { language: unknown; account: unknown; signIn: unknown };
+/** Give the family bar its language, account and sign-in. Called after every render that puts a new bar in the page. */
+function wireFamilyBar(): void {
+  const bar = appRoot.querySelector<FamilyBarElement>('integ-family-bar');
+  if (!bar) return;
+  if (!customElements.get('integ-family-bar')) { void customElements.whenDefined('integ-family-bar').then(wireFamilyBar); return; }
+  const player = currentPlayer();
+  bar.language = { value: siteLang(), options: [{ value: 'en', label: 'English' }, { value: 'zh', label: '中文' }], onChange: (value: string) => { if (isSiteLang(value)) setSiteLang(value); } };
+  bar.account = player ? { name: player.name, items: [{ label: tr('My progress', '我的进度'), href: href('?view=progress'), onSelect: () => navigate('/?view=progress') }], signOutLabel: tr('Log out', '退出登录'), onSignOut: signOut } : null;
+  bar.signIn = player ? null : { label: tr('Log in', '登录'), onClick: login };
+}
+/** Signing out: what has not reached the account yet is sent first (briefly); it stays on the device either way. */
+function signOut(): void { void sync.flushAll(1500).then(() => logout()).catch(() => undefined).then(() => { sync.setUser(undefined); return render(); }); }
 
 /**
  * The music control, in the header menu and on the pause panel: on/off, three volumes, and one line that says what
@@ -293,9 +307,10 @@ async function exitImmersive(): Promise<void> {
 
 async function gamePage(slug: string, token: number): Promise<void> {
   const game = findGame(slug);
-  if (!game) { appRoot.innerHTML = layout(notFound()); return; }
+  if (!game) { appRoot.innerHTML = layout(notFound()); wireFamilyBar(); return; }
   activeSlug = slug;
   appRoot.innerHTML = layout(playPageHTML(game));
+  wireFamilyBar();
   setGameActions(false);
   showProgressHint();
   const stage = appRoot.querySelector<HTMLElement>('[data-stage]');
@@ -493,9 +508,9 @@ async function render(): Promise<void> {
   const token = ++viewToken;
   syncDocumentLang();
   const current = route();
-  if (current === '/' || current === '') { applyPageMetadata(); appRoot.innerHTML = home(); const pond = appRoot.querySelector<HTMLElement>('[data-hero-pond]'); if (pond) disposeHero = mountHomePond(pond); void hydrateLeaderboard(); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); nameUnits(); if (location.hash === '#toys') appRoot.querySelector('#toys')?.scrollIntoView(); }
+  if (current === '/' || current === '') { applyPageMetadata(); appRoot.innerHTML = home(); wireFamilyBar(); const pond = appRoot.querySelector<HTMLElement>('[data-hero-pond]'); if (pond) disposeHero = mountHomePond(pond); void hydrateLeaderboard(); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); nameUnits(); if (location.hash === '#toys') appRoot.querySelector('#toys')?.scrollIntoView(); }
   else if (current.startsWith('/play/')) { const slug = decodeURIComponent(current.slice('/play/'.length)); applyPageMetadata(findGame(slug)); await gamePage(slug, token); }
-  else { applyPageMetadata(); appRoot.innerHTML = layout(notFound()); }
+  else { applyPageMetadata(); appRoot.innerHTML = layout(notFound()); wireFamilyBar(); }
   showUpdatePrompt();
 }
 
@@ -520,11 +535,8 @@ document.addEventListener('click', (event) => {
   }
   if (action === 'music-toggle') music.setEnabled(!music.enabled);
   if (action === 'music-volume') { const value = target.dataset.volume; if ((MUSIC_VOLUMES as readonly string[]).includes(value ?? '')) music.setVolume(value as MusicVolume); }
-  if (action === 'site-lang' && isSiteLang(target.dataset.lang)) setSiteLang(target.dataset.lang);
   if (action === 'update' && !activeSlug && updateReady) void updateSW(true);
   if (action === 'login') login();
-  // Signing out: what has not reached the account yet is sent first (briefly); it stays on the device either way.
-  if (action === 'logout') { void sync.flushAll(1500).then(() => logout()).catch(() => undefined).then(() => { sync.setUser(undefined); return render(); }); }
   if (action === 'hint-dismiss') { sync.hintShown(); target.closest('[data-progress-hint]')?.remove(); }
   if (action === 'forget' || action === 'forget-all') { forgetAsk = action === 'forget-all' ? '*' : target.dataset.slug; forgetFailed = false; paintProgressPage(); }
   if (action === 'forget-no') { forgetAsk = undefined; forgetFailed = false; paintProgressPage(); }
@@ -665,7 +677,7 @@ function refreshPlayChrome(): void {
   const fresh = document.createElement('div');
   fresh.innerHTML = layout(playPageHTML(game));
   const bar = appRoot.querySelector('integ-family-bar'), freshBar = fresh.querySelector('integ-family-bar');
-  if (bar && freshBar) bar.replaceWith(freshBar);
+  if (bar && freshBar) { bar.replaceWith(freshBar); wireFamilyBar(); }
   for (const selector of ['.breadcrumb', '.play-actions [data-action=fullscreen]', '.play-actions [data-action=share]', '.play-actions [data-action=help]', '.play-actions [data-action=restart]', '.play-actions [data-action=pause]', '.game-title', '.play-page > [data-share-fallback]', '[data-help]', '.related']) {
     const live = appRoot.querySelector<HTMLElement>(selector), next = fresh.querySelector<HTMLElement>(selector);
     if (!live || !next) continue;

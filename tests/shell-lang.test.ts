@@ -7,12 +7,12 @@ vi.mock('virtual:pwa-register', () => ({ registerSW: (options: { onNeedRefresh?:
 /**
  * The page shell in both languages (src/main.ts, rendered for real in jsdom). The guard: with the site language on
  * 中文 no text the shell shows, and no aria-label / title / placeholder / alt it sets, may be Latin letters without
- * any Chinese (apart from the short allow-list); with it on EN, nothing may contain Chinese (apart from the "中文"
- * choice of the language switch). So an English-only string added to the shell fails here.
+ * any Chinese (apart from the short allow-list); with it on EN, nothing may contain Chinese. (The language select is
+ * the family bar's own, so it is not checked here.) So an English-only string added to the shell fails here.
  */
 const HAN = /[㐀-鿿]/, LATIN = /[A-Za-z]/;
-/** Brand names, the switch's own "EN", and what a player typed (their name). Nothing else. */
-const ALLOWED_IN_ZH = new Set(['Integ Games', 'EN']);
+/** Brand names and what a player typed (their name). Nothing else. */
+const ALLOWED_IN_ZH = new Set(['Integ Games']);
 const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
 /** The signed-in player and the leaderboard: names people typed, in the language of the page under test. */
 let people: [string, string] = ['Ann', 'Ben'];
@@ -44,7 +44,7 @@ function strings(root: ParentNode): string[] {
 }
 const englishLeftovers = (root: ParentNode) => [...new Set(strings(root).filter((text) => LATIN.test(text) && !HAN.test(text) && !ALLOWED_IN_ZH.has(text)))];
 /** English text that quotes Chinese on purpose: the Keep Cool fan toy shows the characters 莫生 when half open. */
-const ALLOWED_IN_EN = new Set(['中文', "Fan away the relatives' questions. Half open says 莫生"]);
+const ALLOWED_IN_EN = new Set(["Fan away the relatives' questions. Half open says 莫生"]);
 const chineseLeftovers = (root: ParentNode) => [...new Set(strings(root).filter((text) => HAN.test(text) && !ALLOWED_IN_EN.has(text)))];
 
 const flush = async (turns = 12) => { for (let i = 0; i < turns; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
@@ -102,6 +102,9 @@ async function boot({ lang, browser = 'en-US', path = '/', signedIn = false, wid
   if (path.startsWith('/play/')) await waitFor(width < 900 ? '.start-screen' : '[data-stage]:not([aria-busy])');
 }
 const click = async (selector: string) => { app().querySelector<HTMLElement>(selector)!.click(); await flush(); };
+/** The family bar's language select (@integ-life/ui 0.8.0): in the bar signed out, in the avatar menu signed in. */
+const langSelect = () => app().querySelector<HTMLSelectElement>('integ-family-bar select[data-il-language]');
+const chooseLang = async (value: 'en' | 'zh') => { const select = langSelect()!; select.value = value; select.dispatchEvent(new Event('change')); await flush(); };
 
 beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
 afterEach(() => { announceUpdate = false; dropListeners(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); history.replaceState({}, '', '/'); localStorage.clear(); });
@@ -124,9 +127,10 @@ describe('the page in English (the default for a browser that is not Chinese)', 
     expect(text('.leaderboard li')).toContain('3 games');
     expect(text('#toys-title')).toBe('Stress-relief toys');
     expect(app().querySelectorAll('.toy-link')).toHaveLength(36);
-    expect(app().querySelector('[data-action=login]')?.getAttribute('aria-label')).toBe('Log in');
+    expect(text('integ-family-bar .il-signin')).toBe('Log in');
     expect(app().querySelector('[data-action=mute]')?.getAttribute('aria-label')).toBe('Mute sound');
-    expect([...app().querySelectorAll('[data-site-lang] button')].map((b) => `${b.textContent}:${b.getAttribute('aria-pressed')}`)).toEqual(['EN:true', '中文:false']);
+    expect(langSelect()?.value).toBe('en');
+    expect([...langSelect()!.options].map((option) => option.textContent)).toEqual(['English', '中文']);
     expect(document.title).toBe('Integ Games');
     expect(chineseLeftovers(app())).toEqual([]);
   });
@@ -152,8 +156,8 @@ describe('the page in English (the default for a browser that is not Chinese)', 
     expect(chineseLeftovers(app())).toEqual([]);
     await boot({ path: '/?view=progress', signedIn: true, seed: { 'integ-games:v1:shell:best:merge-2048': '512' } });
     expect(text('[data-progress-page] h1')).toBe('My progress');
-    expect(text('.game-account-menu .account-link')).toBe('My progress');
-    expect(text('[data-action=logout]')).toBe('Log out');
+    expect(text('integ-family-bar .il-menu [data-il-item-index]')).toBe('My progress');
+    expect(text('integ-family-bar [data-il-signout]')).toBe('Log out');
     expect(chineseLeftovers(app())).toEqual([]);
     await boot({ path: '/nowhere' });
     expect(text('.not-found')).toBe('404 That cabinet is elsewhere. Back to arcade');
@@ -166,7 +170,7 @@ describe('the page in Chinese', () => {
     await boot({ browser: 'zh-CN' });
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(text('.hero .eyebrow')).toBe('小游戏，认真做');
-    expect([...app().querySelectorAll('[data-site-lang] button')].map((b) => `${b.textContent}:${b.getAttribute('aria-pressed')}`)).toEqual(['EN:false', '中文:true']);
+    expect(langSelect()?.value).toBe('zh');
   });
   it('renders the home page in Chinese: nothing English is left', async () => {
     await boot({ lang: 'zh' });
@@ -225,10 +229,12 @@ describe('the page in Chinese', () => {
   });
   it('the account menu and My progress, with something to forget', async () => {
     await boot({ lang: 'zh', path: '/?view=progress', signedIn: true, seed: { 'integ-games:v1:shell:best:merge-2048': '512' } });
-    expect(text('.game-account-menu strong')).toBe('小安');
-    expect(text('.game-account-menu .account-link')).toBe('我的进度');
-    expect(text('[data-action=logout]')).toBe('退出登录');
-    expect(app().querySelector('.game-account-menu summary')?.getAttribute('aria-label')).toBe('账号');
+    expect(app().querySelector('integ-family-bar .il-family-bar')?.hasAttribute('data-il-signed-in')).toBe(true);
+    expect(text('integ-family-bar .il-menu-who strong')).toBe('小安');
+    expect(text('integ-family-bar .il-menu [data-il-item-index]')).toBe('我的进度');
+    expect(text('integ-family-bar [data-il-signout]')).toBe('退出登录');
+    expect(app().querySelector('integ-family-bar .il-bar-actions [data-il-language]')).toBeNull(); // language is in the avatar menu
+    expect(app().querySelector('integ-family-bar .il-menu [data-il-language]')).not.toBeNull();
     expect(text('[data-progress-page] h1')).toBe('我的进度');
     expect(text('[data-progress-item] strong')).toBe('合成 2048');
     expect(englishLeftovers(app())).toEqual([]);
@@ -243,7 +249,7 @@ describe('the page in Chinese', () => {
   it('My progress with nothing in it, signed out, and the home page Continue row', async () => {
     await boot({ lang: 'zh', path: '/?view=progress' });
     expect(text('[data-progress-page] .empty-state h3')).toBe('这里还是空的。');
-    expect(app().querySelector('[data-action=login][data-il-compact]')?.getAttribute('aria-label')).toBe('登录');
+    expect(text('integ-family-bar .il-signin')).toBe('登录');
     expect(englishLeftovers(app())).toEqual([]);
     await boot({ lang: 'zh', seed: { 'integ-games:v1:shell:recent': '["merge-2048"]' } });
     expect(text('[data-continue] h2')).toBe('继续玩');
@@ -260,20 +266,21 @@ describe('the page in Chinese', () => {
 describe('switching in the header', () => {
   it('re-renders the page in place and remembers the choice', async () => {
     await boot();
-    await click('[data-site-lang] [data-lang=zh]');
+    await chooseLang('zh');
     expect(text('.hero .eyebrow')).toBe('小游戏，认真做');
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(localStorage.getItem('integ-games:v1:shell:lang')).toBe('"zh"');
-    expect(app().querySelector('[data-site-lang] [data-lang=zh]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(langSelect()?.value).toBe('zh');
+    expect(app().querySelector('integ-family-bar')?.getAttribute('locale')).toBe('zh');
     expect(englishLeftovers(app()).filter((value) => !people.includes(value))).toEqual([]); // (the leaderboard's names are people's)
-    await click('[data-site-lang] [data-lang=en]');
+    await chooseLang('en');
     expect(text('.hero .eyebrow')).toBe('Small games, properly made');
     expect(chineseLeftovers(app())).toEqual([]);
   });
   it('mounts the open game again in the new language', async () => {
     await boot({ path: '/play/capital-quiz/' });
     expect(text('[data-stage] .cq-mode strong')).toBe('Guess the capital');
-    await click('[data-site-lang] [data-lang=zh]');
+    await chooseLang('zh');
     expect(text('.game-title h1')).toBe('地理问答');
     expect(text('[data-stage] .cq-mode strong')).toBe('猜首都');
     expect(englishLeftovers(app())).toEqual([]);
@@ -287,7 +294,7 @@ describe('switching in the header', () => {
     expect(text('.game-title h1')).toBe('地理问答');
     expect(text('.play-actions [data-action=help]')).toBe('玩法');
     expect(text('[data-overlay]')).toMatch(/^已暂停 继续 重新开始 音乐 开 小 中 大 /);
-    expect(app().querySelector('[data-site-lang] [data-lang=zh]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(langSelect()?.value).toBe('zh');
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(englishLeftovers(app())).toEqual([]);
   });

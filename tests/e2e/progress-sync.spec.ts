@@ -20,7 +20,13 @@ async function device(context: BrowserContext, server: MockProgressServer): Prom
 async function signIn(page: Page, token: string) {
   await page.evaluate((value) => localStorage.setItem('integ-games:session', value), token);
   await page.goto('/');
-  await expect(page.locator('.game-account-menu')).toBeVisible();
+  await expect(page.locator('integ-family-bar .il-account')).toBeVisible();
+}
+/** Sign out from the family bar's avatar menu; Sign in comes back in the bar. */
+async function signOut(page: Page) {
+  await page.locator('integ-family-bar .il-account').click();
+  await page.locator('integ-family-bar [data-il-signout]').click();
+  await expect(page.locator('integ-family-bar .il-signin')).toBeVisible();
 }
 async function openGame(page: Page) {
   await page.goto('/play/plus-pals/');
@@ -76,9 +82,10 @@ test('progress follows the account: guest play, sign-in, a second device, a seco
   // ---- Signing in pushes this device's progress into the account.
   await signIn(a, 'mock-1');
   await expect.poll(() => cleared(server, ANN.id)).toEqual(['1-1']);
-  await a.locator('.game-account-menu summary').click();
-  await expect(a.locator('.game-account-menu [data-sync-line]')).toContainText('Saved to your account');
   await expect(a.locator('.continue-note')).toHaveCount(0);
+  await a.locator('integ-family-bar .il-account').click();
+  await a.locator('integ-family-bar .il-menu [data-il-item-index]', { hasText: 'My progress' }).click();
+  await expect(a.locator('[data-progress-page] [data-sync-line]')).toContainText('Saved to your account');
 
   // ---- A second device, same account: level 1-1 is cleared there too and play continues at 1-2.
   await b.goto('/');
@@ -97,9 +104,7 @@ test('progress follows the account: guest play, sign-in, a second device, a seco
 
   // ---- Sign out, and a different account on the same browser: it sees none of it; the first account gets it back.
   await b.goto('/');
-  await b.locator('.game-account-menu summary').click();
-  await b.locator('[data-action=logout]').click();
-  await expect(b.locator('[data-action=login]').first()).toBeVisible();
+  await signOut(b);
   await signIn(b, 'mock-2');
   await expect(b.locator('[data-continue-card]')).toHaveCount(0);
   await openGame(b);
@@ -109,9 +114,7 @@ test('progress follows the account: guest play, sign-in, a second device, a seco
   await b.waitForTimeout(1200); // (time for anything that would wrongly be pushed)
   expect(cleared(server, BEN.id)).toEqual([]);
   expect(JSON.stringify([...(server.games.get(BEN.id)?.values() ?? [])])).not.toContain('"1-1"');
-  await b.locator('.game-account-menu summary').click();
-  await b.locator('[data-action=logout]').click();
-  await expect(b.locator('[data-action=login]').first()).toBeVisible();
+  await signOut(b);
   await signIn(b, 'mock-1');
   await openGame(b);
   await expect(playLabel(b)).toContainText('1-3');
@@ -164,7 +167,7 @@ test('the home page asks the account for nothing before it paints, and a signed-
   await page.exposeFunction('__painted', () => { painted = server.log.filter((entry) => entry.path.startsWith('/api/progress')).length; });
   await page.addInitScript(() => { new MutationObserver((_, observer) => { if (document.querySelector('[data-grid] [data-game-card]')) { observer.disconnect(); void (window as unknown as { __painted(): Promise<void> }).__painted(); } }).observe(document, { childList: true, subtree: true }); });
   await page.reload();
-  await expect(page.locator('.game-account-menu')).toBeVisible();
+  await expect(page.locator('integ-family-bar .il-account')).toBeVisible();
   await expect.poll(() => server.log.filter((entry) => entry.path === '/api/progress').length).toBe(1); // one listing, afterwards
   expect(painted).toBe(0);
   await guest.context().close(); await context.close();

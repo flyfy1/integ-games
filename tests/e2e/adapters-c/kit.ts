@@ -35,7 +35,7 @@ export async function signIn(page: Page, token = TOKEN): Promise<void> {
   await page.goto('/');
   await page.evaluate((value) => localStorage.setItem('integ-games:session', value), token);
   await page.goto('/');
-  await expect(page.locator('.game-account-menu')).toBeVisible();
+  await expect(page.locator('integ-family-bar .il-account')).toBeVisible();
 }
 
 /** Put values under a game's own storage keys, exactly where `services.storage.set` puts them. Do it on a page

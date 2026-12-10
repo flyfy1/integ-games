@@ -26,12 +26,14 @@ async function enterGame(page: Page) {
   await expect(page.locator('[data-plus-pals]')).toHaveAttribute('data-screen', 'home');
   return page.locator('[data-plus-pals]');
 }
+/** The family bar's language select (@integ-life/ui 0.8.0; signed out it sits in the bar). */
+const headerLang = (page: Page) => page.locator('integ-family-bar .il-bar-actions select[data-il-language]');
 /** On a phone the game fills the screen and the page header is behind it: leave full screen to reach the switch. */
 async function chooseInHeader(page: Page, lang: 'en' | 'zh') {
   const exit = page.locator('.immersive-exit');
   if (await exit.count()) await exit.click();
-  await page.locator(`[data-site-lang] [data-lang=${lang}]`).click();
-  await expect(page.locator(`[data-site-lang] [data-lang=${lang}]`)).toHaveAttribute('aria-pressed', 'true');
+  await headerLang(page).selectOption(lang);
+  await expect(headerLang(page)).toHaveValue(lang);
 }
 async function expectPage(page: Page, lang: 'en' | 'zh') {
   await expect(page.locator('html')).toHaveAttribute('lang', lang === 'zh' ? 'zh-CN' : 'en');
@@ -71,8 +73,8 @@ test.describe('a Chinese browser', () => {
     const clips = clipRequests(page);
     await page.goto('/');
     await expect(page.locator('.hero .eyebrow')).toHaveText('小游戏，认真做');
-    await expect(page.locator('[data-site-lang] [data-lang=zh]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('[data-site-lang]')).toBeVisible();
+    await expect(headerLang(page)).toHaveValue('zh');
+    await expect(page.locator('integ-family-bar .il-icon-slot--language')).toBeVisible();
     await expect(page.locator('[data-game-card] h3').first()).toHaveText('荷塘推推蛙');
 
     await page.goto('/play/plus-pals/');
@@ -101,7 +103,7 @@ test.describe('an English browser', () => {
     const clips = clipRequests(page);
     await page.goto('/');
     await expect(page.locator('.hero .eyebrow')).toHaveText('Small games, properly made');
-    await expect(page.locator('[data-site-lang] [data-lang=en]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(headerLang(page)).toHaveValue('en');
     await expect(page.locator('[data-game-card] h3').first()).toHaveText('Shove Pond');
     // One English toy line quotes the two characters written on the fan (莫生); nothing else may be Chinese.
     expect((await page.locator('main').innerText()).replace('莫生', '')).not.toMatch(/[一-鿿]/);
@@ -125,7 +127,7 @@ test.describe('an English browser', () => {
     const exit = page.locator('.immersive-exit');
     if (await exit.count()) await exit.click();
     await expectPage(page, 'zh');
-    await expect(page.locator('[data-site-lang] [data-lang=zh]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(headerLang(page)).toHaveValue('zh');
     await expect(root.locator('.pp-head h2')).toHaveText('家长角');
     expect(await page.evaluate(() => localStorage.getItem('integ-games:v1:shell:lang'))).toBe('"zh"');
   });
