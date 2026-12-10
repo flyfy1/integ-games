@@ -40,9 +40,12 @@ function played(runs: [entry: (typeof ENTRIES)[number], goal: Goal][], storage =
     debug.start(ENTRIES.indexOf(entry));
     expect(debug.screen, `${entry} should be open`).toBe('run');
     const met = () => goal === 'lose' || (goal === 'mid' ? debug.state.midDown : debug.state.bossesDown > 0 && debug.state.midDown);
+    // The general cannot fall while the run is fast-forwarded: `advance` refills hp to maxHp after every step, and a
+    // huge maxHp keeps one crowded step from killing outright (that outcome differed between machines).
+    (debug.state as { maxHp?: number }).maxHp = 1e12; debug.state.hp = 1e12;
     debug.advance(60, true);
-    for (let chunk = 0; chunk < 60 && !met(); chunk++) debug.advance(20, true);
-    expect(met(), `${entry}: ${goal}`).toBe(true);
+    for (let chunk = 0; chunk < 180 && !met(); chunk++) debug.advance(20, true);
+    expect(met(), `${entry}: ${goal} (phase ${debug.state.phase}, mid ${debug.state.midDown}, bosses ${debug.state.bossesDown})`).toBe(true);
     for (let tries = 0; tries < 60 && debug.state.phase !== 'dead'; tries++) { debug.state.hp = -1e9; debug.advance(1, false); }
     expect(debug.state.phase).toBe('dead');
     debug.event({ type: 'dead' });
