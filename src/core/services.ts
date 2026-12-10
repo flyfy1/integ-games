@@ -43,11 +43,20 @@ class Sound implements GameSound {
   get muted() { return this.mutedState; }
   setMuted(muted: boolean) { this.mutedState = muted; }
   stop() { this.active.forEach((gain, node) => { try { node.stop(); } catch { /* already stopped */ } node.disconnect(); gain.disconnect(); }); this.active.clear(); this.lastCue.clear(); }
-  play(kind: 'tap' | 'move' | 'merge' | 'collect' | 'clear' | 'jump' | 'shoot' | 'hit' | 'upgrade' | 'success' | 'fail') {
-    if (this.mutedState || typeof AudioContext === 'undefined') return;
+  play(kind: 'tap' | 'move' | 'merge' | 'collect' | 'clear' | 'jump' | 'shoot' | 'hit' | 'upgrade' | 'success' | 'fail', afterResume = false) {
+    if (this.mutedState) return;
+    const Ctor = typeof window !== 'undefined' ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) : (typeof AudioContext !== 'undefined' ? AudioContext : undefined);
+    if (!Ctor) return;
     try {
-      this.context ??= new AudioContext();
-      if (this.context.state === 'suspended') void this.context.resume().catch(() => undefined);
+      this.context ??= new Ctor();
+      if (this.context.state === 'suspended') {
+        if (!afterResume) {
+          void this.context.resume().then(() => {
+            if (!this.mutedState && this.context?.state === 'running') this.play(kind, true);
+          }).catch(() => undefined);
+        }
+        return;
+      }
       const now = this.context.currentTime;
       const previous = this.lastCue.get(kind) ?? -Infinity;
       if (now - previous < (kind === 'move' ? .075 : .045)) return;

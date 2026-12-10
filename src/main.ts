@@ -535,7 +535,7 @@ document.addEventListener('click', (event) => {
   }
   if (action === 'music-toggle') music.setEnabled(!music.enabled);
   if (action === 'music-volume') { const value = target.dataset.volume; if ((MUSIC_VOLUMES as readonly string[]).includes(value ?? '')) music.setVolume(value as MusicVolume); }
-  if (action === 'update' && !activeSlug && updateReady) void updateSW(true);
+  if (action === 'update' && updateReady) void updateSW(true);
   if (action === 'login') login();
   if (action === 'hint-dismiss') { sync.hintShown(); target.closest('[data-progress-hint]')?.remove(); }
   if (action === 'forget' || action === 'forget-all') { forgetAsk = action === 'forget-all' ? '*' : target.dataset.slug; forgetFailed = false; paintProgressPage(); }
@@ -821,13 +821,28 @@ function filterGames(query: string) {
 }
 
 function showUpdatePrompt() {
-  if (!updateReady || activeSlug || appRoot.querySelector('[data-action=update]')) return;
+  if (!updateReady || appRoot.querySelector('[data-action=update]')) return;
   const notice = document.createElement('p'); notice.setAttribute('role', 'status');
   notice.dataset.updateNotice = '';
   notice.innerHTML = `${tr('A new version is ready.', '新版本准备好了。')} <button class="secondary-button" data-action="update">${tr('Update now', '立即更新')}</button>`;
   appRoot.querySelector('main')?.prepend(notice);
 }
-const updateSW = registerSW({ immediate: true, onNeedRefresh() { updateReady = true; document.documentElement.dataset.updateReady = 'true'; showUpdatePrompt(); } });
+let swRegistration: ServiceWorkerRegistration | undefined;
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    updateReady = true;
+    document.documentElement.dataset.updateReady = 'true';
+    showUpdatePrompt();
+    queueMicrotask(() => { if (!activeSlug) void updateSW(true); });
+  },
+  onRegisteredSW(_swUrl, registration) {
+    swRegistration = registration;
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void swRegistration?.update().catch(() => undefined);
+});
 // Account progress around the page's life: nothing here delays the first paint, and a signed-out visitor makes no request.
 sync.onChange(paintSyncLine);
 sync.onHint(showProgressHint);

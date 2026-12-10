@@ -81,7 +81,7 @@ export type MusicOptions = {
 };
 
 type Voice = { id: MusicTrackId; source: AudioBufferSourceNode; gain: GainNode };
-const GESTURES = ['pointerdown', 'touchend', 'keydown', 'click'] as const;
+const GESTURES = ['pointerdown', 'mouseup', 'touchend', 'keydown', 'click'] as const;
 const isVolume = (value: unknown): value is MusicVolume => typeof value === 'string' && Object.prototype.hasOwnProperty.call(MUSIC_GAIN, value);
 
 export function createMusic(options: MusicOptions): Music {
@@ -149,9 +149,20 @@ export function createMusic(options: MusicOptions): Music {
     listening = false;
     for (const type of GESTURES) window.removeEventListener(type, wake, { capture: true });
   }
+  /** Play a 1-sample silent buffer inside a user gesture so Safari/WebKit actually unlocks the audio pipeline. */
+  function prime(c: AudioContext) {
+    if (typeof c.createBuffer !== 'function' || typeof c.createBufferSource !== 'function') return;
+    try {
+      const silent = c.createBuffer(1, 1, 22050);
+      const src = c.createBufferSource();
+      src.buffer = silent;
+      src.connect(c.destination);
+      src.start(0);
+    } catch { /* silent prime is best-effort */ }
+  }
   function wake() {
     if (!ctx || running()) { unlisten(); return; }
-    if (wanted && !paused && allowed()) start();
+    if (wanted && !paused && allowed()) { prime(ctx); start(); }
   }
   function start() {
     const c = ctx;
@@ -159,7 +170,18 @@ export function createMusic(options: MusicOptions): Music {
     cancel(suspendTimer);
     if (c.state === 'running') { unlisten(); return; }
     listen();
-    try { void c.resume?.().then(() => { if (c.state === 'running') unlisten(); notify(); }).catch(() => undefined); } catch { /* stays silent until the next tap */ }
+    try {
+      void c.resume?.().then(() => {
+        if (c.state === 'running') {
+          unlisten();
+          if (wanted && allowed() && !paused && out) {
+            ramp(out.gain, MUSIC_GAIN[volume], 0.2);
+            if (voice?.id === wanted) ramp(voice.gain.gain, 1, 0.2);
+          }
+        }
+        notify();
+      }).catch(() => undefined);
+    } catch { /* stays silent until the next tap */ }
   }
   function ramp(param: AudioParam, to: number, seconds: number) {
     const c = ctx;
@@ -290,7 +312,7 @@ export function createMusic(options: MusicOptions): Music {
       }
       notify();
     },
-    unlock() { if (allowed() && context()) start(); },
+    unlock() { if (!allowed()) return; const c = context(); if (c) { prime(c); start(); } },
     setMuted(value) { if (muted === value) return; muted = value; settle(); },
     setEnabled(on) { if (enabled === on) return; enabled = on; storage.set('music', on); settle(); },
     setVolume(next) {
