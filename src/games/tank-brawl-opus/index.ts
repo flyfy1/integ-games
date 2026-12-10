@@ -4,9 +4,11 @@ import { createInput, startLoop, type KeyboardMap, type PadState, type VirtualPa
 import { ARENAS, arenaById } from './arenas';
 import { createTankAudio } from './audio';
 import { botIntent, enemySkill, SKILLS, withStyle, type BotSkill } from './bot';
-import { BOSS, botLevels, earnedHats, hatById, matchBonus, MEDALS, medalRow, recordCoopRun, recordSoloMatch, recordTourStop, roundScore, tourTotal, validCareer, WARDROBE, type Career } from './career';
+import { BOSS, botLevels, earnedHats, hatById, matchBonus, MEDALS, medalRow, recordCoopRun, recordSoloMatch, recordTourStop, roundScore, tourTotal, WARDROBE, type Career } from './career';
+import progressAdapter from './progress-adapter';
 import { createRenderer, HEIGHT, menuRowBox, SEAT_COLORS, START_BOX, TOUR_BACK_BOX, TOUR_GO_BOX, TOUR_NODE_R, tourNodeCenter, WIDTH, type MenuRow, type Overlay, type Touch } from './render';
 import { arenaForRound, bossOf, COOP_HP, createMatch, createWorld, heartsAfterWave, idle, isBossWave, makeTank, mirrored, pickTwist, recordRound, spawnPoint, spawnWave, step, STEP, suddenDeathAt, TWISTS, WAVES, waveScore, type Intent, type Match, type Mode, type Tank, type Twist, type World } from './sim';
+import { CAREER_KEY, SETTINGS_KEY, readCareer, tourCursor, validStop } from './save';
 import { BOSS_HEARTS, BOT_BLURB, BOT_NAMES, FAST_ROUND, GOAL_TEXT, TOUR, TOUR_TARGET, tourHearts, tourStars, tourUnlocked, VERSUS_HP, type RoundStats } from './tour';
 
 const ACCENT = '#ffd34d';
@@ -35,18 +37,18 @@ function validSettings(raw: Partial<Settings> | null): Settings {
     arena: merged.arena === 'shuffle' || ARENAS.some((arena) => arena.id === merged.arena) ? merged.arena : 'shuffle',
     target: [3, 5, 7].includes(merged.target) ? merged.target : 3,
     hat: typeof merged.hat === 'string' && WARDROBE.some((hat) => hat.id === merged.hat) ? merged.hat : 'none',
-    stop: Number.isInteger(merged.stop) && merged.stop >= 0 && merged.stop < TOUR.length ? merged.stop : 0
+    stop: validStop(merged.stop)
   };
 }
 
 function mount(host: HTMLElement, services: GameServices) {
   const lang = zh() ? 1 : 0;
   const tr = (en: string, cn: string) => (lang ? cn : en);
-  let settings = validSettings(services.storage.get<Partial<Settings> | null>('settings', null));
-  let career = validCareer(services.storage.get<unknown>('career', null));
+  let settings = validSettings(services.storage.get<Partial<Settings> | null>(SETTINGS_KEY, null));
+  let career = readCareer(services.storage);
   if (settings.skill >= botLevels(career)) settings.skill = botLevels(career) - 1;
   if (!earnedHats(career).some((hat) => hat.id === settings.hat)) settings.hat = 'none';
-  if (!tourUnlocked(career.tour, settings.stop)) settings.stop = 0;
+  settings.stop = tourCursor(career.tour, settings.stop);
 
   const root = document.createElement('div');
   root.dataset.tankBrawl = '';
@@ -115,7 +117,7 @@ function mount(host: HTMLElement, services: GameServices) {
     return next;
   }
 
-  const saveSettings = () => services.storage.set('settings', settings);
+  const saveSettings = () => services.storage.set(SETTINGS_KEY, settings);
   const arenaChoices = ['shuffle', ...ARENAS.map((arena) => arena.id)];
   function menuRows(): MenuRow[] {
     const tour = settings.mode === 'tour', solo = settings.players === 1 || tour, versus = settings.mode === 'versus';
@@ -201,7 +203,7 @@ function mount(host: HTMLElement, services: GameServices) {
   const seatName = (seat: number) => (oneSeat() && seat === 1 ? (tourStop >= 0 ? BOT_NAMES[TOUR[tourStop].style][lang].toUpperCase() : tr('BOT', '电脑')) : `P${seat + 1}`);
 
   const soloVersus = () => settings.players === 1 && match?.mode === 'versus' && tourStop < 0;
-  const saveCareer = () => services.storage.set('career', career);
+  const saveCareer = () => services.storage.set(CAREER_KEY, career);
 
   function finishRound() {
     if (!match) return;
@@ -589,7 +591,7 @@ function mount(host: HTMLElement, services: GameServices) {
 
   void input.reconnect();
   const stop = startLoop(frame);
-  const debug = { world: () => world, state: () => ({ screen, settings, match, career, tourStop, tourRounds, coopCleared, frozen: world.tanks.some((tank) => tank.frozen > 0), soloScore, autoBot, rotated, twist: world.twist.id, time: world.time, tanks: world.tanks.map(({ x, y, hp, seat, team }) => ({ x, y, hp, seat, team })), shells: world.shells.length }) };
+  const debug = { world: () => world, overlay: () => overlay(), state: () => ({ screen, settings, match, career, tourStop, tourRounds, coopCleared, frozen: world.tanks.some((tank) => tank.frozen > 0), soloScore, autoBot, rotated, twist: world.twist.id, time: world.time, tanks: world.tanks.map(({ x, y, hp, seat, team }) => ({ x, y, hp, seat, team })), shells: world.shells.length }) };
   (globalThis as { __tankBrawl?: typeof debug }).__tankBrawl = debug;
 
   return {
@@ -611,7 +613,8 @@ const game: GameModule = {
     instructions: 'Versus, co-op waves (a boss every fifth wave, endless after ten) or a 12-stop Solo Tour with three stars per stop; stars and wins earn hats for your wardrobe. Two players or one against a bot ladder (beat Hard to unlock the Boss). P1: WASD, F or Space fires, G dashes. P2: arrows, K or Enter fires, L dashes. Controllers and touch work too; on a phone, turn it sideways. Dash jumps pits and rams tanks; your own shells bounce back and hurt.',
     accent: '#ffd34d', mechanic: 'Bounce shells, ram, grab power-ups'
   },
-  mount
+  mount,
+  progress: progressAdapter
 };
 
 export default game;
