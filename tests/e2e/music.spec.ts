@@ -85,7 +85,7 @@ test('the next game keeps the same track going, an action game cross-fades to it
   await begin(page);
   await expect.poll(() => music(page).then((now) => `${now.state}:${now.track}`)).toBe('playing:drive');
   expect(files).toEqual(['calm.mp3', 'drive.mp3']);
-  expect((await music(page)).requests.map((url) => url.replace(/^.*\/music\//, ''))).toEqual(['calm.mp3?v=1', 'drive.mp3?v=1']);
+  expect((await music(page)).requests.map((url) => url.replace(/^.*\/music\//, ''))).toEqual(['calm.mp3?v=2', 'drive.mp3?v=2']);
   await page.evaluate(() => { history.pushState({}, '', '/'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await expect(page.locator('[data-game-card]').first()).toBeVisible();
   await expect.poll(() => state(page)).toBe('idle');

@@ -13,11 +13,11 @@ export type MusicTrack = { id: MusicTrackId; file: string; version: number; seco
 
 export const MUSIC_DIR = 'music';
 export const MUSIC_TRACKS: Readonly<Record<MusicTrackId, MusicTrack>> = {
-  calm: { id: 'calm', file: 'calm.mp3', version: 1, seconds: 82, loopStart: 0.5, loopEnd: 80.5, mood: { en: 'Calm', zh: '安静' } },
-  kids: { id: 'kids', file: 'kids.mp3', version: 1, seconds: 74, loopStart: 0.5, loopEnd: 72.5, mood: { en: 'Gentle', zh: '轻柔' } },
-  bright: { id: 'bright', file: 'bright.mp3', version: 1, seconds: 79.143, loopStart: 0.5, loopEnd: 77.643333, mood: { en: 'Bouncy', zh: '轻快' } },
-  quick: { id: 'quick', file: 'quick.mp3', version: 1, seconds: 74.727, loopStart: 0.5, loopEnd: 73.226667, mood: { en: 'Quick', zh: '灵动' } },
-  drive: { id: 'drive', file: 'drive.mp3', version: 1, seconds: 74, loopStart: 0.5, loopEnd: 72.5, mood: { en: 'Driving', zh: '带劲' } },
-  cosy: { id: 'cosy', file: 'cosy.mp3', version: 1, seconds: 72, loopStart: 0.5, loopEnd: 70.5, mood: { en: 'Cosy', zh: '惬意' } }
+  calm: { id: 'calm', file: 'calm.mp3', version: 2, seconds: 82, loopStart: 0.5, loopEnd: 80.5, mood: { en: 'Calm', zh: '安静' } },
+  kids: { id: 'kids', file: 'kids.mp3', version: 2, seconds: 74, loopStart: 0.5, loopEnd: 72.5, mood: { en: 'Gentle', zh: '轻柔' } },
+  bright: { id: 'bright', file: 'bright.mp3', version: 2, seconds: 79.143, loopStart: 0.5, loopEnd: 77.643333, mood: { en: 'Bouncy', zh: '轻快' } },
+  quick: { id: 'quick', file: 'quick.mp3', version: 2, seconds: 74.727, loopStart: 0.5, loopEnd: 73.226667, mood: { en: 'Quick', zh: '灵动' } },
+  drive: { id: 'drive', file: 'drive.mp3', version: 2, seconds: 74, loopStart: 0.5, loopEnd: 72.5, mood: { en: 'Driving', zh: '带劲' } },
+  cosy: { id: 'cosy', file: 'cosy.mp3', version: 2, seconds: 72, loopStart: 0.5, loopEnd: 70.5, mood: { en: 'Cosy', zh: '惬意' } }
 };
 export const isMusicTrackId = (value: unknown): value is MusicTrackId => typeof value === 'string' && Object.prototype.hasOwnProperty.call(MUSIC_TRACKS, value);
