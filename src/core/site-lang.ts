@@ -16,11 +16,9 @@ const listeners = new Set<Listener>();
 export const isSiteLang = (value: unknown): value is SiteLang => value === 'en' || value === 'zh';
 
 /** Read from storage every time (a browser keeps localStorage in memory): tabs and tests can never hold a stale copy. */
+const parse = (raw: string | null | undefined): SiteLang | undefined => (raw === '"zh"' ? 'zh' : raw === '"en"' ? 'en' : undefined);
 function stored(): SiteLang | undefined {
-  try {
-    const raw = globalThis.localStorage?.getItem(SITE_LANG_KEY);
-    return raw === '"zh"' ? 'zh' : raw === '"en"' ? 'en' : undefined;
-  } catch { return undefined; }
+  try { return parse(globalThis.localStorage?.getItem(SITE_LANG_KEY)); } catch { return undefined; }
 }
 /** Back to "nothing chosen" (the browser's language): for tests, and for nothing else. */
 export function resetSiteLang(): void {
@@ -71,13 +69,11 @@ export function gameLang(saved?: unknown): SiteLang {
 
 // Another tab chose a language: this tab follows.
 if (typeof window !== 'undefined') {
-  let last = siteLang();
   window.addEventListener('storage', (event) => {
-    if (event.key !== SITE_LANG_KEY && event.key !== null) return;
-    const now = siteLang();
-    if (now === last) return;
-    last = now; applyDocumentLang(now);
+    if (event.key !== SITE_LANG_KEY) return;
+    const before = parse(event.oldValue) ?? browserLang(), now = siteLang();
+    if (now === before) return;
+    applyDocumentLang(now);
     for (const listener of [...listeners]) listener(now, 'site');
   });
-  onSiteLangChange((lang) => { last = lang; });
 }
