@@ -88,6 +88,8 @@ test('mobile start enters immersive mode even without the native fullscreen API'
 
 test('every cabinet can pause, restart, and accept its primary keyboard input', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'desktop keyboard lifecycle coverage');
+  // 25 games in one test: about 10 s on a laptop, over the default 30 s on the slower CI machine once each game also loads its music.
+  test.setTimeout(120000);
   const primaryKey: Record<string, string> = {
     'merge-2048': 'ArrowLeft', 'block-drop': 'ArrowDown', snake: 'ArrowDown', mines: 'Enter', solitaire: 'd', sudoku: '4',
     'word-grid': 'Space', memory: 'Enter', stack: 'Space', flap: 'Space', breakout: 'ArrowLeft', invaders: 'Space', runner: 'ArrowUp',
