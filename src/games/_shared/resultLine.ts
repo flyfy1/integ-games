@@ -99,13 +99,14 @@ type Track = (name: string, params: Record<string, number | string>) => void;
  *   method        native (system share sheet) | copy (clipboard) | manual (neither worked: the text was shown to copy)
  *   content_type  game (the game link) | room (a room invite link) | result (an end-of-round result line)
  *   item_id       the game's slug
- *   source        bar | stage (the shell's two buttons) | result (a game's result screen)
+ *   source        bar | stage (the shell's two buttons) | result (a game's result screen) | invite (a game's own
+ *                 room-invite button, see `shareInvite` in invite.ts)
  * A cancelled share sheet sends nothing.
  */
 export const SHARE_EVENT = 'share';
 export type ShareMethod = 'native' | 'copy' | 'manual';
 export type ShareKind = 'game' | 'room' | 'result';
-export type ShareSource = 'bar' | 'stage' | 'result';
+export type ShareSource = 'bar' | 'stage' | 'result' | 'invite';
 export function shareEventParams(slug: string, method: ShareMethod, kind: ShareKind, source: ShareSource): Record<string, string> {
   return { method, content_type: kind, item_id: slug, source };
 }
@@ -113,11 +114,12 @@ export function shareEventParams(slug: string, method: ShareMethod, kind: ShareK
 /**
  * Web Share first, then the clipboard. A cancelled share sheet returns 'cancelled' and copies nothing. Reports
  * `share {method: native | copy | manual, content_type: result, item_id: <slug>, source: result}` (nothing on
- * cancel); call it straight from the click so the share sheet keeps the user activation.
+ * cancel); call it straight from the click so the share sheet keeps the user activation. `kind` and `source` are for
+ * the other things shared this way (a room invite, see `shareInvite` in invite.ts).
  */
-export async function shareResult(result: ResultLine, track?: Track): Promise<ShareOutcome> {
+export async function shareResult(result: ResultLine, track?: Track, kind: ShareKind = 'result', source: ShareSource = 'result'): Promise<ShareOutcome> {
   const nav = typeof navigator === 'undefined' ? undefined : navigator;
-  const report = (method: ShareMethod) => { try { track?.(SHARE_EVENT, shareEventParams(result.slug, method, 'result', 'result')); } catch { /* analytics is optional */ } };
+  const report = (method: ShareMethod) => { try { track?.(SHARE_EVENT, shareEventParams(result.slug, method, kind, source)); } catch { /* analytics is optional */ } };
   if (nav && typeof nav.share === 'function') {
     try {
       await nav.share({ title: result.title, text: result.text, url: result.url });

@@ -1,4 +1,4 @@
-import { gameName, type ResultGame } from './resultLine';
+import { gameName, shareResult, type ResultGame, type ShareOutcome } from './resultLine';
 
 /**
  * Room invites for games on the room relay (`rooms.ts`): the line the host shares and the small lobby tag the
@@ -24,6 +24,15 @@ function headParts(slug: ResultGame, code: string, waiting: number, zh: boolean)
 export function inviteLine(slug: ResultGame, code: string, waiting: number, zh: boolean): string {
   const tail = (TAILS[slug] ?? ['Come play:', '来一局：'])[zh ? 1 : 0];
   return `${inviteHead(slug, code, waiting, zh)}${zh ? '。' : '. '}${tail}`;
+}
+
+/**
+ * A game's own room-invite button: the system share sheet, else the clipboard (line plus link). Reports
+ * `share {method: native | copy | manual, content_type: room, item_id: <slug>, source: invite}`, nothing when the
+ * sheet is cancelled, and never the room code. Call it straight from the click (user activation).
+ */
+export function shareInvite(slug: ResultGame, invite: { title: string; text: string; url: string }, track?: (name: string, params: Record<string, number | string>) => void): Promise<ShareOutcome> {
+  return shareResult({ slug, ...invite, copy: `${invite.text} ${invite.url}` }, track, 'room', 'invite');
 }
 
 export type LobbyTagOptions = {

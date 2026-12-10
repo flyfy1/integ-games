@@ -180,6 +180,15 @@ test('a room invite shows a non-blocking lobby tag that matches the invite line'
   await tag.getByRole('button', { name: 'Join' }).click();
   await expect(tag).toHaveCount(0);
   await expect(page.locator('.sp-toast')).toHaveText('No room with that code');
+  // ... and the address stops naming the dead room, so the shell's Share cannot send it on.
+  expect(page.url()).not.toContain('room=');
+  // A link to a room that is already gone when the visitor arrives: no tag, the toast, and the address is cleaned the same way.
+  await page.route('**/api/rooms/ABCD', (route) => route.fulfill({ status: 404, json: {} }));
+  await page.goto('/play/shove-pond/?room=abcd&from=chat');
+  if (await start.isVisible().catch(() => false)) await start.click();
+  await expect(page.locator('.sp-toast')).toHaveText('No room with that code');
+  await expect(page).toHaveURL(/\/play\/shove-pond\/\?from=chat$/);
+  await expect(tag).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

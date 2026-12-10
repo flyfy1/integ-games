@@ -273,3 +273,66 @@ test('on the production host a Share tap sends one share event and no game_start
   await stage.locator('.fg').tap({ position: { x: 180, y: 300 } });
   await expect.poll(events).toEqual(['ga:share:native,game,frost-glide,stage,frost-glide', 'gtm:game_start:frost-glide']);
 });
+
+test('Shove Pond: the room card\'s own invite button sends the share event, and a room that closes leaves the address', async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'phone profile: immersive launch');
+  // The production hostname served by the local dev server, with the room relay played here: nothing reaches Google or a live API.
+  const local = testInfo.project.use.baseURL!;
+  let alive = true;
+  await context.route('**/*', (route) => route.abort());
+  await context.route('https://games.integ.life/**', async (route) => {
+    const response = await route.fetch({ url: route.request().url().replace('https://games.integ.life', local) });
+    await route.fulfill({ response });
+  });
+  await context.route('**/api/rooms**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') await route.fulfill({ status: 204, headers: cors });
+    else if (path === '/api/rooms') await route.fulfill({ headers: cors, json: { relay: 'rooms/v1' } });
+    else if (!alive) await route.fulfill({ status: 404, headers: cors, json: {} });
+    else if (path === '/api/rooms/ABCD') await route.fulfill({ headers: cors, json: { code: 'ABCD', seats: 1, online: [0], lastId: 1 } });
+    else if (path === '/api/rooms/ABCD/join') await route.fulfill({ headers: cors, json: { code: 'ABCD', seat: 1, token: 't', now: Date.now(), log: [{ id: 1, kind: 'join', seat: 0, name: 'Moss' }, { id: 2, kind: 'join', seat: 1, name: 'Pip' }] } });
+    else if (path === '/api/rooms/ABCD/events') await route.fulfill({ headers: { ...cors, 'content-type': 'text/event-stream' }, body: `data: ${JSON.stringify({ kind: 'hello', now: Date.now(), online: [0, 1] })}\n\n` });
+    else await route.fulfill({ status: 404, headers: cors, json: {} });
+  });
+  await stubShare(page);
+  await page.goto('https://games.integ.life/play/shove-pond/?room=abcd&from=chat');
+  await page.locator('[data-action="start-game"]').tap();
+  const stage = page.locator('[data-stage]');
+  await expect(stage).toHaveClass(/is-immersive/);
+  const events = () => page.evaluate(() => ((window as unknown as { dataLayer?: unknown[] }).dataLayer ?? []).map((entry) => {
+    const item = entry as { event?: string; integ_ev?: { name?: string; item?: string } } & ArrayLike<unknown>;
+    if (item.event === 'integ_event') return `gtm:${item.integ_ev?.name}:${item.integ_ev?.item}`;
+    if (item[0] === 'event') return `ga:${String(item[1])}:${JSON.stringify(item[2])}`;
+    return '';
+  }).filter((line) => line && !line.startsWith('ga:page_view') && !line.startsWith('gtm:game_start')));
+  // the invitee has not joined: the invite is on screen and the address still carries it
+  const tag = stage.locator('[data-lobby-tag]');
+  await expect(tag).toContainText('Room ABCD');
+  expect(new URL(page.url()).searchParams.get('room')).toBe('abcd');
+  await tag.getByRole('button', { name: 'Join' }).tap();
+  const invite = stage.getByRole('button', { name: /Share link/ });
+  await expect(invite).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.get('room')).toBe('ABCD');
+  const before = await events();
+  expect(before.filter((line) => line.includes('invite_')).map((line) => line.split(':').slice(0, 2).join(':'))).toEqual(['ga:invite_open', 'ga:invite_join']);
+  await invite.tap();
+  await expect.poll(async () => (await probe(page)).shares.map((data) => data.url)).toEqual(['https://games.integ.life/play/shove-pond/?room=ABCD']);
+  const shareEvents = async () => (await events()).filter((line) => line.startsWith('ga:share:')).map((line) => JSON.parse(line.slice('ga:share:'.length)) as Record<string, unknown>);
+  await expect.poll(shareEvents).toHaveLength(1);
+  const sent = (await shareEvents())[0];
+  expect(sent).toMatchObject({ method: 'native', content_type: 'room', item_id: 'shove-pond', source: 'invite', slug: 'shove-pond' });
+  expect(JSON.stringify(sent)).not.toMatch(/ABCD|room=/i);
+  // a cancelled sheet is not a share
+  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { configurable: true, value: async () => { throw new DOMException('Cancelled', 'AbortError'); } }); });
+  await invite.tap();
+  await page.waitForTimeout(300);
+  expect(await shareEvents()).toHaveLength(1);
+  // the room closes on the relay: the address stops naming it (the other parameter stays), and the shell shares the game
+  alive = false;
+  await expect.poll(() => page.url(), { timeout: 15000 }).toBe('https://games.integ.life/play/shove-pond/?from=chat');
+  await stubShare(page);
+  await page.evaluate(() => { const w = window as unknown as Probe; w.shares = []; Object.defineProperty(navigator, 'share', { configurable: true, value: async (data: ShareData) => { w.shares.push(data); } }); });
+  await stage.getByRole('button', { name: 'Share this game' }).tap();
+  await expect.poll(async () => (await probe(page)).shares.map((data) => data.url)).toEqual(['https://games.integ.life/play/shove-pond/']);
+});

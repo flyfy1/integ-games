@@ -13,7 +13,24 @@ import { createMatch, planFromString, planToString, resolveRound, type Plan, typ
  *   waits on them.
  * - On reveal, a frog whose seat sent no plan plays the deterministic Croaker bot plan on every client.
  * If the room disappears (backend restart, idle expiry) the shell finishes the match against bots.
+ *
+ * The address carries the room (`?room=ABCD`) while this client is in it, and the arcade's Share button reads it from
+ * there: `attach` writes it, and leaving the room, the room ending, or a join that finds no such room takes it out
+ * again. An invitee who has not joined yet keeps the `?room=` they arrived with.
  */
+
+/** Puts `?room=<code>` in the address, or with `inRoom` false takes that room out (other parameters and the hash stay; no navigation). */
+function roomInAddress(code: string, inRoom: boolean): void {
+  try {
+    const url = new URL(location.href);
+    if (inRoom) url.searchParams.set('room', code);
+    else if ((url.searchParams.get('room') ?? '').toUpperCase() === code.toUpperCase()) url.searchParams.delete('room');
+    else return;
+    history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch { /* not in a browser */ }
+}
+export function forgetRoomInAddress(code: string): void { roomInAddress(code, false); }
+
 export type OnlineSeat = { name: string; kind: 'me' | 'remote' | 'bot' };
 export type OnlineCallbacks = {
   t(key: Key, vars?: Record<string, string | number>): string;
@@ -128,7 +145,7 @@ export function createOnline(cb: OnlineCallbacks) {
     match = null; names.clear();
     for (const e of r.log) fold(e, false);
     unsub = r.on({ entry: fold, signal, status: (st) => { if (st === 'gone') { const had = !!match && !match.state.over; leave(); if (had) cb.onGone(); else cb.onLobby(); } cb.onState(); } });
-    try { history.replaceState(history.state, '', `${location.pathname}?room=${r.code}`); } catch { /* not in a browser */ }
+    roomInAddress(r.code, true);
     r.connect();
     const m = match as Match | null;
     if (m && !m.state.over) {
@@ -138,10 +155,16 @@ export function createOnline(cb: OnlineCallbacks) {
     } else cb.onLobby();
   }
 
-  function leave() {
+  /** Closes the room without touching the address: the game is being torn down, the player did not leave. */
+  function dispose() {
     unsub?.(); unsub = null;
     room?.close(); room = null;
     match = null;
+  }
+  function leave() {
+    const code = room?.code;
+    dispose();
+    if (code) forgetRoomInAddress(code);
   }
 
   const link = {
@@ -165,10 +188,11 @@ export function createOnline(cb: OnlineCallbacks) {
       // The probe answers within 2.5 s even when the backend hangs, so a dead relay is reported quickly.
       if (!(await relayAvailable())) { relay = 'down'; cb.onState(); return 'down'; }
       const r = await joinRoom(code, cb.name());
-      if (typeof r === 'string') return r;
+      if (typeof r === 'string') { if (r === 'missing') forgetRoomInAddress(code); return r; }
       attach(r); return 'ok';
     },
     leave,
+    dispose,
     roster(): { seat: number; name: string; online: boolean }[] {
       return [...names.entries()].sort((a, b) => a[0] - b[0]).map(([seat, name]) => ({ seat, name, online: !!room?.online.has(seat) }));
     },

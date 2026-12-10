@@ -4,8 +4,8 @@ import { botReactions, countRound, emptyStats, titlesFor, type SeatStats } from 
 import { botPlan, type BotLevel } from './bot';
 import { FROG_NAMES, createI18n, defaultLang, type Key } from './i18n';
 import { LESSONS, PUZZLES, buildScenario, scenarioPlans, scenarioWon, type Scenario } from './levels';
-import { createOnline, type OnlineLink } from './net';
-import { inviteLine, mountLobbyTag } from '../_shared/invite';
+import { createOnline, forgetRoomInAddress, type OnlineLink } from './net';
+import { inviteLine, mountLobbyTag, shareInvite } from '../_shared/invite';
 import { customResultLine, shareResult as shareLine } from '../_shared/resultLine';
 import { hasRoomToken, roomStatus } from '../_shared/rooms';
 import { PALETTE, createRenderer, type Emote, type Look } from './render';
@@ -606,10 +606,9 @@ export const shovePond: GameModule = {
     }
     async function shareLink(link: string) {
       const text = inviteLine('shove-pond', online.code, Math.max(1, online.roster().filter(p => p.online).length), i18n.lang === 'zh');
-      try {
-        if (navigator.share) { await navigator.share({ title: t('title.name'), text, url: link }); return; }
-      } catch (err) { if ((err as { name?: string })?.name === 'AbortError') return; }
-      try { await navigator.clipboard.writeText(`${text} ${link}`); say(t('room.copied')); } catch { say(link, 3000); }
+      const outcome = await shareInvite('shove-pond', { title: t('title.name'), text, url: link }, services.track);
+      if (outcome === 'copied') say(t('room.copied'));
+      else if (outcome === 'failed') say(link, 3000);
     }
 
     // ---------------------------------------------------------------- panels
@@ -824,7 +823,7 @@ export const shovePond: GameModule = {
       services.track?.('invite_open', { game: 'shove-pond' });
       void roomStatus(code).then(status => {
         if (destroyed) return;
-        if (typeof status === 'string') { joinFailed(status); return; }
+        if (typeof status === 'string') { joinFailed(status); if (status === 'missing') forgetRoomInAddress(code); return; }
         // In the top HUD column, under the lesson hint, so it never covers the hint or the pond.
         lobbyTag = mountLobbyTag(top, {
           slug: 'shove-pond', code, waiting: status.online, zh: i18n.lang === 'zh', inline: true,
@@ -862,7 +861,7 @@ export const shovePond: GameModule = {
         ro?.disconnect();
         window.removeEventListener('resize', layout);
         root.removeEventListener('keydown', onKey);
-        online.leave();
+        online.dispose();
         audio.dispose();
         host.replaceChildren();
       }
