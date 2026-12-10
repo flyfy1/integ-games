@@ -1,5 +1,7 @@
 /** What a lone player keeps between visits: the bot ladder, streaks and co-op records. Pure, so it is easy to test. */
 export const BOT_LEVELS = 4, BOSS = 3;
+/** The ladder's rungs by name (the account knows them as 'bot-easy' …): never reorder, only append. */
+export const BOT_IDS = ['easy', 'normal', 'hard', 'boss'] as const;
 export const MEDALS = ['🥉', '🥈', '🥇', '👑'] as const;
 
 export type Career = {

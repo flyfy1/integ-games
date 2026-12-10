@@ -6,6 +6,9 @@ import { COUNTRIES, type CountryEntry, type Difficulty, type Region } from './da
 import { BORDER_ROWS, UNSURE_PAIRS } from './borders';
 import { NAMES_ZH } from './names-zh';
 import { ROUND_PLAN, answerOf, poolFor, shuffle, type Kind, type Question } from './logic';
+import { STOPS } from './save';
+
+export { EXAM_PASS, JOURNEY, STOPS, cleanJourney, continentOpen, emptyJourney, isExam, nextStop, recordStop, stampCount, type Journey } from './save';
 
 type Random = () => number;
 const pick = (rand: Random, n: number) => Math.floor(rand() * n);
@@ -95,42 +98,12 @@ export function buildDailyRound(rand: Random): Question[] {
 // ---------------------------------------------------------------------------------------------------------------
 // Journey: six continents, two stops and an exam each.
 
-export const JOURNEY: readonly Region[] = ['Europe', 'North America', 'South America', 'Asia', 'Africa', 'Oceania'];
-export const STOPS = 3;
-/** The exam is the last stop of a continent and must be passed with this many right out of ten. */
-export const EXAM_PASS = 8;
 const STOP_PLANS: readonly (readonly Difficulty[])[] = [[1, 1, 1, 1, 1, 2, 2, 2, 2, 2], [1, 2, 2, 2, 2, 2, 3, 3, 3, 3], ROUND_PLAN];
-export const isExam = (stop: number) => stop === STOPS - 1;
 
 /** A stop of a continent: every question about that continent, wrong options mostly from it too. */
 export function buildJourneyRound(rand: Random, region: Region, stop: number): Question[] {
   const kinds = shuffle(CHALLENGE_KINDS, rand), plan = STOP_PLANS[Math.max(0, Math.min(STOPS - 1, stop))];
   return buildSlotRound(rand, plan.map((want, i) => ({ kind: kinds[i], want })), region, 3);
-}
-
-/** Per continent: how many stops are cleared (0..3, 3 = stamped) and the best exam score in right answers. */
-export type Journey = { cleared: Partial<Record<Region, number>>; bestExam: Partial<Record<Region, number>> };
-export const emptyJourney = (): Journey => ({ cleared: {}, bestExam: {} });
-export function cleanJourney(raw: unknown): Journey {
-  const out = emptyJourney(), src = (raw && typeof raw === 'object' ? raw : {}) as Partial<Journey>;
-  for (const r of JOURNEY) {
-    const c = src.cleared?.[r], b = src.bestExam?.[r];
-    if (typeof c === 'number' && Number.isFinite(c)) out.cleared[r] = Math.max(0, Math.min(STOPS, Math.floor(c)));
-    if (typeof b === 'number' && Number.isFinite(b)) out.bestExam[r] = Math.max(0, Math.min(10, Math.floor(b)));
-  }
-  return out;
-}
-export const stampCount = (j: Journey) => JOURNEY.filter((r) => (j.cleared[r] ?? 0) >= STOPS).length;
-/** A continent opens once the one before it is stamped. */
-export const continentOpen = (j: Journey, region: Region) => { const i = JOURNEY.indexOf(region); return i <= 0 || (j.cleared[JOURNEY[i - 1]] ?? 0) >= STOPS; };
-/** The next stop to play on an open continent (stops are taken in order; a stamped continent can replay its exam). */
-export const nextStop = (j: Journey, region: Region) => Math.min(STOPS - 1, j.cleared[region] ?? 0);
-/** Finishing a stop: the two travel stops clear on finishing, the exam only at EXAM_PASS right answers or more. */
-export function recordStop(j: Journey, region: Region, stop: number, correct: number): { journey: Journey; passed: boolean; stamped: boolean } {
-  const passed = !isExam(stop) || correct >= EXAM_PASS;
-  const before = j.cleared[region] ?? 0, cleared = passed ? Math.max(before, stop + 1) : before;
-  const bestExam = isExam(stop) ? { ...j.bestExam, [region]: Math.max(j.bestExam[region] ?? 0, correct) } : j.bestExam;
-  return { journey: { cleared: { ...j.cleared, [region]: cleared }, bestExam }, passed, stamped: cleared >= STOPS && before < STOPS };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import { t, type Key, type Lang } from './i18n';
 import { DIFFICULTIES } from './engine';
+import { COOP_TEAMS } from './save';
 import { CHASSIS_ORDER, CHASSIS_SPECS, COOP_STAGE_COUNT, DUEL_ARENA_COUNT } from './maps';
 import { clock, drawTankModel, type LobbyConfig } from './render';
 
@@ -151,7 +152,7 @@ export function teamKey(mode: GameMode, setup: TeamSetup): Key {
 }
 
 export function teamOrder(mode: GameMode): TeamSetup[] {
-  return mode === 'coop' ? ['1p-ai', '1p-solo', '2p'] : ['1p-ai', '2p'];
+  return mode === 'coop' ? [...COOP_TEAMS] : ['1p-ai', '2p'];
 }
 
 /** Rough 1-5 firepower rating shown on the tank cards (damage per second incl. twin shots). */

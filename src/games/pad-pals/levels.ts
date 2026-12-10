@@ -58,11 +58,46 @@ export const shortLevel = (level: Level): Level => ({ ...level, goal: level.goal
 /** `combo` counts the combo levels opened beyond the first (absent in saves from before World 5). */
 export type Progress = { stars: Record<string, number>; open: number; combo?: number };
 export const emptyProgress = (): Progress => ({ stars: {}, open: 0 });
-const key = (id: string, difficulty: Difficulty) => `${id}:${difficulty}`;
+/** A level on one difficulty, as the save names it: 'hello:0'. */
+export const starKey = (id: string, difficulty: Difficulty) => `${id}:${difficulty}`;
+const key = starKey;
 
 export function isProgress(value: unknown): value is Progress {
   const candidate = value as Progress | null;
   return Boolean(candidate) && typeof candidate?.open === 'number' && typeof candidate?.stars === 'object' && candidate.stars !== null;
+}
+
+/** What clearing or skipping level `index` of a list opens: the next one, never past the last. */
+const opens = (index: number, count: number) => Math.min(count - 1, index + 1);
+/**
+ * A stored save made safe to use: only stars of levels that exist (1-3), `open` and `combo` whole and in range,
+ * and never behind what the stars themselves prove (a level with a star has opened the one after it).
+ */
+export function parseProgress(value: unknown): Progress {
+  if (!isProgress(value)) return emptyProgress();
+  const stars: Record<string, number> = {};
+  let open = Number.isFinite(value.open) ? Math.max(0, Math.min(LEVELS.length - 1, Math.floor(value.open))) : 0;
+  let combo = typeof value.combo === 'number' && Number.isFinite(value.combo) ? Math.max(0, Math.min(COMBO_LEVELS.length - 1, Math.floor(value.combo))) : undefined;
+  for (const level of ALL_LEVELS) for (const d of DIFFICULTIES) {
+    const got = (value.stars as Record<string, unknown>)[key(level.id, d)];
+    if (typeof got !== 'number' || !(got >= 1)) continue;
+    stars[key(level.id, d)] = Math.min(3, Math.floor(got));
+    const journey = LEVELS.indexOf(level), bonus = COMBO_LEVELS.indexOf(level);
+    if (journey >= 0) open = Math.max(open, opens(journey, LEVELS.length));
+    if (bonus >= 0) combo = Math.max(combo ?? 0, opens(bonus, COMBO_LEVELS.length));
+  }
+  return combo === undefined ? { stars, open } : { stars, open, combo };
+}
+/** The journey level the map's cursor waits on: the newest open one, while it has no star yet. */
+export function journeyFrontier(progress: Progress): Level | undefined {
+  const frontier = LEVELS[Math.max(0, Math.min(Math.floor(progress.open) || 0, LEVELS.length - 1))];
+  return levelStars(progress, frontier.id) === 0 ? frontier : undefined;
+}
+/** After the journey: the newest open combo level, while it has no star yet. */
+export function comboFrontier(progress: Progress): Level | undefined {
+  if (!combosOpen(progress)) return undefined;
+  const frontier = COMBO_LEVELS[Math.max(0, Math.min(progress.combo ?? 0, COMBO_LEVELS.length - 1))];
+  return levelStars(progress, frontier.id) === 0 ? frontier : undefined;
 }
 
 export function starsFor(misses: number, goal: number): 1 | 2 | 3 {

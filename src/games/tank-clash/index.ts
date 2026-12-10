@@ -25,12 +25,15 @@ import {
 } from './engine';
 import { defaultLang, isLang, t, type Key, type Lang } from './i18n';
 import { CHASSIS_ORDER } from './maps';
+import progressAdapter from './progress-adapter';
+import { BEST_KEY, CAMPAIGN_KEY, loadCampaign, nextStage, readBest, stageUnlocked, type CampaignSave, type ResumeSave } from './save';
 import { COMPACT_LAYOUT, drawArenaScene, WIDE_LAYOUT, type HudLayout, type LobbyConfig } from './render';
-import type { ChassisId, Difficulty, EnemyArchetype, GameMode, PerkId, PlayerControlInput, TeamSetup } from './types';
+import type { ChassisId, Difficulty, GameMode, PerkId, PlayerControlInput, TeamSetup } from './types';
 import { clock, createUi, teamOrder, type PerkOption, type ResultsView } from './ui';
 
 const ACCENT = '#36d6ff';
 const COOP_STAGES = COOP_STAGE_COUNT;
+export { loadCampaign, stageUnlocked, type CampaignSave };
 const DUEL_ARENAS = DUEL_ARENA_COUNT;
 
 /**
@@ -77,9 +80,6 @@ export const TANK_CLASH_KEYBOARD: readonly KeyboardMap[] = [
   }
 ];
 
-/** Stages 1-6 were always freely selectable; later stages open by clearing the one before. */
-const FREE_STAGES = 6;
-
 export const PERK_ICONS: Record<PerkId, string> = {
   reload: '⚡',
   armour: '🛡️',
@@ -89,57 +89,6 @@ export const PERK_ICONS: Record<PerkId, string> = {
   shells: '🎯',
   life: '❤️'
 };
-
-interface ResumeSave {
-  stageIndex: number;
-  score: number;
-  perks: PerkSet;
-  loop: number;
-  difficulty: Difficulty;
-  teamSetup: TeamSetup;
-  /** Set once a boss stage reaches its first boss: Continue starts right there. */
-  checkpoint?: { wave: EnemyArchetype[]; score: number };
-}
-
-export interface CampaignSave {
-  v: 1;
-  /** Best stars (0-3) per co-op stage. */
-  stars: number[];
-  /** Stages cleared on Hard. */
-  crowns: boolean[];
-  resume: ResumeSave | null;
-}
-
-export function loadCampaign(raw: unknown): CampaignSave {
-  const fresh: CampaignSave = { v: 1, stars: Array(COOP_STAGE_COUNT).fill(0), crowns: Array(COOP_STAGE_COUNT).fill(false), resume: null };
-  if (!raw || typeof raw !== 'object') return fresh;
-  const r = raw as Partial<CampaignSave>;
-  for (let i = 0; i < COOP_STAGE_COUNT; i++) {
-    const st = Number(r.stars?.[i] ?? 0);
-    fresh.stars[i] = Number.isFinite(st) ? Math.max(0, Math.min(3, Math.floor(st))) : 0;
-    fresh.crowns[i] = Boolean(r.crowns?.[i]);
-  }
-  const res = r.resume;
-  if (res && typeof res === 'object' && Number.isInteger(res.stageIndex) && res.stageIndex >= 0 && res.stageIndex < COOP_STAGE_COUNT) {
-    fresh.resume = {
-      stageIndex: res.stageIndex,
-      score: Math.max(0, Number(res.score) || 0),
-      perks: res.perks && typeof res.perks === 'object' ? res.perks : {},
-      loop: Math.max(0, Number(res.loop) || 0),
-      difficulty: DIFFICULTIES.includes(res.difficulty) ? res.difficulty : 'normal',
-      teamSetup: teamOrder('coop').includes(res.teamSetup) ? res.teamSetup : '1p-ai',
-      checkpoint:
-        res.checkpoint && Array.isArray(res.checkpoint.wave) && res.checkpoint.wave.length > 0
-          ? { wave: res.checkpoint.wave, score: Math.max(0, Number(res.checkpoint.score) || 0) }
-          : undefined
-    };
-  }
-  return fresh;
-}
-
-export function stageUnlocked(campaign: CampaignSave, stageIndex: number): boolean {
-  return stageIndex < FREE_STAGES || (campaign.stars[stageIndex - 1] ?? 0) > 0;
-}
 
 function cycleChassis(current: ChassisId, delta: number): ChassisId {
   const idx = CHASSIS_ORDER.indexOf(current);
@@ -155,11 +104,13 @@ function mount(host: HTMLElement, services: GameServices) {
   const storedMode = services.storage.get<GameMode>('mode', 'coop');
   const storedTeam = services.storage.get<TeamSetup | null>('teamSetup', null);
   const initialMode: GameMode = storedMode === 'duel' ? 'duel' : 'coop';
+  let campaign = loadCampaign(services.storage.get<unknown>(CAMPAIGN_KEY, null));
   let lobbyConfig: LobbyConfig = {
     mode: initialMode,
     // A lone visitor is the common case, so the default gives them an AI partner rather than an idle second tank.
     teamSetup: storedTeam && teamOrder(initialMode).includes(storedTeam) ? storedTeam : '1p-ai',
-    stageIndex: 0,
+    // The campaign opens where the player is: the run in progress, else the first stage without a star.
+    stageIndex: initialMode === 'coop' ? nextStage(campaign) : 0,
     difficulty: services.storage.get<Difficulty>('difficulty', 'normal'),
     p1Chassis: services.storage.get<ChassisId>('p1Chassis', 'vanguard'),
     p2Chassis: services.storage.get<ChassisId>('p2Chassis', 'titan')
@@ -172,7 +123,7 @@ function mount(host: HTMLElement, services: GameServices) {
   let paused = false;
   let gamePaused = false;
   let time = 0;
-  let bestScore = services.storage.get<number>('best', 0);
+  let bestScore = readBest(services.storage);
   let bestAtStart = bestScore;
   let loop = 0;
   let stageStartScore = 0;
@@ -182,7 +133,6 @@ function mount(host: HTMLElement, services: GameServices) {
   let resultsOpen = false;
   let autoAdvance = 0;
   let state: ArenaState = createArenaState(lobbyConfig);
-  let campaign = loadCampaign(services.storage.get<unknown>('campaign', null));
   let runPerks: PerkSet = {};
   let perkOffer: PerkId[] = [];
   let perkPick: PerkId | null = null;
@@ -404,7 +354,7 @@ function mount(host: HTMLElement, services: GameServices) {
   }
 
   function saveCampaign() {
-    services.storage.set('campaign', campaign);
+    services.storage.set(CAMPAIGN_KEY, campaign);
   }
 
   function campaignView() {
@@ -952,7 +902,7 @@ function mount(host: HTMLElement, services: GameServices) {
 
     if (state.score > bestScore) {
       bestScore = state.score;
-      services.storage.set('best', bestScore);
+      services.storage.set(BEST_KEY, bestScore);
       services.reportScore(bestScore);
     }
   }
@@ -1038,7 +988,8 @@ export const game: GameModule = {
     accent: ACCENT,
     mechanic: 'Co-op base defense & tank duels'
   },
-  mount
+  mount,
+  progress: progressAdapter
 };
 
 export default game;

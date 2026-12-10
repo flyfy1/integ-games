@@ -1,8 +1,8 @@
 import { COUNTRIES, SHAPE_COUNTRIES, type CountryEntry, type Difficulty } from './data';
+import { MODES, type Mode } from './save';
 
 /** capital: country -> capital; flag: flag -> country; shape: outline -> country. */
-export type Mode = 'capital' | 'flag' | 'shape';
-export const MODES: readonly Mode[] = ['capital', 'flag', 'shape'];
+export { MODES, type Mode };
 export const isMode = (m: unknown): m is Mode => m === 'capital' || m === 'flag' || m === 'shape';
 /** Countries a mode may ask about. */
 export const poolFor = (mode: Mode): readonly CountryEntry[] => (mode === 'shape' ? SHAPE_COUNTRIES : COUNTRIES);
