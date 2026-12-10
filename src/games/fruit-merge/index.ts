@@ -5,12 +5,13 @@ import { resultLine, shareButtonLabel, shareFeedback, shareResult, type ResultLi
 import { tr } from '../_shared/gamepad-panel';
 import { FRUITS } from './fruits';
 import { HELPER_CAP, JAR_PUZZLES, JAR_SKINS, MISSION_POOL, goalMet, jarStars, puzzleBudget, twoStarDrops, type FruitMode, type JarGoal, type Mission } from './modes';
+import progressAdapter from './progress-adapter';
+import { DISCOVERED_KEY, PUZZLE_STARS_KEY, puzzleOpen as isPuzzleOpen, readBest, readDiscovered, readMode, readPuzzleIndex, readPuzzleStars } from './save';
 import { H, W, createRenderer, type Effects, type View } from './render';
 import { BOUNDS, MAX_DROP_TIER, RADII, STEP, TIER_COUNT, TOP_TIER, clampAim, createWorld, dropFruit, isSettled, popSmallest, prefill, shake, step, type SimEvent, type World } from './sim';
 
 export { canMergeFruitTier } from './sim';
 
-const BEST_KEY = 'fruit-merge-best', DISCOVERED_KEY = 'fruit-merge-discovered';
 /** Sizes the canvas to the stage: as large as the width and the visible height allow, on phones and desktop. `--fo-bar` is the mode bar's height. */
 const CANVAS_CSS = `.fo-canvas{width:max(230px,min(100%,440px,calc((100vh - 268px - var(--fo-bar,0px))*${W / H})));width:max(230px,min(100%,440px,calc((100dvh - 268px - var(--fo-bar,0px))*${W / H})))}`
   + `.is-immersive .fo-canvas,.game-stage:fullscreen .fo-canvas{width:max(230px,min(100%,620px,calc((100vh - 100px - var(--fo-bar,0px))*${W / H})));width:max(230px,min(100%,620px,calc((100dvh - 100px - var(--fo-bar,0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom))*${W / H})))}`
@@ -39,6 +40,7 @@ function missionText(m: Mission): string {
 
 export const fruitMerge: GameModule = {
   meta: { slug: 'fruit-merge', title: 'Fruit Orbit', category: 'puzzle', description: 'Drop orbiting fruit and grow them into stellar giants.', instructions: 'Drag to aim and release to drop; arrows and Space work too. Match two alike to grow them.', accent: '#ff8f70', mechanic: 'Drop and merge fruit tiers' },
+  progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     const k = makeKit(host, services, 'fruit-merge', W, H);
     const style = document.createElement('style'); style.textContent = CANVAS_CSS; host.prepend(style);
@@ -61,15 +63,14 @@ export const fruitMerge: GameModule = {
 
     let mode: FruitMode = 'classic', puzzleIndex = 0, dayKey = dailyKey();
     if (!versus) {
-      const saved = store.get<string>('mode', 'classic');
-      mode = saved === 'daily' || saved === 'puzzle' ? saved : 'classic';
-      puzzleIndex = Math.min(JAR_PUZZLES.length - 1, Math.max(0, Math.floor(store.get<number>('puzzle-index', 0)) || 0));
+      mode = readMode(store);
+      puzzleIndex = readPuzzleIndex(store);
     }
     let raf = 0, last = 0, acc = 0, paused = false;
     let world: World = createWorld(NO_RANDOM);
     let dropRandom: () => number = services.random;
     let heldX = W / 2, aimPointer: number | undefined, dropBuffer = 0, holdTime = 0, warnTick = 0;
-    let bestAtStart = store.get<number>(BEST_KEY, 0), discovered = store.get<number>(DISCOVERED_KEY, MAX_DROP_TIER);
+    let bestAtStart = readBest(store), discovered = readDiscovered(store);
     let time = 0, lostFor = 0, hint = true, sparkSeed = 1;
     const fx: Effects = { sparks: [], rings: [], popups: [], flash: null };
     const stripPulse: number[] = Array.from({ length: TIER_COUNT }, () => 9);
@@ -91,8 +92,8 @@ export const fruitMerge: GameModule = {
 
     const skinId = () => { const id = store.get<string>('skin', JAR_SKINS[0].id); const skin = JAR_SKINS.find((s) => s.id === id); return skin && discovered >= skin.unlock ? skin : JAR_SKINS[0]; };
     let skin = skinId();
-    const puzzleStars = () => { const list = store.get<number[]>('puzzle-stars', []); return JAR_PUZZLES.map((_, i) => Math.max(0, Math.min(3, Number(list[i]) || 0))); };
-    const puzzleOpen = (i: number, stars = puzzleStars()) => i < 3 || stars[i - 1] > 0 || stars[i] > 0;
+    const puzzleStars = () => readPuzzleStars(store);
+    const puzzleOpen = (i: number, stars = puzzleStars()) => isPuzzleOpen(i, stars);
     let result: '' | 'won' | 'lost' = '', resultAt = 0, shareLine: ResultLine | null = null;
     let menu: '' | 'modes' | 'puzzles' = '', sel = 0;
     let todayBest: number | undefined;
@@ -104,7 +105,7 @@ export const fruitMerge: GameModule = {
       if (mode === 'daily' && !versus) { dayKey = dailyKey(); dropRandom = dailyRandom('fruit-merge', dayKey); world = createWorld(dropRandom); }
       else if (mode === 'puzzle' && !versus) { const p = JAR_PUZZLES[puzzleIndex]; dropRandom = NO_RANDOM; world = createWorld(NO_RANDOM, p.drops); prefill(world, p.fill); }
       else { dropRandom = services.random; world = createWorld(services.random); }
-      bestAtStart = store.get<number>(BEST_KEY, 0);
+      bestAtStart = readBest(store);
       heldX = W / 2; aimPointer = undefined; dropBuffer = 0; holdTime = 0; warnTick = 0; lostFor = 0; acc = 0; hint = mode === 'classic';
       fx.sparks.length = fx.rings.length = fx.popups.length = 0; fx.flash = null;
       made.fill(0); helpers = { shake: 0, pop: 0 };
@@ -252,7 +253,7 @@ export const fruitMerge: GameModule = {
     function closePanel() { panel.hidden = true; panel.innerHTML = ''; }
     const showModes = () => {
       menu = 'modes'; aimPointer = undefined;
-      const best = store.get<number>(BEST_KEY, 0), daily = readDaily(store), stars = puzzleStars().reduce((a, b) => a + b, 0);
+      const best = readBest(store), daily = readDaily(store), stars = puzzleStars().reduce((a, b) => a + b, 0);
       const item = (id: FruitMode, title: string, blurb: string, detail: string) => `<button type="button" data-mode="${id}" style="display:block;width:100%;max-width:300px;text-align:left;padding:8px 12px;${id === mode ? 'border-color:#ff8f70;' : ''}"><span style="display:flex;justify-content:space-between;gap:8px"><b>${title}</b><span style="color:#ffd84a;font-size:13px">${detail}</span></span><span style="display:block;color:#c4bce6;font:600 13px system-ui,sans-serif">${blurb}</span></button>`;
       const skins = JAR_SKINS.map((s) => { const open = discovered >= s.unlock; return `<button type="button" data-skin="${s.id}" ${open ? '' : 'disabled'} title="${open ? tr(...s.name) : tr(`Make a ${FRUITS[s.unlock].en} to unlock`, `合成${FRUITS[s.unlock].zh}解锁`)}" style="min-width:0;padding:0 8px;font-size:13px;background:linear-gradient(${s.sky.join(',')});${s.id === skin.id ? 'border-color:#ffd84a;' : ''}">${open ? tr(...s.name) : '🔒'}</button>`; }).join('');
       openPanel(`<div style="font-weight:800;letter-spacing:.08em;color:#ffb39f">${tr('CHOOSE A JAR', '选择玩法')}</div>`
@@ -275,7 +276,7 @@ export const fruitMerge: GameModule = {
       result = won ? 'won' : 'lost'; resultAt = time;
       if (won) {
         const list = puzzleStars();
-        if (stars > list[puzzleIndex]) { list[puzzleIndex] = stars; store.set('puzzle-stars', list); }
+        if (stars > list[puzzleIndex]) { list[puzzleIndex] = stars; store.set(PUZZLE_STARS_KEY, list); }
         services.sound.play('success'); later(150, () => services.sound.play('upgrade'));
       } else services.sound.play('fail');
       const actions = [won && puzzleIndex + 1 < JAR_PUZZLES.length ? `<button type="button" class="is-primary" data-fo-next>${tr('Next jar', '下一个')}</button>` : '', `<button type="button" ${won && puzzleIndex + 1 < JAR_PUZZLES.length ? '' : 'class="is-primary"'} data-fo-retry>${tr('Retry', '重试')}</button>`, `<button type="button" data-fo-puzzles>${tr('All jars', '全部谜题')}</button>`].filter(Boolean).join('');

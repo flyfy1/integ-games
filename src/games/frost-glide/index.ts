@@ -1,14 +1,16 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createAudio } from './audio';
-import { createI18n, defaultLang, isLang, type I18n, type Lang } from './i18n';
+import { createI18n, defaultLang, type I18n } from './i18n';
 import { iconSvg } from './icons';
 import { CHAPTERS, LEVELS, levelById, levelCode, type LevelDef } from './levels';
+import progressAdapter from './progress-adapter';
 import { clearedCount, nextLevel, resumeLevel, SKIP_LIMIT, starsOf, totalStars, unlockedIds } from './progress';
 import { createRenderer } from './render';
 import { clearPayload, createReporter, startPayload } from './report';
 import { DXY, parseLevel, slide, solve, starsFor, startState, type Dir, type Level, type State } from './rules';
 import { analyze, distanceOf, hintFrom, type Analysis } from './solver';
-import { clock, createTracker, emptyStat, LOOK_MS, sanitizeStats, statsExport, statsRows, type LevelStat, type Stats, type Tracker } from './stats';
+import { SAVE_KEY, readSave, type Save } from './save';
+import { clock, createTracker, emptyStat, LOOK_MS, statsExport, statsRows, type LevelStat, type Tracker } from './stats';
 import { STYLES } from './styles';
 
 /**
@@ -17,16 +19,9 @@ import { STYLES } from './styles';
  * in stats.ts (reported by report.ts), the picture in render.ts and the sound in audio.ts. Every move is applied to
  * the sim at once and the renderer plays the slide after it, so a buffered key or a fast swipe is never lost.
  *
- * The save is keyed by level id (a hash of the rows). `stats` was added later: a save without it reads as empty.
+ * The save (save.ts) is keyed by level id, a hash of the rows.
  */
-type Save = { v: 1; best: Record<string, number>; last?: string; lang?: Lang; stats: Stats };
-const SAVE_KEY = 'save';
-function loadSave(services: GameServices): Save {
-  const raw = services.storage.get<Partial<Save> | null>(SAVE_KEY, null);
-  const best: Record<string, number> = {};
-  if (raw && typeof raw.best === 'object' && raw.best) for (const [k, v] of Object.entries(raw.best)) if (typeof v === 'number' && v > 0 && levelById(k)) best[k] = v;
-  return { v: 1, best, last: typeof raw?.last === 'string' && levelById(raw.last) ? raw.last : undefined, lang: isLang(raw?.lang) ? raw!.lang : undefined, stats: sanitizeStats(raw?.stats, id => !!levelById(id)) };
-}
+const loadSave = (services: GameServices): Save => readSave(services.storage);
 
 type Play = {
   level: LevelDef; board: Level; state: State; start: State;
@@ -54,6 +49,7 @@ export const frostGlide: GameModule = {
     instructions: 'Swipe to slide; the spirit only stops when it hits an ice block. Reach the light gate, which opens once you hold every star shard. Crossing a switch swaps the amber and violet gates, and a closed gate is a wall. Keys: arrows or WASD slide, Z undo, R reset, H hint, L levels.',
     accent: '#8fe9ff', mechanic: 'Slide on ice until something stops you'
   },
+  progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save = loadSave(services);
     let i18n: I18n = createI18n(save.lang ?? defaultLang());

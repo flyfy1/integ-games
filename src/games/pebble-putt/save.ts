@@ -12,7 +12,8 @@ export type Save = {
   party: { players: number; course: number };
 };
 
-const KEY = 'save';
+export const SAVE_KEY = 'save';
+const KEY = SAVE_KEY;
 export function blankSave(): Save {
   return { v: 1, holes: {}, settings: { sfx: 0.8, reduced: false, longPreview: false }, party: { players: 2, course: 1 } };
 }
@@ -47,6 +48,8 @@ export function writeSave(storage: GameStorage, save: Save): boolean {
 }
 
 export const isUnlocked = (save: Save, id: number) => id === HOLES[0].id || !!save.holes[id - 1]?.stars[0];
+/** The hole the title's play button opens: the first open hole not holed yet (undefined when all are). */
+export const nextHole = (save: Save) => HOLES.find(x => isUnlocked(save, x.id) && !save.holes[x.id]?.stars[0]);
 export const totalStars = (save: Save) => Object.values(save.holes).reduce((n, r) => n + r.stars.filter(Boolean).length, 0);
 export const acesFound = (save: Save) => Object.values(save.holes).filter(r => r.stars[2]).length;
 

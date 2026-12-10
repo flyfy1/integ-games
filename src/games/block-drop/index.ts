@@ -4,10 +4,11 @@ import { dailyKey, dailyRandom, readDaily, recordDaily } from '../_shared/daily'
 import { resultLine, shareButtonLabel, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
 import { attachKeyboardMobileControls } from '../_shared/mobile-controls';
 import { createGame, finishClear, garbageLeft, ghostY, gravityMs, holdPiece, isGrounded, lockPiece, rotate, shift, zenRelief, HIDDEN, type Game, type LockResult } from './logic';
+import progressAdapter from './progress-adapter';
+import { BEST_KEY, MODES, digOpen as isDigOpen, readBest, readDailyTrace, readDigIndex, readDigStars, readMode, readSprint, readUltra, type DailyTrace, type SprintRecord } from './save';
 import { COUNT_IN_MS, DIG_PUZZLES, MODE_BLURBS, MODE_NAMES, SPRINT_LINES, ULTRA_MS, digRandom, digStars, twoStarLimit, type ModeId } from './modes';
 import { ACCENT, FLASH_MS, LEVEL_MS, LOCK_MS, POPUP_MS, THUD_MS, TRAIL_MS, createRenderer, newEffects, type ModeCard } from './render';
 
-const BEST_KEY = 'block-drop-best';
 /** Held-key timing: one step at once, a short wait, then a fast slide. */
 const DAS_MS = 150, ARR_MS = 34, SOFT_MS = 38;
 /** A resting piece locks after this long; moving it resets the timer a limited number of times. */
@@ -20,7 +21,6 @@ const zh = () => /^zh\b/i.test(globalThis.navigator?.language || '');
 const tr = (en: string, cn: string) => (zh() ? cn : en);
 const css = (element: HTMLElement, styles: Partial<CSSStyleDeclaration>) => Object.assign(element.style, styles);
 type Cue = Parameters<GameServices['sound']['play']>[0];
-const MODES: readonly ModeId[] = ['marathon', 'sprint', 'ultra', 'zen', 'daily', 'dig'];
 const timedMode = (mode: ModeId) => mode === 'sprint' || mode === 'ultra' || mode === 'daily';
 /** m:ss.t for Sprint times, m:ss for the two-minute clock. */
 const clockText = (ms: number, tenths = true) => {
@@ -28,9 +28,6 @@ const clockText = (ms: number, tenths = true) => {
   return `${m}:${String(sec).padStart(2, '0')}${tenths ? `.${t}` : ''}`;
 };
 const signed = (value: number, digits = 1) => `${value > 0 ? '+' : value < 0 ? '−' : '±'}${Math.abs(value).toFixed(digits)}`;
-type SprintRecord = { best: number | null; marks: number[] };
-type TraceRecord = { best: number; trace: number[] };
-type DailyTrace = { key: string; best: number; trace: number[] };
 
 /** A soft rising blip per combo step. Its own tiny audio graph so the shared cue set stays untouched; honours mute. */
 function createComboTone(sound: GameServices['sound']) {
@@ -52,6 +49,7 @@ function createComboTone(sound: GameServices['sound']) {
 
 export const game: GameModule = {
   meta: { slug: 'block-drop', title: 'Block Drop', category: 'arcade', description: 'Build glowing rows before the well fills.', instructions: 'Arrows move and turn, Space drops, C holds. On touch: drag to move, tap to turn, flick down to drop.', accent: '#8B7CFF', mechanic: 'Rotate, drop, clear' },
+  progress: progressAdapter,
   mount(host, services) {
     const reduced = services.isReducedMotion;
     const coarse = !!globalThis.matchMedia?.('(pointer: coarse)').matches;
@@ -117,9 +115,8 @@ export const game: GameModule = {
     const versus = !!host.closest?.('[data-versus-seat]');
     if (versus) bar.style.display = 'none';
     else {
-      const saved = store.get<string>('mode', 'marathon');
-      mode = (MODES as readonly string[]).includes(saved) ? saved as ModeId : 'marathon';
-      digIndex = Math.min(DIG_PUZZLES.length - 1, Math.max(0, Math.floor(store.get<number>('dig-index', 0)) || 0));
+      mode = readMode(store);
+      digIndex = readDigIndex(store);
     }
     const hint = versus ? [] : coarse
       ? [tr('Drag ← → to move', '左右拖动：移动'), tr('Tap to turn', '轻点：旋转'), tr('Drag ↓ soft · flick ↓ drop', '下拖：加速 · 下滑：落到底'), tr('Flick ↑ to hold', '上滑：暂存')]
@@ -168,14 +165,14 @@ export const game: GameModule = {
     observer?.observe(host);
     globalThis.addEventListener?.('resize', () => { fit(); draw(); }, { signal });
 
-    const bestScore = () => services.storage.get<number>(BEST_KEY, 0);
+    const bestScore = () => readBest(store);
     const name = (m: ModeId) => tr(...MODE_NAMES[m]);
-    const sprintRecord = () => store.get<SprintRecord>('sprint', { best: null, marks: [] });
-    const ultraRecord = () => store.get<TraceRecord>('ultra', { best: 0, trace: [] });
-    const dailyTrace = (): DailyTrace => { const r = store.get<DailyTrace | null>('daily-trace', null); return r && r.key === dayKey ? r : { key: dayKey, best: 0, trace: [] }; };
-    const digStarList = () => { const list = store.get<number[]>('dig-stars', []); return DIG_PUZZLES.map((_, i) => Math.max(0, Math.min(3, Number(list[i]) || 0))); };
+    const sprintRecord = () => readSprint(store);
+    const ultraRecord = () => readUltra(store);
+    const dailyTrace = (): DailyTrace => readDailyTrace(store, dayKey);
+    const digStarList = () => readDigStars(store);
     /** Puzzles open three at a time: each one earned (any star) opens the next. */
-    const digOpen = (i: number, stars = digStarList()) => i < 3 || stars[i - 1] > 0 || stars[i] > 0;
+    const digOpen = (i: number, stars = digStarList()) => isDigOpen(i, stars);
     const traceFor = () => (mode === 'daily' ? dailyTrace() : ultraRecord());
 
     /** What the mode card, stat column and phone strip show for the current mode. */
@@ -183,7 +180,7 @@ export const game: GameModule = {
       if (versus || mode === 'marathon') return { card: null };
       const left = ULTRA_MS - runClock;
       if (mode === 'sprint') {
-        const rec = sprintRecord(), pbLines = rec.best ? rec.marks.filter((t) => t <= runClock).length : null;
+        const rec = sprintRecord(), pbLines = rec.best && rec.marks.length ? rec.marks.filter((t) => t <= runClock).length : null; // (a best from another device has no line times)
         const card: ModeCard = { title: name('sprint'), big: clockText(runClock), fill: state.lines / SPRINT_LINES, mark: pbLines === null ? null : pbLines / SPRINT_LINES };
         if (splitNote && runClock < splitNote.until) { card.note = splitNote.text; card.noteColor = splitNote.color; }
         else if (pbLines !== null && runClock > 3000) { const d = state.lines - pbLines; card.note = d === 0 ? tr('On PB pace', '与纪录持平') : tr(`${d > 0 ? '+' : '−'}${Math.abs(d)} lines vs PB`, `比纪录${d > 0 ? '快' : '慢'} ${Math.abs(d)} 行`); card.noteColor = d >= 0 ? '#8EF0D0' : '#FF9AA8'; }

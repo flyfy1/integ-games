@@ -3,7 +3,8 @@ import { createAudio } from './audio';
 import { GARDENS, HOLES, gardenOf, holeById } from './holes';
 import { createI18n, defaultLang, PLAYER_COLORS, PLAYER_NAMES, type Key, type Lang } from './i18n';
 import { BALL_R, DT, anyMoving, createWorld, height, simulateShot, step, strike, type SimEvent, type World } from './physics';
-import { acesFound, isUnlocked, loadSave, recordHole, totalStars, writeSave, type Save, blankSave } from './save';
+import progressAdapter from './progress-adapter';
+import { acesFound, isUnlocked, loadSave, nextHole, recordHole, totalStars, writeSave, type Save, blankSave } from './save';
 import { STYLES } from './styles';
 import type { Hole } from './types';
 import type { Gl } from './pebble-putt-gl';
@@ -56,6 +57,7 @@ export const pebblePutt: GameModule = {
     instructions: 'Drag back from the pebble to aim and set power, then release to shoot; the rake lines show which way the sand slopes. Tap while it rolls to fast-forward. 2-4 players can pass one device. Keys: Left/Right aim (Shift for fine), Up/Down power, Space shoot, R retry.',
     accent: '#e9b45a', mechanic: 'Drag, bank and roll a pebble into the cup'
   },
+  progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save: Save = loadSave(services.storage);
     let i18n = createI18n(save.lang ?? defaultLang());
@@ -168,7 +170,7 @@ export const pebblePutt: GameModule = {
     };
     const heroSvg = () => { const s = h('div', { class: 'pp-hero', 'aria-hidden': 'true' }); s.innerHTML = '<svg viewBox="0 0 120 70" width="120" height="70"><g fill="none" stroke="#c8a676" stroke-width="2"><path d="M4 50c20-6 40-6 56 0s36 6 56 0"/><path d="M4 58c20-6 40-6 56 0s36 6 56 0"/><path d="M4 42c20-6 40-6 56 0s36 6 56 0"/></g><ellipse cx="40" cy="40" rx="11" ry="9" fill="#f4f1ea" stroke="#7a6650" stroke-width="2"/><ellipse cx="92" cy="44" rx="10" ry="4" fill="#2b2118"/><path d="M92 44V8" stroke="#3a2a1c" stroke-width="2"/><path d="M92 9l16 5-16 5z" fill="#d8453a"/></svg>'; return s; };
 
-    function nextHoleId() { return HOLES.find(x => isUnlocked(save, x.id) && !save.holes[x.id]?.stars[0])?.id ?? null; }
+    function nextHoleId() { return nextHole(save)?.id ?? null; }
 
     function titleScreen() {
       leaveHole();
@@ -181,7 +183,7 @@ export const pebblePutt: GameModule = {
             next === null ? t('title.done') : started ? t('title.continue', { n: next }) : t('title.start')),
           h('button', { class: 'pp-btn', 'data-action': 'gardens', onclick: () => { audio.unlock(); audio.ui(); mapScreen(); } }, t('title.gardens'), h('small', { text: `${t('title.stars', { n: stars, total: HOLES.length * 3 })} · ${t('title.aces', { n: acesFound(save) })}` })),
           h('button', { class: 'pp-btn', 'data-action': 'party', onclick: () => { audio.unlock(); audio.ui(); partyScreen(); } }, t('title.party'), h('small', { text: '2–4 · ' + t('party.course') })),
-          h('button', { class: 'pp-btn ghost', onclick: () => { audio.unlock(); audio.ui(); settingsScreen(); } }, t('title.settings')),
+          h('button', { class: 'pp-btn ghost', 'data-action': 'settings', onclick: () => { audio.unlock(); audio.ui(); settingsScreen(); } }, t('title.settings')),
           h('button', { class: 'pp-btn ghost', onclick: () => setLang(i18n.lang === 'zh' ? 'en' : 'zh') }, i18n.lang === 'zh' ? 'English' : '中文')),
         matchMedia?.('(pointer: coarse)').matches ? null : h('p', { class: 'pp-keys', text: t('keys') })
       );
@@ -234,8 +236,9 @@ export const pebblePutt: GameModule = {
         h('div', { class: 'pp-set' }, h('span', { text: t('settings.sound') }), input),
         toggle(t('settings.reduced'), s.reduced, v => { s.reduced = v; root.classList.toggle('reduced', reducedNow()); }),
         toggle(t('settings.preview'), s.longPreview, v => { s.longPreview = v; }),
-        h('div', { class: 'pp-set' }, h('span', { text: t('settings.reset') }), h('button', { class: 'pp-btn', onclick: () => {
+        h('div', { class: 'pp-set' }, h('span', { text: t('settings.reset') }), h('button', { class: 'pp-btn', 'data-action': 'reset', onclick: () => {
           if (typeof confirm === 'function' && !confirm(t('settings.resetConfirm'))) return;
+          services.resetProgress?.(); // first: a new epoch, so the reset reaches the player's other devices
           const keep = { lang: save.lang, settings: save.settings, party: save.party };
           save = { ...blankSave(), ...keep }; persist(); say(t('settings.resetDone')); titleScreen();
         } }, t('settings.reset')))

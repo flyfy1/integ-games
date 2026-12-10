@@ -9,6 +9,7 @@ import { createI18n, defaultLang, type Lang } from './puzzle/i18n';
 import { createPuzzleHud, type PuzzleHud } from './puzzle/hud';
 import { nextPuzzle, PUZZLES, puzzleById, rulesUpTo } from './puzzle/levels';
 import { createPuzzleRenderer } from './puzzle/render';
+import progressAdapter from './progress-adapter';
 import { loadPuzzle, recordRun, resetPuzzle, writePuzzle, type PuzzleSave } from './puzzle/save';
 import { PSCREENS, type PParams, type PResults, type PScreen, type PUi } from './puzzle/screens';
 import { createSession, type Session, type SessionEvent } from './puzzle/session';
@@ -38,6 +39,7 @@ export const antRaid: GameModule = {
     instructions: 'Drag from the anthill to food to lay a scent trail (each cell costs Scent). Ants leave in order and each takes the nearest food by trail; the badges show who goes where before you press GO. If a run fails, the board says why and your trail is kept. Undo (hold to clear). Keys: arrows move, hold Space while moving to draw, Enter GO, Backspace undo, E Digger, H rules, F hold to speed up, P pause.',
     accent: '#e8574a', mechanic: 'Plan a scent trail, press GO, watch it work'
   },
+  progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     const loaded = loadPuzzle(services.storage);
     let save: PuzzleSave = loaded.save;
@@ -281,7 +283,8 @@ export const antRaid: GameModule = {
         if (key === 'music' || key === 'sfx') { audio.setVolumes({ [key]: value as number }); if (key === 'sfx') audio.sfx('select'); }
         if (key === 'reducedFx') { const reduced = reducedNow(); root.classList.toggle('reduced', reduced); renderer = createPuzzleRenderer(reduced); layout(); }
       },
-      resetProgress() { save = resetPuzzle(services.storage, save); persist(); go('title'); showNotice(i18n.t('settings.resetDone')); }
+      // The account first (a new epoch, so the reset reaches the player's other devices), then the save itself.
+      resetProgress() { services.resetProgress?.(); save = resetPuzzle(services.storage, save); persist(); go('title'); showNotice(i18n.t('settings.resetDone')); }
     };
 
     // ------------------------------------------------------------ input
@@ -478,6 +481,8 @@ export const antRaid: GameModule = {
         const c = toScreen(L, x, y), half = (cells * L.cell) / 2;
         return { x: rect.left + window.scrollX + (c.x - half) * k, y: rect.top + window.scrollY + (c.y - half) * k, width: 2 * half * k, height: 2 * half * k };
       },
+      /** Bots: draw the reference plan of the level on screen and press Go (the run then plays out in real frames). */
+      solve() { if (!session || !current || session.mode !== 'plan') return false; const drawn = applyScript(current, current.solution, session.plan); if (!drawn.ok) return false; hudActions.go(); return session.mode !== 'plan'; },
       /** Bots: simulate a level's reference plan headlessly (no UI) and return its outcome. */
       check(id: string) { const level = puzzleById(id)!; const r = simulate(applyScript(level, level.solution).plan); return { status: r.status, ticks: r.tick }; }
     } });

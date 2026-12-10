@@ -6,23 +6,23 @@ import {
   boardFromTiles, canMove, cloneBoard, emptyBoard, maxTile, nextGoal, resolveMove, restore, seededSpawn, spawnTile, tileStyle, tilesFromBoard, undosAfterPeak,
   type Cell, type Direction, type SavedState, type Snapshot, type Tile
 } from './logic';
+import progressAdapter from './progress-adapter';
 import { MOVE_PUZZLES, puzzleStars, twoStarMoves } from './puzzles';
+import { BEST_KEYS, BEST_TILE_KEY, MODE_ORDER, PUZZLE_STARS_KEY, puzzleOpen as isPuzzleOpen, readMode, readNumber, readPuzzleIndex, readPuzzleStars, type ModeId } from './save';
 
 /** English or Chinese, picked from the browser language like the other cabinets; evaluated at render time. */
 const zh = () => /^zh\b/i.test(globalThis.navigator?.language || '');
 const tr = (en: string, cn: string) => (zh() ? cn : en);
 
-type ModeId = 'classic' | 'small' | 'large' | 'stones' | 'daily' | 'puzzle';
 /** Each board keeps its own save and best; only the classic 4×4 keeps the original keys and reports to the leaderboard. */
 const MODES: Record<ModeId, { label: readonly [string, string]; size: number; save: string; best: string }> = {
-  classic: { label: ['4×4', '4×4'], size: 4, save: 'save', best: 'best' },
-  small: { label: ['3×3', '3×3'], size: 3, save: 'save-3', best: 'best-3' },
-  large: { label: ['5×5', '5×5'], size: 5, save: 'save-5', best: 'best-5' },
-  stones: { label: ['Stones', '石块'], size: 4, save: 'save-stones', best: 'best-stones' },
+  classic: { label: ['4×4', '4×4'], size: 4, save: 'save', best: BEST_KEYS.classic },
+  small: { label: ['3×3', '3×3'], size: 3, save: 'save-3', best: BEST_KEYS.small },
+  large: { label: ['5×5', '5×5'], size: 5, save: 'save-5', best: BEST_KEYS.large },
+  stones: { label: ['Stones', '石块'], size: 4, save: 'save-stones', best: BEST_KEYS.stones },
   daily: { label: ['Daily', '每日'], size: 4, save: 'save-daily', best: 'best-daily' },
   puzzle: { label: ['Puzzles', '谜题'], size: 4, save: '', best: '' }
 };
-const MODE_ORDER: readonly ModeId[] = ['classic', 'small', 'large', 'stones', 'daily', 'puzzle'];
 const DAILY_MOVES = 150;
 /** Stones variant: two blockers on inner cells, never touching each other, picked per game. */
 function pickStones(random: () => number): Cell[] {
@@ -123,6 +123,7 @@ const game: GameModule = {
     instructions: 'Swipe the board or use arrow keys to merge equal tiles. Press U or tap Undo to take back a move — new best tiles from 128 up earn more undos.',
     mechanic: 'Slide & merge'
   },
+  progress: progressAdapter,
   mount(host, services): GameController {
     if (!document.getElementById(STYLE_ID)) { const style = document.createElement('style'); style.id = STYLE_ID; style.textContent = CSS; document.head.append(style); }
     let nextTileId = 1;
@@ -132,8 +133,8 @@ const game: GameModule = {
     const inVersus = () => Boolean(host.closest('[data-versus-seat]'));
     // Split-screen seats always play the classic 4×4 and never read or write the solo mode settings.
     let mode: ModeId = 'classic';
-    if (!inVersus()) { const saved = store.get<string>('mode', 'classic'); if ((MODE_ORDER as readonly string[]).includes(saved)) mode = saved as ModeId; }
-    let puzzleIndex = Math.min(MOVE_PUZZLES.length - 1, Math.max(0, Math.floor(store.get<number>('puzzle-index', 0)) || 0));
+    if (!inVersus()) mode = readMode(store);
+    let puzzleIndex = readPuzzleIndex(store);
     let size = SIZE, stones: Cell[] = [], moves = 0, dayKey = dailyKey(), seed = 0;
     /** Puzzles allow any number of undos (spawns are fixed, so nothing can be re-rolled); this is their history. */
     let history: Snapshot[] = [];
@@ -267,8 +268,8 @@ const game: GameModule = {
       }
     };
     const stars = (n: number) => `<div class="m48-stars" aria-label="${tr(`${n} of 3 stars`, `${n}/3 星`)}">${'★'.repeat(n)}<span>${'★'.repeat(3 - n)}</span></div>`;
-    const puzzleStarList = () => { const list = store.get<number[]>('puzzle-stars', []); return MOVE_PUZZLES.map((_, i) => Math.max(0, Math.min(3, Number(list[i]) || 0))); };
-    const puzzleOpen = (i: number, list = puzzleStarList()) => i < 3 || list[i - 1] > 0 || list[i] > 0;
+    const puzzleStarList = () => readPuzzleStars(store);
+    const puzzleOpen = (i: number, list = puzzleStarList()) => isPuzzleOpen(i, list);
     const renderPanel = () => {
       const key = panel === 'none' ? '' : `${panel}:${state.score}:${state.undos}:${Boolean(state.prev)}:${moves}:${puzzleIndex}:${history.length}`;
       if (key === shownPanel) return;
@@ -349,7 +350,7 @@ const game: GameModule = {
       store.set(info().best, Math.max(state.score, store.get(info().best, 0)));
       // The classic 4×4 alone keeps the original best tile and feeds the shared leaderboard; other sizes score on another scale.
       if (mode === 'classic') {
-        if (state.peak > store.get('best-tile', 0)) store.set('best-tile', state.peak);
+        if (state.peak > readNumber(store, BEST_TILE_KEY)) store.set(BEST_TILE_KEY, state.peak);
         services.reportScore(state.score);
       }
     };
@@ -421,7 +422,7 @@ const game: GameModule = {
         if (top >= p.target) {
           next = 'solved';
           const list = puzzleStarList(), got = puzzleStars(p, moves);
-          if (got > list[puzzleIndex]) { list[puzzleIndex] = got; store.set('puzzle-stars', list); }
+          if (got > list[puzzleIndex]) { list[puzzleIndex] = got; store.set(PUZZLE_STARS_KEY, list); }
         } else if (moves >= p.moves || gameOver) next = 'failed';
       } else if (mode === 'daily' && (moves >= DAILY_MOVES || gameOver)) {
         next = 'daily';
