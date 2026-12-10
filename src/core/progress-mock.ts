@@ -7,7 +7,7 @@
  * - Playwright: `page.route(`${apiBase}/api/**`, (route) => server.fulfill(route))`;
  * - by hand: `npx vite-node scripts/progress-mock-server.ts` serves it on 127.0.0.1:8104, where the dev build looks.
  */
-import { GAME_PATTERN, LIMITS, emptyGame, mergeGame, sameGame, sanitizeGame, summarize, utf8Bytes, validateGame, type GameProgress } from './progress';
+import { GAME_PATTERN, LIMITS, emptyGame, isEmptyGame, mergeGame, sameGame, sanitizeGame, utf8Bytes, validateGame, type GameProgress } from './progress';
 
 export type MockUser = { id: number; name: string };
 export type MockReply = { status: number; headers: Record<string, string>; body: string };
@@ -15,6 +15,7 @@ export type MockRequest = { method: string; path: string; user?: MockUser; body?
 type RouteLike = { request(): { method(): string; url(): string; headers(): Record<string, string>; postData(): string | null }; fulfill(reply: { status: number; headers: Record<string, string>; body: string }): Promise<void> };
 
 const CLOCK_SLACK_MS = 5 * 60_000;
+const TOMBSTONE_MS = 90 * 24 * 3600_000;
 export const PUTS_PER_MINUTE = 60;
 
 export class MockProgressServer {
@@ -26,7 +27,7 @@ export class MockProgressServer {
   /** Return a reply to answer a request with it instead (a failure to inject), or 'network' to fail the request. */
   intercept: ((request: MockRequest) => MockReply | 'network' | undefined) | undefined;
   now: () => number;
-  private puts = new Map<number, number[]>();
+  private puts = new Map<number, { start: number; count: number }>();
 
   constructor(options: { now?: () => number } = {}) { this.now = options.now ?? (() => Date.now()); }
 
@@ -63,8 +64,12 @@ export class MockProgressServer {
       if (method !== 'GET') return this.reply(405, { error: 'method' });
       const games: Record<string, unknown> = {};
       for (const [slug, game] of mine) {
-        const { cleared, units, stars, lastUnit } = summarize(game);
-        games[slug] = { epoch: game.epoch, updatedAt: game.updatedAt, ...(game.resume ? { resume: game.resume } : {}), summary: { cleared, units, stars, lastUnit } };
+        // The server counts the game's level records when it has any, otherwise its whole-game record; never modes.
+        const levels = game.records.filter((record) => record.kind === 'level');
+        const counted = levels.length ? levels : game.records.filter((record) => record.kind === 'game');
+        const last = [...counted].sort((a, b) => b.updatedAt - a.updatedAt || (a.unit < b.unit ? 1 : -1))[0];
+        const summary = { units: counted.length, cleared: counted.filter((record) => record.status === 2).length, stars: counted.reduce((sum, record) => sum + record.stars, 0), lastUnit: last?.unit ?? '' };
+        games[slug] = { epoch: game.epoch, updatedAt: game.updatedAt, ...(game.resume ? { resume: game.resume } : {}), summary };
       }
       return this.reply(200, { games });
     }
@@ -75,15 +80,17 @@ export class MockProgressServer {
     if (method !== 'PUT') return this.reply(405, { error: 'method' });
 
     const now = this.now();
-    const recent = (this.puts.get(user.id) ?? []).filter((at) => now - at < 60_000);
-    if (recent.length >= PUTS_PER_MINUTE) return this.reply(429, { error: 'rate' }, { 'Retry-After': String(Math.max(1, Math.ceil((recent[0] + 60_000 - now) / 1000))) });
-    recent.push(now); this.puts.set(user.id, recent);
-    if (utf8Bytes(body ?? '') > LIMITS.bodyBytes) return this.reply(413, { error: 'too large', limit: 'bodyBytes' });
+    // A fixed window of one minute per user, starting at the first push in it.
+    let window = this.puts.get(user.id);
+    if (!window || now - window.start >= 60_000) { window = { start: now, count: 0 }; this.puts.set(user.id, window); }
+    if (window.count >= PUTS_PER_MINUTE) return this.reply(429, { error: 'rate' }, { 'Retry-After': String(Math.max(1, Math.ceil((window.start + 60_000 - now) / 1000))) });
+    window.count += 1;
+    if (utf8Bytes(body ?? '') > LIMITS.bodyBytes) return this.reply(413, { error: 'too large', limit: 'body_bytes', max: LIMITS.bodyBytes });
     let parsed: unknown;
     try { parsed = JSON.parse(body ?? ''); } catch { return this.reply(400, { error: 'not JSON' }); }
     const verdict = validateGame(parsed);
-    if (!verdict.ok) return this.reply(verdict.limit === 'shape' || verdict.limit === 'record' ? 400 : 413, { error: verdict.detail, limit: verdict.limit });
-    if (!mine.has(slug) && mine.size >= LIMITS.gamesPerAccount) return this.reply(413, { error: 'too many games', limit: 'gamesPerAccount' });
+    if (!verdict.ok) return this.reply(verdict.limit === 'shape' ? 400 : 413, verdict.limit === 'shape' ? { error: verdict.detail } : { error: verdict.detail, limit: verdict.limit, max: verdict.max });
+    if (!mine.has(slug) && mine.size >= LIMITS.gamesPerAccount) return this.reply(413, { error: 'too many games', limit: 'games_per_account', max: LIMITS.gamesPerAccount });
     // A wrong clock cannot pin a key forever: nothing is later than "server now + 5 min".
     const latest = now + CLOCK_SLACK_MS, clamp = (t: number) => Math.min(t, latest);
     const incoming = sanitizeGame(parsed);
@@ -92,7 +99,12 @@ export class MockProgressServer {
     if (incoming.resume) incoming.resume.t = clamp(incoming.resume.t);
     const before = mine.get(slug) ?? emptyGame();
     const merged = mergeGame({ ...before, updatedAt: 0 }, { ...incoming, updatedAt: 0 });
-    if (merged.records.length > LIMITS.recordsPerGame) return this.reply(413, { error: 'too many records', limit: 'recordsPerGame' });
+    // Tombstones older than 90 days have done their work and are dropped.
+    for (const [name, key] of Object.entries(merged.keys)) if (key.gone && key.t < now - TOMBSTONE_MS) delete merged.keys[name];
+    // The per-game limits also apply to what would be stored.
+    const fits = validateGame(merged);
+    if (!fits.ok) return this.reply(413, { error: fits.detail, limit: fits.limit, max: fits.max });
+    if (isEmptyGame(merged)) { mine.delete(slug); return this.reply(200, merged); } // nothing to keep: not stored, not listed
     merged.updatedAt = mine.has(slug) && sameGame(merged, before) ? before.updatedAt : now;
     mine.set(slug, merged);
     return this.reply(200, merged);

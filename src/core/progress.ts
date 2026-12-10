@@ -74,8 +74,10 @@ function minNonZero(a: number, b: number): number { return a === 0 ? b : b === 0
 
 /**
  * Two records of the same unit. Larger status/stars/plays/updatedAt; the better `best`; the earlier first clear;
- * `kind` from the newer side. Ties are broken the same way whichever side comes first: equal `updatedAt` gives
- * the larger `kind` string, and when the sides disagree on `better` at the same `updatedAt`, 'high' wins.
+ * `kind` from the newer side. Ties are broken the same way whichever side comes first (docs/PROGRESS_SYNC.md,
+ * "Clarifications"): on the same `updatedAt` the larger `kind` string wins, and when the sides disagree on
+ * `better`, the side whose `better` is the larger string ('low'). Strings compare as JavaScript does (UTF-16
+ * code units). Associative as long as every copy of a unit agrees on `better`.
  */
 export function mergeRecord(a: ProgressRecord, b: ProgressRecord): ProgressRecord {
   const newer = a.updatedAt !== b.updatedAt ? (a.updatedAt > b.updatedAt ? a : b) : (a.kind >= b.kind ? a : b);
@@ -93,7 +95,7 @@ export function mergeRecord(a: ProgressRecord, b: ProgressRecord): ProgressRecor
     const aWay = a.better ?? 'high', bWay = b.better ?? 'high';
     if (aWay === bWay) { out.best = aWay === 'low' ? Math.min(a.best!, b.best!) : Math.max(a.best!, b.best!); out.better = aWay; }
     else {
-      const winner = a.updatedAt !== b.updatedAt ? (a.updatedAt > b.updatedAt ? a : b) : (aWay === 'high' ? a : b);
+      const winner = a.updatedAt !== b.updatedAt ? (a.updatedAt > b.updatedAt ? a : b) : (aWay >= bWay ? a : b);
       out.best = winner.best; out.better = winner.better ?? 'high';
     }
   } else if (aHas || bHas) {
@@ -174,7 +176,7 @@ function canonical(game: GameProgress): string {
 
 // ----------------------------------------------------------------------------------------------- validation
 
-const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const isCount = (value: unknown, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
 
 /** Why a record breaks the contract, or null when it is fine. */
@@ -188,19 +190,20 @@ export function recordProblem(value: unknown): string | null {
   if (!isCount(r.plays, LIMITS.playsMax)) return 'plays';
   if (r.best !== undefined && (typeof r.best !== 'number' || !Number.isFinite(r.best) || Math.abs(r.best) > LIMITS.bestAbs)) return 'best';
   if (r.better !== undefined && r.better !== 'high' && r.better !== 'low') return 'better';
-  if ((r.best === undefined) !== (r.better === undefined)) return 'better';
+  if (r.best !== undefined && r.better === undefined) return 'better'; // a `better` without `best` means nothing
   if (!isTime(r.firstClearedAt)) return 'firstClearedAt';
   if (!isTime(r.updatedAt)) return 'updatedAt';
   return null;
 }
 
-export type Verdict = { ok: true } | { ok: false; limit: string; detail: string };
-const refuse = (limit: string, detail: string): Verdict => ({ ok: false, limit, detail });
+/** `limit` is the server's name for a size or count that was exceeded (its 413), or 'shape' for a malformed body (its 400). */
+export type Verdict = { ok: true } | { ok: false; limit: string; detail: string; max?: number };
+const refuse = (limit: string, detail: string, max?: number): Verdict => ({ ok: false, limit, detail, ...(max === undefined ? {} : { max }) });
 
-/** Size of all save keys of a game: names plus values, in UTF-8 bytes. */
+/** Size of all save keys of a game: the sum of the values' UTF-8 bytes. */
 export function keysBytes(keys: Record<string, SaveKey>): number {
   let total = 0;
-  for (const [name, key] of Object.entries(keys)) total += utf8Bytes(name) + (key.v === undefined ? 0 : utf8Bytes(key.v));
+  for (const key of Object.values(keys)) total += key.v === undefined ? 0 : utf8Bytes(key.v);
   return total;
 }
 
@@ -213,33 +216,31 @@ export function validateGame(value: unknown): Verdict {
   const g = value as Record<string, unknown>;
   if (!isCount(g.epoch, Number.MAX_SAFE_INTEGER)) return refuse('shape', 'epoch');
   if (!Array.isArray(g.records)) return refuse('shape', 'records');
-  if (g.records.length > LIMITS.recordsPerGame) return refuse('recordsPerGame', `${g.records.length} records`);
+  if (g.records.length > LIMITS.recordsPerGame) return refuse('records_per_game', `${g.records.length} records`, LIMITS.recordsPerGame);
   const seen = new Set<string>();
   for (const record of g.records) {
     const problem = recordProblem(record);
-    if (problem) return refuse(problem === 'unit' ? 'unit' : 'record', `${problem} of ${JSON.stringify((record as { unit?: unknown } | null)?.unit ?? null)}`);
-    const unit = (record as ProgressRecord).unit;
-    if (seen.has(unit)) return refuse('record', `unit ${JSON.stringify(unit)} twice`);
-    seen.add(unit);
+    if (problem) return refuse('shape', `${problem} of ${JSON.stringify((record as { unit?: unknown } | null)?.unit ?? null)}`);
+    seen.add((record as ProgressRecord).unit); // a unit listed twice is merged with itself
   }
+  void seen;
   if (!g.keys || typeof g.keys !== 'object' || Array.isArray(g.keys)) return refuse('shape', 'keys');
   const names = Object.keys(g.keys);
-  if (names.length > LIMITS.keysPerGame) return refuse('keysPerGame', `${names.length} keys`);
+  if (names.length > LIMITS.keysPerGame) return refuse('keys_per_game', `${names.length} keys`, LIMITS.keysPerGame);
   let total = 0;
   for (const name of names) {
-    if (name.length === 0 || name.length > LIMITS.keyNameChars) return refuse('keyNameChars', name.slice(0, 80));
+    if (name.length > LIMITS.keyNameChars) return refuse('key_name_chars', name.slice(0, 80), LIMITS.keyNameChars);
     const key = (g.keys as Record<string, unknown>)[name] as Record<string, unknown> | null;
     if (!key || typeof key !== 'object' || !isTime(key.t)) return refuse('shape', `key ${name}`);
     if (key.gone !== undefined && key.gone !== true) return refuse('shape', `key ${name}`);
     if (key.gone ? key.v !== undefined : typeof key.v !== 'string') return refuse('shape', `key ${name}`);
     if (typeof key.v === 'string') {
       const size = utf8Bytes(key.v);
-      if (size > LIMITS.valueBytes) return refuse('valueBytes', `${name}: ${size} bytes`);
+      if (size > LIMITS.valueBytes) return refuse('key_value_bytes', `${name}: ${size} bytes`, LIMITS.valueBytes);
       total += size;
     }
-    total += utf8Bytes(name);
   }
-  if (total > LIMITS.keysBytes) return refuse('keysBytes', `${total} bytes`);
+  if (total > LIMITS.keysBytes) return refuse('keys_total_bytes', `${total} bytes`, LIMITS.keysBytes);
   if (g.resume !== undefined) {
     const resume = g.resume as Record<string, unknown> | null;
     if (!resume || typeof resume !== 'object' || !isUnit(resume.unit) || !isTime(resume.t)) return refuse('shape', 'resume');
@@ -260,7 +261,7 @@ export function sanitizeGame(value: unknown): GameProgress {
   out.records = sanitizeRecords(g.records);
   if (g.keys && typeof g.keys === 'object' && !Array.isArray(g.keys)) {
     for (const [name, raw] of Object.entries(g.keys as Record<string, unknown>)) {
-      if (name.length === 0 || name.length > LIMITS.keyNameChars || !raw || typeof raw !== 'object') continue;
+      if (name.length > LIMITS.keyNameChars || !raw || typeof raw !== 'object') continue;
       const key = raw as Record<string, unknown>;
       if (!isTime(key.t)) continue;
       if (key.gone === true) out.keys[name] = { t: key.t, gone: true };
@@ -308,7 +309,7 @@ export function fitToLimits(game: GameProgress): { game: GameProgress; droppedKe
   const droppedKeys: string[] = [];
   let names = Object.keys(game.keys).filter((name) => {
     const key = game.keys[name];
-    const fine = name.length > 0 && name.length <= LIMITS.keyNameChars && (key.v === undefined || utf8Bytes(key.v) <= LIMITS.valueBytes);
+    const fine = name.length <= LIMITS.keyNameChars && (key.v === undefined || utf8Bytes(key.v) <= LIMITS.valueBytes);
     if (!fine) droppedKeys.push(name);
     return fine;
   });
@@ -317,7 +318,7 @@ export function fitToLimits(game: GameProgress): { game: GameProgress; droppedKe
     droppedKeys.push(...names.slice(LIMITS.keysPerGame));
     names = names.slice(0, LIMITS.keysPerGame);
   }
-  const size = (name: string) => utf8Bytes(name) + (game.keys[name].v === undefined ? 0 : utf8Bytes(game.keys[name].v!));
+  const size = (name: string) => (game.keys[name].v === undefined ? 0 : utf8Bytes(game.keys[name].v!));
   let total = names.reduce((sum, name) => sum + size(name), 0);
   if (total > LIMITS.keysBytes) {
     const bySize = [...names].sort((a, b) => size(b) - size(a) || (a < b ? -1 : 1));

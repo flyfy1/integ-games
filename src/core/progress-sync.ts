@@ -31,7 +31,7 @@ export const OLD_TIME = 1;
 /** Keys that are device state, never progress, in any game. */
 export const SHELL_DEVICE_KEYS: readonly string[] = ['seed'];
 /** Device state of games that have no adapter to say so themselves. */
-export const SHELL_DEVICE_KEYS_BY_GAME: Readonly<Record<string, readonly string[]>> = { 'pad-pals': ['button-maps'] };
+export const SHELL_DEVICE_KEYS_BY_GAME: Readonly<Record<string, readonly string[]>> = { 'pad-pals': ['button-maps'], ashfall: ['ashfall-save-probe'] };
 
 export const OPEN_WAIT_MS = 2500;
 export const PUSH_DEBOUNCE_MS = 3000;
@@ -44,6 +44,8 @@ export const RATE_LIMIT_MAX_MS = 10 * 60_000;
 export const SIGN_IN_PARALLEL = 3;
 /** Browsers refuse a `keepalive` request whose body is larger than 64 KiB. */
 export const KEEPALIVE_BYTES = 60 * 1024;
+/** A removed key is remembered this long, as on the server. */
+export const TOMBSTONE_MS = 90 * 24 * 3600_000;
 const LEASE_MS = 150_000;
 const LEASE_RENEW_MS = 45_000;
 
@@ -218,8 +220,8 @@ export class ProgressStore {
         this.write(stampKey(slug, name), JSON.stringify({ t, h: mark } satisfies Stamp));
         if (t !== OLD_TIME) this.markDirty(slug);
         keys[name] = { t, v: raw };
-      } else if (stamp?.gone) keys[name] = { t: stamp.t, gone: true };
-      else this.del(stampKey(slug, name));
+      } else if (stamp?.gone && stamp.t >= this.now() - TOMBSTONE_MS) keys[name] = { t: stamp.t, gone: true };
+      else this.del(stampKey(slug, name)); // a removal that has done its work (the server drops these too), or a value that vanished
     }
     return keys;
   }
@@ -253,7 +255,7 @@ export class ProgressStore {
       this.del(valueKey(slug, name)); this.del(stampKey(slug, name));
     }
     for (const [name, key] of Object.entries(final.keys)) {
-      if (this.isDeviceKey(slug, name) || name.length === 0 || name.length > LIMITS.keyNameChars) continue;
+      if (this.isDeviceKey(slug, name) || name.length > LIMITS.keyNameChars) continue;
       const have = local.keys[name];
       if (have && have.t === key.t && !!have.gone === !!key.gone && have.v === key.v) continue;
       if (key.gone) { this.del(valueKey(slug, name)); ok = this.write(stampKey(slug, name), JSON.stringify({ t: key.t, gone: 1 } satisfies Stamp)) && ok; continue; }
@@ -302,10 +304,14 @@ export class ProgressStore {
   }
   /** What the home page and the progress list show, read from this device only. */
   summaries(): LocalSummary[] {
-    return this.slugs().map((slug) => {
+    const out: LocalSummary[] = [];
+    for (const slug of this.slugs()) {
       const game = this.readGame(slug), summary = summarize(game);
-      return { slug, ...summary, best: Math.max(summary.best, this.shellBest(slug)) };
-    });
+      // A game that was forgotten leaves only its epoch behind: nothing to show.
+      if (game.records.length === 0 && !this.keyNames(slug).some((name) => !this.isDeviceKey(slug, name) && this.read(valueKey(slug, name)) !== null)) continue;
+      out.push({ slug, ...summary, best: Math.max(summary.best, this.shellBest(slug)) });
+    }
+    return out;
   }
 
   /**
@@ -319,7 +325,7 @@ export class ProgressStore {
     for (const key of keys) {
       if (!key.startsWith(VALUE_PREFIX)) continue;
       const rest = key.slice(VALUE_PREFIX.length), slug = rest.split(':', 1)[0], name = rest.slice(slug.length + 1);
-      if (!isGameSlug(slug) || !name || this.isDeviceKey(slug, name) || this.stamp(slug, name)) continue;
+      if (!isGameSlug(slug) || rest.length === slug.length || this.isDeviceKey(slug, name) || this.stamp(slug, name)) continue;
       const raw = this.read(key);
       if (raw !== null) this.write(stampKey(slug, name), JSON.stringify({ t: OLD_TIME, h: digest(raw) } satisfies Stamp));
     }
@@ -467,7 +473,7 @@ export class ProgressSync {
   private readonly inflight = new Map<string, Promise<void>>();
   private readonly again = new Set<string>();
   private readonly followed = new Set<string>();
-  private readonly debounces = new Map<string, unknown>();
+  private readonly debounces = new Map<string, { handle: unknown; urgent: boolean }>();
   private readonly refused = new Map<string, { status: number; bytes: number }>();
   private readonly resets = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
@@ -592,7 +598,7 @@ export class ProgressSync {
         if (this.sessions.get(slug) === session) this.sessions.delete(slug);
         this.store.dropLease(slug);
         const timer = this.debounces.get(slug);
-        if (timer !== undefined) { this.env.clearTimeout(timer); this.debounces.delete(slug); }
+        if (timer) { this.env.clearTimeout(timer.handle); this.debounces.delete(slug); }
         if (!wasRunning) return;
         this.refresh(slug, adapter);
         if (this.canSync() && this.store.isDirty(slug) && this.retryAt <= this.store.now()) void this.syncGame(slug);
@@ -688,7 +694,8 @@ export class ProgressSync {
       have.set(next.unit, next);
       changed = true;
     }
-    if (unit !== undefined && isUnit(unit) && unit !== game.resume?.unit) { game.resume = { unit, t: Math.max(now, (game.resume?.t ?? 0) + (first ? 0 : 1)) }; changed = true; }
+    // (a game nobody has played yet has no "continue" point worth telling the account)
+    if (unit !== undefined && isUnit(unit) && unit !== game.resume?.unit && have.size > 0) { game.resume = { unit, t: Math.max(now, (game.resume?.t ?? 0) + (first ? 0 : 1)) }; changed = true; }
     if (!changed) return;
     game.records = [...have.values()].sort((a, b) => (a.unit < b.unit ? -1 : a.unit > b.unit ? 1 : 0));
     game.derived = true;
@@ -717,11 +724,12 @@ export class ProgressSync {
   }
 
   // ------------------------------------------------------------------------------------------------ pushing
-  private schedule(slug: string, delay = PUSH_DEBOUNCE_MS, always = false): void {
-    if (!always && !this.running(slug)) return;
+  private schedule(slug: string, delay = PUSH_DEBOUNCE_MS, urgent = false): void {
+    if (!urgent && !this.running(slug)) return;
     const existing = this.debounces.get(slug);
-    if (existing !== undefined) this.env.clearTimeout(existing);
-    this.debounces.set(slug, this.env.setTimeout(() => { this.debounces.delete(slug); this.tick(slug); }, delay));
+    if (existing && existing.urgent && !urgent) return; // a reset is on its way out: later writes ride along, they do not delay it
+    if (existing) this.env.clearTimeout(existing.handle);
+    this.debounces.set(slug, { urgent, handle: this.env.setTimeout(() => { this.debounces.delete(slug); this.tick(slug); }, delay) });
   }
   private tick(slug: string): void {
     const session = this.sessions.get(slug);
@@ -916,34 +924,50 @@ export class ProgressSync {
 
   // --------------------------------------------------------------------------------------------- forgetting
   /**
-   * "Forget" in the progress list: the account's copy of the game (when signed in) and this device's. False
-   * when the account could not be reached: then nothing is removed here either, or it would only come back.
+   * "Forget" in the progress list. Signed in, it is a reset that reaches every device: this device's copy is
+   * cleared and a new, empty epoch is pushed, so other devices replace theirs at their next sync (the DELETE
+   * endpoints are not used: a device that still held the game would simply upload it again). It needs no
+   * network to take effect here; the push follows when it can. Signed out, only this device's copy is cleared
+   * and no epoch is started: a guest must never be able to empty an account they sign in to later.
    */
   async forgetGame(slug: string): Promise<boolean> {
-    if (this.store.frozen() || this.sessions.has(slug)) return false;
-    if (this.user) {
-      if (!this.canSync()) return false;
-      const gen = this.gen;
-      let absent = false; // the account holds nothing of it: as good as deleted
-      const response = await this.call('DELETE', `/api/progress/${slug}`, undefined, false, (status) => { absent = status === 404; return absent; });
-      if (gen !== this.gen || (!response && !absent)) return false;
+    if (this.store.frozen() || this.sessions.has(slug) || (this.user && !this.canSync())) return false;
+    const gen = this.gen;
+    for (let round = 0; round < 3; round += 1) {
+      const epoch = this.store.readGame(slug).epoch;
+      this.store.wipeLive(slug);
+      this.refused.delete(slug); this.resets.delete(slug); this.followed.delete(slug);
+      if (!this.user) break;
+      this.store.writeGame(slug, { epoch: epoch + 1, records: [], serverAt: 0, syncedAt: 0, derived: true });
+      this.store.markDirty(slug);
+      if (this.retryAt > this.store.now() || this.env.online?.() === false) break;
+      await this.syncGame(slug);
+      if (gen !== this.gen) return true;
+      // The account was at a later epoch than this device knew: what came back replaced the empty copy. Again.
+      const now = this.store.localGame(slug);
+      if (now.records.length === 0 && Object.keys(now.keys).length === 0) break;
     }
-    this.store.wipeLive(slug);
-    this.refused.delete(slug); this.resets.delete(slug);
     this.notify();
     return true;
   }
+  /** Forget every game: those on this device and, signed in, those only the account holds (it is asked first). */
   async forgetEverything(): Promise<boolean> {
-    if (this.store.frozen() || this.sessions.size > 0) return false;
+    if (this.store.frozen() || this.sessions.size > 0 || (this.user && !this.canSync())) return false;
+    const gen = this.gen;
     if (this.user) {
-      if (!this.canSync()) return false;
-      const gen = this.gen;
-      let absent = false; // the account holds nothing of it: as good as deleted
-      const response = await this.call('DELETE', '/api/progress', undefined, false, (status) => { absent = status === 404; return absent; });
-      if (gen !== this.gen || (!response && !absent)) return false;
+      const response = await this.call('GET', '/api/progress');
+      if (!response || gen !== this.gen) return false;
+      try {
+        const body = await response.json() as { games?: Record<string, { epoch?: unknown }> };
+        for (const [slug, info] of Object.entries(body?.games ?? {})) {
+          if (!isGameSlug(slug)) continue;
+          const game = this.store.readGame(slug), epoch = typeof info?.epoch === 'number' && Number.isSafeInteger(info.epoch) ? info.epoch : 0;
+          this.store.writeGame(slug, { ...game, epoch: Math.max(epoch, game.epoch) }); // (also makes a game only the account holds known here)
+        }
+      } catch { return false; }
+      if (gen !== this.gen) return false;
     }
-    for (const slug of this.store.slugs()) this.store.wipeLive(slug);
-    this.refused.clear(); this.resets.clear();
+    await Promise.all(this.store.slugs().map((slug) => this.forgetGame(slug)));
     this.notify();
     return true;
   }

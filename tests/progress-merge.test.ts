@@ -29,12 +29,12 @@ describe('progress merge: the shared vectors', () => {
     runCases(cases);
   });
 
-  // tests/fixtures/progress-merge.json is written by the backend from the same contract. It arrives when the two
-  // branches are merged; from then on PROGRESS_FIXTURE_REQUIRED=1 makes its absence a failure.
+  // tests/fixtures/progress-merge.json is written by the backend from the same contract.
+  // Both branches are merged now, so the file is required unless PROGRESS_FIXTURE_REQUIRED=0 says otherwise.
   const shared = fixture('progress-merge.json');
-  const required = process.env.PROGRESS_FIXTURE_REQUIRED === '1';
+  const required = process.env.PROGRESS_FIXTURE_REQUIRED !== '0';
   it.skipIf(!existsSync(shared) && !required)('passes the backend\'s shared cases (tests/fixtures/progress-merge.json) in both orders', () => {
-    if (!existsSync(shared)) throw new Error('tests/fixtures/progress-merge.json is missing. PROGRESS_FIXTURE_REQUIRED=1 says the backend branch has been merged, and that branch writes this file: the client and the server must pass the same merge cases. Restore the file (or unset PROGRESS_FIXTURE_REQUIRED on a client-only branch).');
+    if (!existsSync(shared)) throw new Error('tests/fixtures/progress-merge.json is missing. The backend writes this file and the client and the server must pass the same merge cases: restore it (PROGRESS_FIXTURE_REQUIRED=0 skips this test on a branch that really has no backend).');
     const cases = loadCases('progress-merge.json');
     expect(Array.isArray(cases) && cases.length > 0, 'the shared fixture must be a non-empty array of { name, a, b, want }').toBe(true);
     runCases(cases);
@@ -64,10 +64,10 @@ describe('mergeRecord: every rule and tie-break', () => {
     expect(mergeRecord(low, high)).toMatchObject({ best: 12, better: 'low' });
     expect(mergeRecord({ ...high, updatedAt: 30 }, low)).toMatchObject({ best: 900, better: 'high' });
   });
-  it('breaks a better disagreement on the same updatedAt the same way in both orders ("high" wins)', () => {
+  it('breaks a better disagreement on the same updatedAt the same way in both orders (the larger string, "low", wins)', () => {
     const high = rec('u', { best: 900, better: 'high', updatedAt: 10 }), low = rec('u', { best: 12, better: 'low', updatedAt: 10 });
-    expect(mergeRecord(high, low)).toMatchObject({ best: 900, better: 'high' });
-    expect(mergeRecord(low, high)).toMatchObject({ best: 900, better: 'high' });
+    expect(mergeRecord(high, low)).toMatchObject({ best: 12, better: 'low' });
+    expect(mergeRecord(low, high)).toMatchObject({ best: 12, better: 'low' });
   });
   it('takes the smaller non-zero firstClearedAt', () => {
     expect(mergeRecord(rec('u', { firstClearedAt: 0 }), rec('u', { firstClearedAt: 0 })).firstClearedAt).toBe(0);
@@ -211,13 +211,15 @@ describe('validation and limits', () => {
   it('unit: at most 48 characters of [A-Za-z0-9._:-], and the empty unit is the whole game', () => {
     for (const unit of ['', 'a', '1-1', 'hole-7', 'w1:l2', 'A.b_c', 'x'.repeat(48)]) expect(recordProblem(rec(unit)), unit).toBeNull();
     for (const unit of ['x'.repeat(49), 'a b', 'a/b', 'a+b', '关卡', 'a\n']) expect(recordProblem(rec(unit)), unit).toBe('unit');
-    expect(refusal({ ...ok, records: [rec('bad unit')] })).toBe('unit');
+    expect(refusal({ ...ok, records: [rec('bad unit')] })).toBe('shape'); // a malformed body (400), not a size (413)
   });
   it('record numbers: stars 0–99, plays up to 1e9, best finite within ±1e12, whole counts only', () => {
     expect(recordProblem(rec('u', { stars: 99 }))).toBeNull();
     expect(recordProblem(rec('u', { stars: 100 }))).toBe('stars');
     expect(recordProblem(rec('u', { stars: -1 }))).toBe('stars');
     expect(recordProblem(rec('u', { stars: 1.5 }))).toBe('stars');
+    expect(recordProblem(rec('u', { updatedAt: 1.5 }))).toBe('updatedAt');
+    expect(recordProblem(rec('u', { best: 1.5, better: 'low' }))).toBeNull(); // only `best` may be a fraction
     expect(recordProblem(rec('u', { plays: 1e9 }))).toBeNull();
     expect(recordProblem(rec('u', { plays: 1e9 + 1 }))).toBe('plays');
     expect(recordProblem(rec('u', { best: 1e12, better: 'high' }))).toBeNull();
@@ -226,30 +228,31 @@ describe('validation and limits', () => {
     expect(recordProblem(rec('u', { best: Infinity, better: 'high' }))).toBe('best');
     expect(recordProblem(rec('u', { best: NaN, better: 'high' }))).toBe('best');
     expect(recordProblem(rec('u', { best: 3 }))).toBe('better');
-    expect(recordProblem(rec('u', { better: 'low' }))).toBe('better');
+    expect(recordProblem(rec('u', { better: 'low' }))).toBeNull(); // a `better` without `best` means nothing
     expect(recordProblem({ ...rec('u'), status: 3 })).toBe('status');
     expect(recordProblem({ ...rec('u'), kind: 'boss' })).toBe('kind');
     expect(recordProblem({ ...rec('u'), updatedAt: -1 })).toBe('updatedAt');
     expect(recordProblem(null)).toBe('record');
   });
-  it('at most 2,000 records, and a unit only once', () => {
+  it('at most 2,000 records; a unit listed twice is accepted (it is merged with itself)', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => rec(`u${i}`));
     expect(refusal({ ...ok, records: many(2000) })).toBeNull();
-    expect(refusal({ ...ok, records: many(2001) })).toBe('recordsPerGame');
-    expect(refusal({ ...ok, records: [rec('a'), rec('a')] })).toBe('record');
+    expect(refusal({ ...ok, records: many(2001) })).toBe('records_per_game');
+    expect(refusal({ ...ok, records: [rec('a'), rec('a')] })).toBeNull();
+    expect(validateGame({ ...ok, records: many(2001) })).toMatchObject({ limit: 'records_per_game', max: 2000 });
   });
-  it('keys: name up to 64 characters, value up to 64 KB, 256 KB in all, 200 keys', () => {
+  it('keys: name up to 64 characters, value up to 64 KB, 256 KB of values in all, 200 keys (a removed one counts)', () => {
     expect(refusal({ ...ok, keys: { ['k'.repeat(64)]: { t: 1, v: '1' } } })).toBeNull();
-    expect(refusal({ ...ok, keys: { ['k'.repeat(65)]: { t: 1, v: '1' } } })).toBe('keyNameChars');
-    expect(refusal({ ...ok, keys: { '': { t: 1, v: '1' } } })).toBe('keyNameChars');
+    expect(refusal({ ...ok, keys: { ['k'.repeat(65)]: { t: 1, v: '1' } } })).toBe('key_name_chars');
+    expect(refusal({ ...ok, keys: { '': { t: 1, v: '1' } } })).toBeNull(); // a name may be empty
     expect(refusal({ ...ok, keys: { big: { t: 1, v: 'x'.repeat(LIMITS.valueBytes) } } })).toBeNull();
-    expect(refusal({ ...ok, keys: { big: { t: 1, v: 'x'.repeat(LIMITS.valueBytes + 1) } } })).toBe('valueBytes');
-    expect(refusal({ ...ok, keys: { big: { t: 1, v: '汉'.repeat(LIMITS.valueBytes / 2) } } })).toBe('valueBytes'); // counted in bytes, not characters
+    expect(refusal({ ...ok, keys: { big: { t: 1, v: 'x'.repeat(LIMITS.valueBytes + 1) } } })).toBe('key_value_bytes');
+    expect(refusal({ ...ok, keys: { big: { t: 1, v: '汉'.repeat(LIMITS.valueBytes / 2) } } })).toBe('key_value_bytes'); // counted in bytes, not characters
     const five = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`k${i}`, { t: 1, v: 'x'.repeat(60 * 1024) }]));
-    expect(refusal({ ...ok, keys: five })).toBe('keysBytes');
+    expect(refusal({ ...ok, keys: five })).toBe('keys_total_bytes');
     const count = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, { t: 1, v: '1' }]));
     expect(refusal({ ...ok, keys: count(200) })).toBeNull();
-    expect(refusal({ ...ok, keys: count(201) })).toBe('keysPerGame');
+    expect(refusal({ ...ok, keys: count(201) })).toBe('keys_per_game');
   });
   it('refuses the wrong shape', () => {
     for (const bad of [null, 5, [], { ...ok, epoch: -1 }, { ...ok, epoch: 1.5 }, { ...ok, records: {} }, { ...ok, keys: [] }, { ...ok, keys: { a: { t: 1 } } }, { ...ok, keys: { a: { t: 1, v: 5 } } }, { ...ok, keys: { a: { t: 1, v: 'x', gone: true } } }, { ...ok, keys: { a: { t: -1, v: 'x' } } }, { ...ok, resume: { unit: 'bad unit', t: 1 } }, { ...ok, resume: { unit: 'a' } }]) expect(refusal(bad), JSON.stringify(bad)?.slice(0, 60)).toBe('shape');
@@ -264,7 +267,7 @@ describe('validation and limits', () => {
     const cleaned = sanitizeGame({
       epoch: 2, updatedAt: 9, extra: 'dropped',
       records: [rec('ok', { stars: 2 }), { unit: 'bad unit', kind: 'level' }, null, 'x', { ...rec('odd'), stars: 500, status: 7, plays: -3, best: 'nine', updatedAt: 12.9 }, { ...rec('b'), best: 4 }, rec('ok', { stars: 3 })],
-      keys: { fine: { t: 1, v: '{}' }, gone: { t: 2, gone: true }, novalue: { t: 3 }, badt: { t: 'x', v: '1' }, ['k'.repeat(65)]: { t: 1, v: '1' }, both: { t: 4, v: 'x', gone: true } },
+      keys: { fine: { t: 1, v: '{}' }, gone: { t: 2, gone: true }, novalue: { t: 3 }, frac: { t: 1.5, v: '1' }, badt: { t: 'x', v: '1' }, ['k'.repeat(65)]: { t: 1, v: '1' }, both: { t: 4, v: 'x', gone: true } },
       resume: { unit: 'ok', t: 5 }
     });
     expect(cleaned.epoch).toBe(2); expect(cleaned.updatedAt).toBe(9);
