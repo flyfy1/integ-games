@@ -2,7 +2,9 @@ import type { GameController, GameModule } from '../../core/game-types';
 import { COUNTRIES, REGION_COLORS, flagEmoji, type CountryEntry, type Difficulty, type Region, type ShapeEntry } from './data';
 import { dailyKey, dailyRandom, playedToday, readDaily, recordDaily } from '../_shared/daily';
 import { resultLine, shareResult, type ResultLine } from '../_shared/resultLine';
-import { BLITZ_MS, BLITZ_PENALTY_MS, EXAM_PASS, JOURNEY, STOPS, SURVIVAL_LIVES, TYPE_LIMIT_MS, buildDailyRound, buildJourneyRound, cleanJourney, continentOpen, isExam, matchCapital, nextEndless, nextStop, recordStop, stampCount } from './modes';
+import { BLITZ_MS, BLITZ_PENALTY_MS, EXAM_PASS, JOURNEY, STOPS, SURVIVAL_LIVES, TYPE_LIMIT_MS, buildDailyRound, buildJourneyRound, continentOpen, isExam, matchCapital, nextEndless, nextStop, recordStop, stampCount } from './modes';
+import progressAdapter from './progress-adapter';
+import { ATLAS_KEY, JOURNEY_KEY, REVIEW_KEY, bestKey, readJourney } from './save';
 import { SHAPE_VIEWBOX } from './shapes';
 import { LANGS, capitalLabel, capitalName, countryLabel, countryName, defaultLang, isLang, regionName, t, type Key, type Lang } from './i18n';
 import { BASE_POINTS, MODES, PLAYS, QuestionClock, ROUND_LENGTH, TIME_LIMIT_MS, answerOf, atlasTotal, buildMixRound, buildRound, cleanAtlas, isMode, isPlay, poolFor, pointsFor, timedBase, timedPointsFor, weigher, type Kind, type Mode, type Play, type Question } from './logic';
@@ -235,8 +237,6 @@ const game: GameModule = {
   },
   mount(host, services): GameController {
     if (!document.getElementById(STYLE_ID)) { const style = document.createElement('style'); style.id = STYLE_ID; style.textContent = CSS; document.head.append(style); }
-    // The capital mode keeps the original key so existing best scores carry over.
-    const bestKey = (m: Play) => (m === 'capital' ? 'capital-quiz-best' : `capital-quiz-best-${m}`);
     const motion = !services.isReducedMotion && typeof requestAnimationFrame === 'function';
     const storedLang = services.storage.get<unknown>(LANG_KEY, null);
     let lang: Lang = isLang(storedLang) ? storedLang : defaultLang();
@@ -246,8 +246,8 @@ const game: GameModule = {
     /** Countries added to the atlas during the round on screen. */
     let newInAtlas = 0;
     /** Long-term progress: what has been answered right at least once, and what was missed and not yet put right (asked again sooner). */
-    const atlas = cleanAtlas(services.storage.get<unknown>('atlas', null)), review = cleanAtlas(services.storage.get<unknown>('review', null));
-    const saveAtlas = () => { services.storage.set('atlas', atlas); services.storage.set('review', review); };
+    const atlas = cleanAtlas(services.storage.get<unknown>(ATLAS_KEY, null)), review = cleanAtlas(services.storage.get<unknown>(REVIEW_KEY, null));
+    const saveAtlas = () => { services.storage.set(ATLAS_KEY, atlas); services.storage.set(REVIEW_KEY, review); };
     /** Atlas progress of a play: one kind, or all three together for the mixed round. */
     const atlasOf = (p: Play) => { const kinds = p === 'mix' ? MODES : [p]; return { n: kinds.reduce((sum, k) => sum + atlas[k].length, 0), total: kinds.reduce((sum, k) => sum + atlasTotal(k), 0) }; };
     let answered = false, paused = false, destroyed = false, timer: number | undefined, raf: number | undefined, tick: number | undefined;
@@ -262,7 +262,7 @@ const game: GameModule = {
     /** Survival lives left; the Blitz clock is one QuestionClock shared by every question of the run. */
     let lives = 0, blitz: QuestionClock | null = null, over = false;
     const asked = new Set<string>();
-    let journey = cleanJourney(services.storage.get<unknown>('journey', null));
+    let journey = readJourney(services.storage);
     /** What the end of a challenge round produced (journey stamp, daily streak), for the result screen. */
     let outcome: { passed?: boolean; stamped?: boolean; streak?: number; share?: ResultLine } = {};
     /** Typed answer of the question on screen (type-in mode), kept for the feedback line. */
@@ -272,7 +272,7 @@ const game: GameModule = {
     const done = () => (endless() ? over : index >= ROUND_LENGTH);
     const limitFor = (d: Difficulty) => (run?.c === 'type' ? TYPE_LIMIT_MS[d] : TIME_LIMIT_MS[d]);
     const lastDaily = (day: string) => { const raw = services.storage.get<{ day?: string; correct?: number } | null>('daily-ten-last', null); return raw?.day === day && typeof raw.correct === 'number' ? raw.correct : 0; };
-    const bestKeyRun = (c: Challenge) => `capital-quiz-best-${c}`;
+    const bestKeyRun = (c: Challenge) => bestKey(c);
 
     const saved = restore(services.storage.get<Saved | null>('save', null));
     if (saved) ({ mode, round, index, score, streak, correct, missed, results, timeLost, fresh: newInAtlas } = saved);
@@ -600,7 +600,7 @@ const game: GameModule = {
       outcome = {};
       if (r.c === 'journey' && r.region) {
         const rec = recordStop(journey, r.region, r.stop ?? 0, correct);
-        journey = rec.journey; services.storage.set('journey', journey);
+        journey = rec.journey; services.storage.set(JOURNEY_KEY, journey);
         outcome = { passed: rec.passed, stamped: rec.stamped };
       } else {
         if (r.c === 'daily') {
@@ -785,7 +785,8 @@ const game: GameModule = {
       restart,
       destroy() { destroyed = true; syncClock(); clearTimer(); stopRoll(); host.removeEventListener('keydown', onKey); host.replaceChildren(); }
     };
-  }
+  },
+  progress: progressAdapter
 };
 
 /** Rebuild a saved round, rejecting anything inconsistent with the current question bank. */
