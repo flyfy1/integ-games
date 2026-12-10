@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attemptShare, copyLink, noStageShareSlugs, reportShare, roomCode, sharePayload, showsStageShare } from '../src/share';
+import { attemptShare, copyLink, noStageShareSlugs, reportShare, roomCode, sharePayload, showsStageShare, stageSharePlace } from '../src/share';
 import { catalog } from '../src/core/catalog';
 
 const merge = { slug: 'merge-2048', title: 'Merge 2048' };
@@ -50,6 +50,16 @@ describe('the shell Share button', () => {
     expect(showsStageShare('plus-pals')).toBe(false);
     expect(showsStageShare(undefined)).toBe(false);
     expect(catalog.filter((game) => !showsStageShare(game.slug)).map((game) => game.slug)).toEqual(['plus-pals']);
+  });
+
+  it('sits under the × by default, and beside it only for the cabinets the sweep singled out', () => {
+    expect(stageSharePlace('frost-glide')).toBe('under');
+    expect(stageSharePlace(undefined)).toBe('under');
+    expect(stageSharePlace('constructor')).toBe('under');
+    const placed = (place: string) => catalog.filter((game) => stageSharePlace(game.slug) === place).map((game) => game.slug).sort();
+    expect(placed('beside-all')).toEqual(['ashfall', 'tank-clash']);
+    expect(placed('beside')).toEqual(['breakout', 'bubble', 'flap', 'invaders', 'pad-pals', 'snake', 'stack', 'tank-brawl-opus']);
+    expect(placed('under')).toHaveLength(24);
   });
 
   it('reports one GA share event with enum values only, and only once analytics started', () => {

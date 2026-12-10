@@ -241,9 +241,9 @@ test('inside a Shove Pond room the Share is the room invite link', async ({ page
 
 test('on the production host a Share tap sends one share event and no game_start; the next real tap does start', async ({ page, context }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'phone profile: immersive launch');
-  // The production hostname, served by the local dev server; nothing reaches Google or the games API.
+  // The production hostname, served by the local dev server; every other request is aborted, so nothing reaches Google or any live API.
   const local = testInfo.project.use.baseURL!;
-  await context.route(/googletagmanager\.com|google-analytics\.com|games-api\.integ\.life|comments|auth\.integ/, (route) => route.abort());
+  await context.route('**/*', (route) => route.abort());
   await context.route('https://games.integ.life/**', async (route) => {
     const response = await route.fetch({ url: route.request().url().replace('https://games.integ.life', local) });
     await route.fulfill({ response });

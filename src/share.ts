@@ -20,11 +20,16 @@ export function showsStageShare(slug: string | undefined): boolean { return !!sl
  * Where the in-stage button sits. Everywhere it is directly under the ×: the polished cabinets keep the × corner of
  * their top bar clear and fill the rest of that bar with their own buttons. These cabinets are the other way round
  * on an upright phone: an empty top row beside the ×, and a HUD line, a touch pad or the playfield's corner under
- * it. For them the button sits beside the × in portrait (in landscape it is under the × like everywhere else).
- * Chosen from the collision sweep of all 34 cabinets at 360×640.
+ * it. For them the button sits beside the × in portrait ('beside'); Ashfall and Tank Clash also have their title
+ * and HUD under the × on a phone held sideways, so there it stays beside the × in both orientations ('beside-all').
+ * Chosen from the collision sweep of all 34 cabinets at 360×640 and of the landscape cabinets at 740×360.
  */
-export const besideExitSlugs: ReadonlySet<string> = new Set(['pad-pals', 'tank-clash', 'tank-brawl-opus', 'ashfall', 'flap', 'snake', 'stack', 'breakout', 'bubble', 'invaders']);
-export function stageSharePlace(slug: string | undefined): 'under' | 'beside' { return slug && besideExitSlugs.has(slug) ? 'beside' : 'under'; }
+export type StageSharePlace = 'under' | 'beside' | 'beside-all';
+const besideExitSlugs: Readonly<Record<string, StageSharePlace>> = {
+  ashfall: 'beside-all', 'tank-clash': 'beside-all',
+  'pad-pals': 'beside', 'tank-brawl-opus': 'beside', flap: 'beside', snake: 'beside', stack: 'beside', breakout: 'beside', bubble: 'beside', invaders: 'beside'
+};
+export function stageSharePlace(slug: string | undefined): StageSharePlace { return (slug && Object.hasOwn(besideExitSlugs, slug) && besideExitSlugs[slug]) || 'under'; }
 
 /** Games on the room relay put their room in the address (`?room=ABCD`, four letters): then the link to share is the room. */
 const roomSlugs: ReadonlySet<string> = new Set(['shove-pond']);

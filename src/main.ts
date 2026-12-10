@@ -243,6 +243,7 @@ function notFound(): string { return '<section class="not-found"><p class="eyebr
 async function render(): Promise<void> {
   disposeHero?.(); disposeHero = undefined;
   disarmGameStart?.();
+  shareBusy = false; shareHoldUntil = 0;
   paused = false; shell.stopActiveSound(); gamepadPanel?.destroy(); gamepadPanel = undefined; gamepad?.destroy(); gamepad = undefined; controller?.destroy(); controller = undefined; activeSlug = undefined;
   void exitImmersive();
   pendingStart = undefined;
@@ -310,7 +311,7 @@ window.addEventListener('popstate', () => void render());
 // the CSS immersive layout and Resume asks for native fullscreen again.
 document.addEventListener('fullscreenchange', () => {
   if (document.fullscreenElement || !immersiveStage) return;
-  if (shareBusy || performance.now() < shareHoldUntil) { fullscreenLostToShare = true; return; }
+  if (shareInFlight() || performance.now() < shareHoldUntil) { fullscreenLostToShare = true; return; }
   void exitImmersive();
 });
 function restoreFullscreenAfterShare(): void {
@@ -454,7 +455,10 @@ async function copyDisplayedShareLink(): Promise<void> {
 
 /** A share is on its way (the system sheet may be open): a second press waits, and losing native fullscreen keeps the stage immersive. */
 let shareBusy = false;
+let shareStartedAt = 0;
 let shareHoldUntil = 0;
+/** Bounded, so a share promise that never settles cannot leave the button dead or the stage stuck in immersive mode. */
+function shareInFlight(): boolean { return shareBusy && performance.now() - shareStartedAt < 60000; }
 let fullscreenLostToShare = false;
 /**
  * The one Share of the arcade, from the play bar ('bar') or the in-stage button ('stage'): system share sheet, else
@@ -464,11 +468,13 @@ let fullscreenLostToShare = false;
  */
 function shareCurrentGame(source: 'bar' | 'stage'): void {
   const game = activeSlug ? findGame(activeSlug) : undefined;
-  if (!game || shareBusy) return;
+  if (!game || shareInFlight()) return;
   const data = sharePayload(game, { language: navigator.language, search: location.search });
   hideManualShare();
   setShareStatus('');
   shareBusy = true;
+  shareStartedAt = performance.now();
+  const started = shareStartedAt;
   const attempt = attemptShare(data);
   if (immersiveStage) pauseActiveGame();
   void attempt.then((outcome) => {
@@ -478,7 +484,7 @@ function shareCurrentGame(source: 'bar' | 'stage'): void {
     if (outcome === 'native') setShareStatus('Game shared.');
     else if (outcome === 'copy') setShareStatus(data.kind === 'room' ? 'Room link copied.' : 'Game link copied.');
     else showManualShare(data.url);
-  }).finally(() => { shareBusy = false; shareHoldUntil = performance.now() + 1500; });
+  }).finally(() => { if (shareStartedAt !== started) return; shareBusy = false; shareHoldUntil = performance.now() + 1500; });
 }
 function filterGames(query: string) {
   const normalized = query.trim().toLowerCase();
