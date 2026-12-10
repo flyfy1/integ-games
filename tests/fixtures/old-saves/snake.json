@@ -1,0 +1,24 @@
+{
+  "slug": "snake",
+  "source": "hand-built from main:src/games/arcade-kit.ts (`score()` keeps the best under `<slug>-best` with storage.set(bestKey, value) and calls services.reportScore(value)) and main:src/core/services.ts (reportScore keeps max(old, Math.round(score)) in shell `best:<slug>`). Snake has no progress adapter: it is the row for every score game without one. `seed` is read (never written) by main's shell for a fixed random sequence; only test rigs and hand-set devices have it, and it is a device key in every game.",
+  "saves": {
+    "few": {
+      "note": "a couple of short rounds: best 70",
+      "shellBest": 70,
+      "keys": { "snake-best": 70 },
+      "expect": { "cleared": [], "settings": [{ "key": "snake-best", "path": [], "value": 70 }] }
+    },
+    "full": {
+      "note": "a regular: best 310",
+      "shellBest": 310,
+      "keys": { "snake-best": 310 },
+      "expect": { "cleared": [], "settings": [{ "key": "snake-best", "path": [], "value": 310 }] }
+    },
+    "with-seed": {
+      "note": "a device with a fixed `seed` (a shell device key) next to the best; the shell's best is higher than the game's own key (the game's key was cleared by hand once)",
+      "shellBest": 180,
+      "keys": { "snake-best": 120, "seed": 123456789 },
+      "expect": { "cleared": [], "settings": [{ "key": "snake-best", "path": [], "value": 120 }, { "key": "seed", "path": [], "value": 123456789 }] }
+    }
+  }
+}

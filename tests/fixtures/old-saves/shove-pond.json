@@ -1,0 +1,379 @@
+{
+  "slug": "shove-pond",
+  "source": "hand-built from main:src/games/shove-pond/index.ts via /tmp/agent-tasks/old-saves/shove-pond/gen.ts: a verbatim copy of main's loadSave() (it fixes the field order v, lang, school, puzzles, ladder, name, matches, wins, best; JSON drops lang/name while undefined) and the save-changing lines of scenarioWin (school, puzzles.push), endMatch (matches, wins, best, ladder), myName (generated name), saveName (typed name), the language button; the puzzle grid's own lock rule (openPuzzles) is enforced. Level ids from main's levels.ts. main writes one key only: `save`.",
+  "saves": {
+    "few": {
+      "note": "All five lessons, puzzles corner, sweep, wrongpad (in order), ladder step 1 won, 6 matches / 2 wins, best match 7 points (a quick win: 7*10+50 = 120 reported). Chinese (button pressed on an English browser). Typed frog name \"Zorblat\".",
+      "shellBest": 120,
+      "keys": {
+        "save": {
+          "v": 1,
+          "lang": "zh",
+          "school": 5,
+          "puzzles": [
+            "corner",
+            "sweep",
+            "wrongpad"
+          ],
+          "ladder": 1,
+          "name": "Zorblat",
+          "matches": 6,
+          "wins": 2,
+          "best": 7
+        }
+      },
+      "expect": {
+        "cleared": [
+          "lesson-hop",
+          "lesson-shove",
+          "lesson-lead",
+          "lesson-brace",
+          "lesson-line",
+          "puzzle-corner",
+          "puzzle-sweep",
+          "puzzle-wrongpad",
+          "ladder-1"
+        ],
+        "stars": {},
+        "best": {
+          "match": 7
+        },
+        "notCovered": "The frog name is typed text: never sent, must stay on this device. `matches`/`wins` are counters that ride in the key (newest wins); the adapter gives `match` as a mode record with status 1 (not cleared), best = best points, plays = matches. On the NEW build the game moves this `save` key away when it mounts (migrateSave): `settings[].newBuild` says where each value lives afterwards (`pond` for everything but the name, the device key `name` for the name); before the game has been opened the values are still under `save`.",
+        "settings": [
+          {
+            "key": "save",
+            "path": [
+              "lang"
+            ],
+            "value": "zh",
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "lang"
+              ]
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "name"
+            ],
+            "value": "Zorblat",
+            "newBuild": {
+              "key": "name",
+              "path": []
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "matches"
+            ],
+            "value": 6,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "matches"
+              ]
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "wins"
+            ],
+            "value": 2,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "wins"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "full": {
+      "note": "All five lessons, the whole ladder (3), 9 of 10 puzzles: `sweep` never solved (skipped legitimately: two lobby-practice puzzles, wall and rush, opened the later ones); puzzles array is in solving order. 41 matches / 16 wins, best 6. English (button pressed on a Chinese browser). Typed frog name \"Mirabel\" (typed with spaces around it; main trims).",
+      "shellBest": 110,
+      "keys": {
+        "save": {
+          "v": 1,
+          "lang": "en",
+          "school": 5,
+          "puzzles": [
+            "corner",
+            "wall",
+            "rush",
+            "wrongpad",
+            "column",
+            "bump",
+            "crossing",
+            "stream",
+            "standfirm"
+          ],
+          "ladder": 3,
+          "name": "Mirabel",
+          "matches": 41,
+          "wins": 16,
+          "best": 6
+        }
+      },
+      "expect": {
+        "cleared": [
+          "lesson-hop",
+          "lesson-shove",
+          "lesson-lead",
+          "lesson-brace",
+          "lesson-line",
+          "puzzle-corner",
+          "puzzle-wrongpad",
+          "puzzle-column",
+          "puzzle-bump",
+          "puzzle-crossing",
+          "puzzle-stream",
+          "puzzle-standfirm",
+          "puzzle-wall",
+          "puzzle-rush",
+          "ladder-1",
+          "ladder-2",
+          "ladder-3"
+        ],
+        "stars": {},
+        "best": {
+          "match": 6
+        },
+        "notCovered": "As few: the name stays on the device; matches/wins ride in the key. On the NEW build the game moves this `save` key away when it mounts (migrateSave): `settings[].newBuild` says where each value lives afterwards (`pond` for everything but the name, the device key `name` for the name); before the game has been opened the values are still under `save`.",
+        "settings": [
+          {
+            "key": "save",
+            "path": [
+              "lang"
+            ],
+            "value": "en",
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "lang"
+              ]
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "name"
+            ],
+            "value": "Mirabel",
+            "newBuild": {
+              "key": "name",
+              "path": []
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "matches"
+            ],
+            "value": 41,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "matches"
+              ]
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "wins"
+            ],
+            "value": 16,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "wins"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "no-name": {
+      "note": "Two lessons in, nothing else. Never opened the Online card, so main never made a name: the save has no `name` and no `lang` field at all.",
+      "shellBest": 0,
+      "keys": {
+        "save": {
+          "v": 1,
+          "school": 2,
+          "puzzles": [],
+          "ladder": 0,
+          "matches": 0,
+          "wins": 0,
+          "best": 0
+        }
+      },
+      "expect": {
+        "cleared": [
+          "lesson-hop",
+          "lesson-shove"
+        ],
+        "stars": {},
+        "best": {},
+        "notCovered": "Nothing. There is no name to keep. On the NEW build the game moves this `save` key away when it mounts (migrateSave): `settings[].newBuild` says where each value lives afterwards (`pond` for everything but the name, the device key `name` for the name); before the game has been opened the values are still under `save`.",
+        "settings": [
+          {
+            "key": "save",
+            "path": [
+              "matches"
+            ],
+            "value": 0,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "matches"
+              ]
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "wins"
+            ],
+            "value": 0,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "wins"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "auto-name": {
+      "note": "School done, one puzzle, one quick match lost with 2 points. Opened the Online card once: main generated the pond name (Chinese browser: \"豆豆37\") and stored it; the player never typed one. No `lang` field (button never pressed).",
+      "shellBest": 20,
+      "keys": {
+        "save": {
+          "v": 1,
+          "school": 5,
+          "puzzles": [
+            "corner"
+          ],
+          "ladder": 0,
+          "name": "豆豆37",
+          "matches": 1,
+          "wins": 0,
+          "best": 2
+        }
+      },
+      "expect": {
+        "cleared": [
+          "lesson-hop",
+          "lesson-shove",
+          "lesson-lead",
+          "lesson-brace",
+          "lesson-line",
+          "puzzle-corner"
+        ],
+        "stars": {},
+        "best": {
+          "match": 2
+        },
+        "notCovered": "The generated name is treated like a typed one (it is in the same field). On the NEW build the game moves this `save` key away when it mounts (migrateSave): `settings[].newBuild` says where each value lives afterwards (`pond` for everything but the name, the device key `name` for the name); before the game has been opened the values are still under `save`.",
+        "settings": [
+          {
+            "key": "save",
+            "path": [
+              "name"
+            ],
+            "value": "豆豆37",
+            "newBuild": {
+              "key": "name",
+              "path": []
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "matches"
+            ],
+            "value": 1,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "matches"
+              ]
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "wins"
+            ],
+            "value": 0,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "wins"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "cleared-name": {
+      "note": "Three lessons in. Opened the Online card (a name was generated), then emptied the name box and pressed Create/Join: main's saveName stores `undefined`, so the save again has no `name` field.",
+      "shellBest": 0,
+      "keys": {
+        "save": {
+          "v": 1,
+          "school": 3,
+          "puzzles": [],
+          "ladder": 0,
+          "matches": 0,
+          "wins": 0,
+          "best": 0
+        }
+      },
+      "expect": {
+        "cleared": [
+          "lesson-hop",
+          "lesson-shove",
+          "lesson-lead"
+        ],
+        "stars": {},
+        "best": {},
+        "notCovered": "Nothing. On the NEW build the game moves this `save` key away when it mounts (migrateSave): `settings[].newBuild` says where each value lives afterwards (`pond` for everything but the name, the device key `name` for the name); before the game has been opened the values are still under `save`.",
+        "settings": [
+          {
+            "key": "save",
+            "path": [
+              "matches"
+            ],
+            "value": 0,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "matches"
+              ]
+            }
+          },
+          {
+            "key": "save",
+            "path": [
+              "wins"
+            ],
+            "value": 0,
+            "newBuild": {
+              "key": "pond",
+              "path": [
+                "wins"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
