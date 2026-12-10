@@ -23,8 +23,8 @@ describe('shared family bar host integration', () => {
     expect(onMute).toHaveBeenCalledOnce();
     expect(bar.querySelector('[data-il-switch]')?.getAttribute('aria-label')).toBe('切换产品');
     const links = [...bar.querySelectorAll('.il-product-list a')];
-    // integ-ui 0.8.1 registry: every public product, 18 (Investment, Family Daily and Things stay out).
-    expect(links).toHaveLength(18);
+    // integ-ui 0.8.2 registry: every public product, 17 (Lab, Investment, Family Daily and Things stay out).
+    expect(links).toHaveLength(17);
     expect(links.some(link => link.getAttribute('href') === 'https://family.integ.life/')).toBe(false);
     expect(links.some(link => link.getAttribute('href') === 'https://things.integ.life/')).toBe(false);
     expect(links.every(link => link.querySelector('img')?.getAttribute('src')?.startsWith('data:image/svg+xml,'))).toBe(true);
@@ -37,7 +37,7 @@ describe('shared family bar host integration', () => {
     bar.setAttribute('product', 'games');
     bar.setAttribute('home-href', '/');
     document.body.append(bar);
-    expect(bar.querySelector('.il-family-bar')?.getAttribute('data-ui-version')).toBe('0.8.1');
+    expect(bar.querySelector('.il-family-bar')?.getAttribute('data-ui-version')).toBe('0.8.2');
     const wordmark = bar.querySelector<HTMLAnchorElement>('a.il-wordmark[data-il-home]')!;
     expect(wordmark.getAttribute('href')).toBe('/');
     const onHome = vi.fn((event: Event) => event.preventDefault());
