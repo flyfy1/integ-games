@@ -15,6 +15,7 @@ import {
   setBaseFortress,
   TILE
 } from './maps';
+import { DIFFICULTIES } from './save';
 import type {
   Bullet,
   ChassisId,
@@ -59,7 +60,7 @@ export interface CoopTuning {
   lives: number;
 }
 
-export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard'];
+export { DIFFICULTIES };
 
 export function coopTuning(difficulty: Difficulty, defenders: number): CoopTuning {
   const solo = defenders < 2;

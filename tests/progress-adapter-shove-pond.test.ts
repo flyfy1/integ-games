@@ -5,7 +5,7 @@ import game from '../src/games/shove-pond';
 import { LESSONS, PUZZLES } from '../src/games/shove-pond/levels';
 import adapter from '../src/games/shove-pond/progress-adapter';
 import { migrateSave, parseSave, readName, readSave, type Save } from '../src/games/shove-pond/save';
-import { adapterContract, memoryStorage, type MemoryStorage } from './fixtures/adapter-contract';
+import { adapterContract, memoryStorage } from './fixtures/adapter-contract';
 import { relayAvailable } from '../src/games/_shared/rooms';
 import { FakeStorage, createWorld } from './fixtures/progress-world';
 
