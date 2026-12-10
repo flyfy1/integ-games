@@ -43,6 +43,8 @@ export type ClipVoiceOptions = {
    * test can see what the game says without a sound being made.
    */
   onSay?: (line: { key: string; lang: Lang; ready: boolean }) => void;
+  /** A clip has really started to sound, and lasts `ms`; `0` when a sounding clip is cut short. For ducking music under the voice. */
+  onSound?: (ms: number) => void;
 };
 
 export type SayOptions = {
@@ -159,10 +161,12 @@ export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): Cli
     return entry.buffer;
   }
 
+  const sounding = (ms: number) => { try { options.onSound?.(ms); } catch { /* a listener's trouble is not the voice's */ } };
   function silence(fade = true) {
     const was = playing;
     playing = null;
     if (!was || !ctx) return;
+    sounding(0);
     try {
       was.source.onended = null;
       if (fade) {
@@ -198,6 +202,7 @@ export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): Cli
       };
       source.start();
       playing = node;
+      sounding(buffer.duration * 1000);
       return true;
     } catch { return false; }
   }

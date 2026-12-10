@@ -132,7 +132,7 @@ function mount(host: HTMLElement, services: GameServices) {
   const giftCount = () => Math.min(REMIX_GIFTS.length, readDaily(services.storage, 'remix').played);
   const palette = (): string[] => [...STICKERS.slice(0, stickerCount(progress)), ...REMIX_GIFTS.slice(0, giftCount())];
 
-  const voice = createVoice();
+  const voice = createVoice((ms) => services.music?.duck(ms));
   const say = (key: SpokenKey) => { if (!services.sound.muted) voice.say(lang, key); };
   const quiet = voice.stop;
   function party(count: number, x = WIDTH / 2, y = 150) {

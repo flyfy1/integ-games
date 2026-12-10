@@ -77,7 +77,8 @@ export type ShellServices = {
   recentlyPlayed(): string[];
 };
 
-export function createShellServices(): ShellServices {
+/** `music`: the shell's player, so a speaking game can duck it (`services.music.duck`). */
+export function createShellServices(options: { music?: { duck(ms: number): void } } = {}): ShellServices {
   const shellStorage = storageFor('shell');
   let muted = shellStorage.get('muted', false);
   let activeSound: GameSound | undefined;
@@ -98,6 +99,7 @@ export function createShellServices(): ShellServices {
         reportComplete: callbacks.complete,
         reportEnd: callbacks.end,
         resetProgress: callbacks.reset,
+        music: options.music ? { duck: (ms) => options.music?.duck(ms) } : undefined,
         track(name, params) { trackEvent(name, { ...params, slug }); },
         isReducedMotion: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
       };

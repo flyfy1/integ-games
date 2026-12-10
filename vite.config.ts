@@ -41,7 +41,10 @@ export default defineConfig({
           // Plus Pals' recorded voice (public/plus-pals-voice, ~450 small mp3 per language) is never precached: the
           // game fetches the few lines a level can say. Each one heard is kept for offline play. A re-recorded
           // language gets a new ?v= in its URLs, so the old takes just age out of the cache.
-          { urlPattern: /\/plus-pals-voice\/[a-z]+\/[^/?]+\.mp3(?:\?|$)/, handler: 'CacheFirst', options: { cacheName: 'plus-pals-voice', cacheableResponse: { statuses: [200] }, expiration: { maxEntries: 1000, maxAgeSeconds: 60 * 60 * 24 * 180 } } }
+          { urlPattern: /\/plus-pals-voice\/[a-z]+\/[^/?]+\.mp3(?:\?|$)/, handler: 'CacheFirst', options: { cacheName: 'plus-pals-voice', cacheableResponse: { statuses: [200] }, expiration: { maxEntries: 1000, maxAgeSeconds: 60 * 60 * 24 * 180 } } },
+          // The background music (public/music, six loops of about 0.75 MB) is never precached either: a track is
+          // fetched when a game that uses it starts, then kept for offline play. A replaced track has a new ?v=.
+          { urlPattern: /\/music\/[^/?]+\.mp3(?:\?|$)/, handler: 'CacheFirst', options: { cacheName: 'site-music', cacheableResponse: { statuses: [200] }, expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 180 } } }
         ]
       }
     })

@@ -61,6 +61,12 @@ export type GameServices = {
    * player's other devices instead of being undone by them.
    */
   resetProgress?(): void;
+  /**
+   * The arcade's background music (src/core/music.ts), for a game that speaks: `duck(ms)` when a spoken line of
+   * `ms` milliseconds starts, and the music drops under it and comes back by itself; `duck(0)` when the line is cut
+   * short. Optional, and safe to call when there is no music.
+   */
+  music?: { duck(ms: number): void };
 };
 
 /**

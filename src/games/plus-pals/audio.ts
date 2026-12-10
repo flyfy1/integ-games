@@ -129,6 +129,8 @@ export function createAudio(services: GameServices): PalsAudio {
 
   const clips = createClipVoice('en', {
     muted,
+    // the arcade's music steps back while a line is spoken
+    onSound: ms => services.music?.duck(ms > 0 ? ms + 120 : 0),
     onSay: line => voiceLog()?.said.push({ ...line, at: typeof performance !== 'undefined' ? performance.now() : Date.now() })
   });
   const saidAt = new Map<ReactionKey, number>();

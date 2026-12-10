@@ -15,6 +15,9 @@ import './styles/shared-layout.css';
 import { gameComplete, gameStart, startAnalytics } from './analytics';
 import { mountHomePond } from './home-pond';
 import { toys } from './core/toys';
+import { createMusic, MUSIC_VOLUMES, type MusicVolume } from './core/music';
+import { MUSIC_TRACKS } from './core/music-tracks';
+import { musicFor } from './core/game-music';
 import { attemptShare, copyLink, reportShare, sharePayload, showsStageShare, siteOrigin, stageSharePlace } from './share';
 
 const root = document.querySelector<HTMLElement>('#app');
@@ -25,7 +28,11 @@ if (redirectedPath) {
   sessionStorage.removeItem('integ-games:redirect');
   history.replaceState({}, '', redirectedPath);
 }
-const shell = createShellServices();
+/** The arcade's background music (src/core/music.ts): it plays while a game is being played, and nowhere else. */
+const music = createMusic({ storage: storageFor('shell'), muted: storageFor('shell').get('muted', false) });
+const shell = createShellServices({ music });
+// Read-only view for the e2e suite: what the player is doing and every music file it has asked for.
+Object.defineProperty(window, '__music', { configurable: true, get: () => music.snapshot() });
 /** Account progress (docs/PROGRESS_SYNC.md): local records for everyone, merged with the account when signed in. */
 const sync = new ProgressSync({
   store: progressStore,
@@ -139,9 +146,41 @@ function layout(content: string): string {
   const lang = siteLang();
   const langButton = (value: 'en' | 'zh', label: string, name: string) => `<button type="button" data-action="site-lang" data-lang="${value}" lang="${value === 'zh' ? 'zh-CN' : 'en'}" aria-pressed="${lang === value}" aria-label="${name}" title="${name}"><span>${label}</span></button>`;
   const langSwitch = `<div class="site-lang" role="group" aria-label="${tr('Language', '语言')}" data-site-lang>${langButton('en', 'EN', tr('English', '英文'))}${langButton('zh', '中文', tr('Chinese', '中文'))}</div>`;
-  return `<integ-family-bar product="games" locale="${lang}" home-href="${href()}" default-theme="dark"><div data-il-actions>${langSwitch}${player ? `<details class="game-account-menu"><summary class="il-control" aria-label="${tr('Account', '账号')}" title="${tr('Account', '账号')}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></summary><div><strong>${escapeHTML(player.name)}</strong>${syncLineHTML()}<a class="il-control account-link" href="${href('?view=progress')}" data-route>${tr('My progress', '我的进度')}</a><button class="il-control" data-action="logout">${tr('Log out', '退出登录')}</button></div></details>` : `<button class="il-control" data-il-compact="account" aria-label="${tr('Log in', '登录')}" title="${tr('Log in', '登录')}" data-action="login">${tr('Log in', '登录')}</button>`}<button class="il-control" data-action="mute" aria-pressed="${shell.getMuted()}" aria-label="${muteLabel()}" title="${muteLabel()}">${shell.getMuted() ? '◌' : '♪'}</button></div></integ-family-bar><main class="app-shell">${loginError ? `<p class="auth-notice" role="alert">${escapeHTML(loginErrorText(loginError))}</p>` : ''}${content}</main>`;
+  return `<integ-family-bar product="games" locale="${lang}" home-href="${href()}" default-theme="dark"><div data-il-actions>${langSwitch}${player ? `<details class="game-account-menu"><summary class="il-control" aria-label="${tr('Account', '账号')}" title="${tr('Account', '账号')}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></summary><div><strong>${escapeHTML(player.name)}</strong>${syncLineHTML()}<a class="il-control account-link" href="${href('?view=progress')}" data-route>${tr('My progress', '我的进度')}</a><button class="il-control" data-action="logout">${tr('Log out', '退出登录')}</button></div></details>` : `<button class="il-control" data-il-compact="account" aria-label="${tr('Log in', '登录')}" title="${tr('Log in', '登录')}" data-action="login">${tr('Log in', '登录')}</button>`}<button class="il-control" data-action="mute" aria-pressed="${shell.getMuted()}" aria-label="${muteLabel()}" title="${muteLabel()}">${shell.getMuted() ? '◌' : '♪'}</button><details class="game-music-menu" data-music-menu><summary class="il-control" aria-label="${tr('Music', '音乐')}" title="${tr('Music', '音乐')}">♫</summary><div data-music-panel>${musicPanelHTML()}</div></details></div></integ-family-bar><main class="app-shell">${loginError ? `<p class="auth-notice" role="alert">${escapeHTML(loginErrorText(loginError))}</p>` : ''}${content}</main>`;
 }
 
+/**
+ * The music control, in the header menu and on the pause panel: on/off, three volumes, and one line that says what
+ * is happening (or why nothing is). The header's sound button still mutes everything, music included.
+ */
+function musicNote(): string {
+  const now = music.snapshot();
+  if (now.saveData) return tr('Your browser is saving data, so music is not loaded.', '浏览器开着省流量模式，所以不加载音乐。');
+  if (!now.enabled) return tr('Sound effects and voices stay on.', '音效和语音照常。');
+  if (now.muted) return tr('All sound is muted, music included.', '已全部静音，音乐也不会响。');
+  if (activeSlug && controller && musicFor(activeSlug) === 'none') return tr('This game brings its own music.', '这个游戏自带音乐。');
+  const mood = now.wanted ? MUSIC_TRACKS[now.wanted].mood : undefined;
+  if (mood && now.state === 'failed') return tr('The music could not be loaded. It will try again in the next game.', '音乐没能加载，下一个游戏会再试一次。');
+  if (mood) return tr(`This game’s music: ${mood.en}`, `这个游戏的音乐：${mood.zh}`);
+  return tr('Plays while you are in a game.', '玩游戏的时候播放。');
+}
+function musicPanelHTML(): string {
+  const on = music.enabled && !music.saveData;
+  const names: Record<MusicVolume, string> = { low: tr('Low', '小'), medium: tr('Medium', '中'), high: tr('High', '大') };
+  const volumes = MUSIC_VOLUMES.map((value) => `<button type="button" data-action="music-volume" data-volume="${value}" aria-pressed="${music.volume === value}"${on ? '' : ' disabled'}>${names[value]}</button>`).join('');
+  return `<div class="music-row"><span class="music-name">${tr('Music', '音乐')}</span><button type="button" class="music-switch" data-action="music-toggle" role="switch" aria-checked="${on}" aria-label="${tr('Background music', '背景音乐')}"${music.saveData ? ' disabled' : ''}><span>${on ? tr('On', '开') : tr('Off', '关')}</span></button></div><div class="music-volume" role="group" aria-label="${tr('Music volume', '音乐音量')}">${volumes}</div><p class="music-note" data-music-note>${musicNote()}</p>`;
+}
+/** Paint every music control again (a setting, the mute or the player's state changed); the focused button keeps the focus. */
+function paintMusic(): void {
+  const html = musicPanelHTML();
+  document.querySelectorAll<HTMLElement>('[data-music-panel]').forEach((panel) => {
+    if (panel.innerHTML === html) return;
+    const focused = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement : undefined;
+    const selector = focused ? `[data-action="${focused.dataset.action}"]${focused.dataset.volume ? `[data-volume="${focused.dataset.volume}"]` : ''}` : '';
+    panel.innerHTML = html;
+    if (selector) panel.querySelector<HTMLElement>(selector)?.focus();
+  });
+}
 function muteLabel(): string { return shell.getMuted() ? tr('Enable sound', '打开声音') : tr('Mute sound', '静音'); }
 /** The sign-in service reports a failure as a short code or English sentence: the page says it in the site language and keeps the detail. */
 function loginErrorText(error: string): string { return tr(`Could not log in: ${error}`, `登录没有成功（${error}）`); }
@@ -267,7 +306,7 @@ async function gamePage(slug: string, token: number): Promise<void> {
   await startGame(game, stage, token);
 }
 
-const pauseOverlayHTML = () => `<p>${tr('Paused', '已暂停')}</p><button class="primary-button" data-action="resume">${tr('Resume', '继续')}</button><button class="secondary-button" data-action="restart">${tr('Restart', '重新开始')}</button>`;
+const pauseOverlayHTML = () => `<p>${tr('Paused', '已暂停')}</p><button class="primary-button" data-action="resume">${tr('Resume', '继续')}</button><button class="secondary-button" data-action="restart">${tr('Restart', '重新开始')}</button><div class="pause-music" data-music-panel>${musicPanelHTML()}</div>`;
 const shareFallbackHTML = (inStage: boolean) => `<p>${tr('Copy this game link manually:', '请手动复制这个游戏链接：')}</p><div class="share-link-row"><input data-share-link aria-label="${tr('Game link', '游戏链接')}" readonly /><button type="button" class="primary-button" data-action="copy-share-link">${tr('Copy link', '复制链接')}</button></div>${inStage ? '<p class="stage-share-note" data-share-note role="status" aria-live="polite"></p>' : ''}<button type="button" class="share-fallback-close" data-action="close-share-fallback">${tr('Close', '关闭')}</button>`;
 const startScreenHTML = (game: GameCatalogEntry) => `<div class="start-screen"><img src="${gameArt(game.slug, 'icon')}" width="96" height="96" alt="" /><h2>${gameTitle(game)}</h2><p>${tr('Play in full screen for the best controls.', '全屏玩，操作最顺手。')}</p><button class="primary-button" data-action="start-game">${tr('Start game', '开始游戏')}</button></div>`;
 
@@ -292,7 +331,7 @@ async function startGame(game: GameCatalogEntry, stage: HTMLElement, token: numb
       complete: (progress) => { sync.noteComplete(slug, progress); /* individual games own their completion treatment */ },
       end: (end) => { sync.noteEnd(slug); if (roundStarted) gameComplete(slug, end); armGameStart(slug, stage); },
       reset: () => sync.resetProgress(slug)
-    })); armGameStart(slug, stage); stage.append(overlay); setGameActions(true); if (document.hidden) pauseActiveGame(); if (stage.classList.contains('is-immersive')) ensureStageChrome(stage); shell.recordRecent(slug); stage.removeAttribute('aria-busy'); if (!versusActive) attachGamepad(slug, stage); syncVersusButton(slug); };
+    })); armGameStart(slug, stage); stage.append(overlay); setGameActions(true); music.play(musicFor(slug)); paintMusic(); if (document.hidden) pauseActiveGame(); if (stage.classList.contains('is-immersive')) ensureStageChrome(stage); shell.recordRecent(slug); stage.removeAttribute('aria-busy'); if (!versusActive) attachGamepad(slug, stage); syncVersusButton(slug); };
     const mobileStart = isMobilePlay();
     if (mobileStart) {
       stage.removeAttribute('aria-busy');
@@ -445,7 +484,7 @@ async function render(): Promise<void> {
   disposeHero?.(); disposeHero = undefined;
   disarmGameStart?.();
   shareBusy = false; shareHoldUntil = 0;
-  paused = false; shell.stopActiveSound(); gamepadPanel?.destroy(); gamepadPanel = undefined; gamepad?.destroy(); gamepad = undefined; repaintGamepad = undefined; controller?.destroy(); controller = undefined; activeSlug = undefined;
+  paused = false; shell.stopActiveSound(); music.leave(); gamepadPanel?.destroy(); gamepadPanel = undefined; gamepad?.destroy(); gamepad = undefined; repaintGamepad = undefined; controller?.destroy(); controller = undefined; activeSlug = undefined;
   leavingView = true; gameSession?.close(); gameSession = undefined; leavingView = false; // after destroy: a game may save as it goes
   readProgressView(); forgetAsk = undefined; forgetFailed = false;
   void exitImmersive();
@@ -466,6 +505,7 @@ document.addEventListener('click', (event) => {
   if (target.hasAttribute('data-route')) {
     event.preventDefault();
     const destination = new URL((target as HTMLAnchorElement).href);
+    unlockMusicFor(destination.pathname);
     navigate(`${destination.pathname.replace(import.meta.env.BASE_URL.replace(/\/$/, ''), '')}${destination.search}`);
     return;
   }
@@ -476,7 +516,10 @@ document.addEventListener('click', (event) => {
     target.textContent = shell.getMuted() ? '◌' : '♪';
     target.setAttribute('aria-pressed', String(shell.getMuted()));
     target.setAttribute('aria-label', muteLabel()); target.title = muteLabel();
+    music.setMuted(shell.getMuted());
   }
+  if (action === 'music-toggle') music.setEnabled(!music.enabled);
+  if (action === 'music-volume') { const value = target.dataset.volume; if ((MUSIC_VOLUMES as readonly string[]).includes(value ?? '')) music.setVolume(value as MusicVolume); }
   if (action === 'site-lang' && isSiteLang(target.dataset.lang)) setSiteLang(target.dataset.lang);
   if (action === 'update' && !activeSlug && updateReady) void updateSW(true);
   if (action === 'login') login();
@@ -486,9 +529,9 @@ document.addEventListener('click', (event) => {
   if (action === 'forget' || action === 'forget-all') { forgetAsk = action === 'forget-all' ? '*' : target.dataset.slug; forgetFailed = false; paintProgressPage(); }
   if (action === 'forget-no') { forgetAsk = undefined; forgetFailed = false; paintProgressPage(); }
   if (action === 'forget-yes') void forget(target.dataset.slug ?? '');
-  if (action === 'start-game') void pendingStart?.();
+  if (action === 'start-game') { unlockMusicFor(location.pathname); void pendingStart?.(); }
   if (action === 'exit-fullscreen') void exitImmersive();
-  if (action === 'fullscreen') { const stage = appRoot.querySelector<HTMLElement>('[data-stage]'); if (stage) { if (pendingStart) void pendingStart(); else void enterImmersive(stage); } }
+  if (action === 'fullscreen') { const stage = appRoot.querySelector<HTMLElement>('[data-stage]'); if (stage) { if (pendingStart) { unlockMusicFor(location.pathname); void pendingStart(); } else void enterImmersive(stage); } }
   if (action === 'gamepad') gamepadPanel?.toggle();
   if (action === 'versus') { versusRequested = !versusActive; void render(); }
   if (action === 'gamepad-home') void connectGamepadOnce().then((text) => { const status = appRoot.querySelector('[data-pad-home-status]'); if (status) status.textContent = text; });
@@ -501,6 +544,17 @@ document.addEventListener('click', (event) => {
   if (action === 'help') { const help = appRoot.querySelector<HTMLElement>('[data-help]'); if (help) help.hidden = !help.hidden; }
   const filter = target.dataset.filter;
   if (filter) navigate(filter === 'all' ? '' : `?category=${filter}`);
+});
+
+/** Inside the tap that opens or starts a game with music: the browser lets sound start from a tap, not after the loading that follows it. */
+function unlockMusicFor(pathname: string): void {
+  const match = /\/play\/([^/]+)\/?$/.exec(pathname);
+  if (match && musicFor(decodeURIComponent(match[1])) !== 'none') music.unlock();
+}
+music.onChange(paintMusic);
+// The music menu closes on a click anywhere else.
+document.addEventListener('click', (event) => {
+  document.querySelectorAll<HTMLDetailsElement>('[data-music-menu][open]').forEach((menu) => { if (!(event.target instanceof Node && menu.contains(event.target))) menu.open = false; });
 });
 
 document.addEventListener('error', (event) => {
@@ -644,6 +698,7 @@ function togglePause(show: boolean) {
   if (!overlay) return;
   paused = show;
   overlay.hidden = !show;
+  if (show) music.pause(); else music.resume();
 }
 
 /** Where the share confirmation shows: a toast inside an immersive stage (native fullscreen shows only the stage), else the line under the game. */
