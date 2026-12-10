@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('virtual:pwa-register', () => ({ registerSW: () => async () => undefined }));
+/** Set before a boot to have the service worker announce a new version as the page loads. */
+let announceUpdate = false;
+vi.mock('virtual:pwa-register', () => ({ registerSW: (options: { onNeedRefresh?: () => void }) => { if (announceUpdate) options.onNeedRefresh?.(); return async () => undefined; } }));
 
 /**
  * The page shell in both languages (src/main.ts, rendered for real in jsdom). The guard: with the site language on
@@ -100,7 +102,7 @@ async function boot({ lang, browser = 'en-US', path = '/', signedIn = false, wid
 const click = async (selector: string) => { app().querySelector<HTMLElement>(selector)!.click(); await flush(); };
 
 beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
-afterEach(() => { dropListeners(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); history.replaceState({}, '', '/'); localStorage.clear(); });
+afterEach(() => { announceUpdate = false; dropListeners(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); history.replaceState({}, '', '/'); localStorage.clear(); });
 
 describe('the page in English (the default for a browser that is not Chinese)', () => {
   it('renders the home page in English, with the header switch on EN', async () => {
@@ -279,5 +281,83 @@ describe('switching in the header', () => {
     expect(app().querySelector('[data-site-lang] [data-lang=zh]')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(englishLeftovers(app())).toEqual([]);
+  });
+});
+
+describe('the rest of what the shell can say, in Chinese', () => {
+  it('the new-version notice', async () => {
+    announceUpdate = true;
+    await boot({ lang: 'zh' });
+    expect(text('[data-update-notice]')).toBe('新版本准备好了。 立即更新');
+    expect(englishLeftovers(app())).toEqual([]);
+  });
+  it('full screen: the × and Share inside the stage, the share toast and the copy-by-hand panel', async () => {
+    await boot({ lang: 'zh', path: '/play/merge-2048/' });
+    await click('.play-actions [data-action=fullscreen]');
+    const stage = app().querySelector<HTMLElement>('[data-stage]')!;
+    expect(stage.querySelector('.immersive-exit')?.getAttribute('aria-label')).toBe('退出全屏');
+    expect(stage.querySelector('.immersive-share')?.getAttribute('aria-label')).toBe('分享这个游戏');
+    // no share sheet and no clipboard in jsdom: the link is shown to copy by hand, inside the stage
+    stage.querySelector<HTMLElement>('.immersive-share')!.click();
+    await flush();
+    expect(text('[data-stage] [data-share-fallback] p')).toBe('请手动复制这个游戏链接：');
+    expect(text('[data-stage] [data-share-note]')).toBe('请选中链接，手动复制。');
+    expect(stage.querySelector('[data-share-fallback]')?.getAttribute('aria-label')).toBe('复制这个游戏链接');
+    expect(englishLeftovers(app())).toEqual([]);
+    // with a clipboard: the toast
+    const copied: string[] = [];
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText: async (value: string) => { copied.push(value); } } }));
+    stage.querySelector<HTMLElement>('[data-action=copy-share-link]')!.click();
+    await flush();
+    expect(copied).toEqual(['https://games.integ.life/play/merge-2048/']);
+    expect(text('[data-stage-share-status]')).toBe('游戏链接已复制。');
+    expect(englishLeftovers(app())).toEqual([]);
+  });
+  it('the share line names the game in the page language', async () => {
+    const { sharePayload } = await import('../src/share');
+    expect(sharePayload({ slug: 'plus-pals', title: '加加团' }, { language: 'zh' })).toMatchObject({ title: '加加团 · Integ Games', text: '来玩 加加团，浏览器里直接开，陪我来一局：' });
+    expect(sharePayload({ slug: 'plus-pals', title: 'Plus Pals' }, { language: 'en' }).text).toBe('Plus Pals, free in the browser. One round with me?');
+  });
+  it('split-screen Two players: the button and the lobby', async () => {
+    await boot({ lang: 'zh', path: '/play/merge-2048/' });
+    expect(text('[data-versus-label]')).toBe('双人对战');
+    await click('.play-actions [data-action=versus]');
+    await waitFor('[data-stage]:not([aria-busy])');
+    expect(text('[data-versus-label]')).toBe('回到单人');
+    expect(app().querySelector('[data-stage]')!.textContent).toContain('双人对战');
+    const versus = [...app().querySelectorAll('[data-stage] h2, [data-stage] .versus-actions button, [data-stage] [class*=versus] p')].map((element) => element.textContent ?? '');
+    expect(versus.length).toBeGreaterThan(1);
+    expect(versus.filter((value) => LATIN.test(value) && !HAN.test(value))).toEqual([]);
+  });
+  it('the controller panel', async () => {
+    await boot({ lang: 'zh', path: '/play/merge-2048/' });
+    const pill = app().querySelector<HTMLElement>('[data-action=gamepad]')!;
+    pill.hidden = false; pill.click();
+    await flush();
+    const panel = app().querySelector<HTMLElement>('.pad-panel')!;
+    expect(panel.hidden).toBe(false);
+    expect(panel.getAttribute('aria-label')).toBe('手柄设置');
+    expect(panel.querySelector('h2')?.textContent).toContain('手柄');
+    // button names of a controller (L1, R2, Select…) are what is printed on it; everything else is Chinese
+    const words = strings(panel).filter((value) => LATIN.test(value) && !HAN.test(value) && !/^[A-Z][A-Za-z]?\d? ×$|^[A-Z]{1,2}\d?$|^Select ×$|^Back ×$/.test(value));
+    expect(words).toEqual([]);
+  });
+  it('touch buttons of the simple cabinets', async () => {
+    const { setSiteLang } = await import('../src/core/site-lang');
+    const { createMobileControls, mobileProfiles } = await import('../src/games/_shared/mobile-controls');
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
+    setSiteLang('zh');
+    for (const [slug, profile] of Object.entries(mobileProfiles)) {
+      const host = document.createElement('div');
+      const seen: string[] = [];
+      const controls = createMobileControls(host, { ...profile, pause: true, onChange: (action) => seen.push(action) });
+      expect(englishLeftovers(host), slug).toEqual([]);
+      expect(host.querySelectorAll('.mobile-control')).toHaveLength(profile.labels.length);
+      controls.destroy();
+    }
+    setSiteLang('en');
+    const host = document.createElement('div');
+    createMobileControls(host, { ...mobileProfiles['block-drop'], onChange() {} });
+    expect([...host.querySelectorAll('.mobile-control')].map((button) => button.textContent)).toEqual(['Up', 'Left', 'Down', 'Right', 'Rotate', 'Drop']);
   });
 });
