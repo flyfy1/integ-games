@@ -163,6 +163,19 @@ describe('the name of the "continue" unit is kept with the records', () => {
     expect(await tab.sync.labelGames(['no-such-game', 'snake'])).toBe(false);
   });
 
+  it('a player coming back with a save from before records existed: the page reads it once, with the old stamp, and shows where they are', async () => {
+    const world = createWorld(), disk = new FakeStorage();
+    disk.setItem(VALUE('hop', 'save'), JSON.stringify({ stars: { L1: 3, L2: 2 }, theme: 'night' }));
+    const tab = world.device(disk).tab({ hop: named });
+    expect(tab.store.summaries()).toMatchObject([{ slug: 'hop', derived: false, units: 0, lastUnit: '' }]);
+    expect(await tab.sync.labelGames(['hop'])).toBe(true);
+    expect(tab.store.summaries()).toMatchObject([{ slug: 'hop', derived: true, cleared: 2, stars: 5, lastUnit: 'L3', label: { en: 'Level 3', zh: '第 3 关' }, lastAt: 1 }]); // not "just played"
+    expect(tab.sync.hintDue()).toBe(false); // old progress does not ask for a sign-in
+    expect(JSON.parse(disk.getItem(VALUE('hop', 'save'))!)).toEqual({ stars: { L1: 3, L2: 2 }, theme: 'night' });
+    expect(await tab.sync.labelGames(['hop'])).toBe(false);
+    expect(world.calls).toEqual([]); // a guest: nothing is sent
+  });
+
   it('an adapter whose label throws or answers nonsense leaves the unit nameless, and nothing breaks', async () => {
     const world = createWorld();
     const broken: ProgressAdapter = { ...hopAdapter, label: () => { throw new Error('no'); } };

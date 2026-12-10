@@ -87,6 +87,8 @@ export type LocalSummary = ProgressSummary & {
   slug: string;
   /** The game's name for `lastUnit` ('' when the game has no name for it); undefined when nobody has asked the game yet. */
   label?: { en: string; zh: string };
+  /** The game's adapter has read this save into records at least once (false: a save from before records existed). */
+  derived: boolean;
 };
 const LABEL_CHARS = 64;
 
@@ -333,7 +335,7 @@ export class ProgressStore {
       const game = this.readGame(slug), summary = summarize(game);
       // A game that was forgotten leaves only its epoch behind: nothing to show.
       if (game.records.length === 0 && !this.keyNames(slug).some((name) => !this.isDeviceKey(slug, name) && this.read(valueKey(slug, name)) !== null)) continue;
-      const row: LocalSummary = { slug, ...summary, best: Math.max(summary.best, this.shellBest(slug)) };
+      const row: LocalSummary = { slug, ...summary, best: Math.max(summary.best, this.shellBest(slug)), derived: game.derived };
       if (game.label && game.label.unit === summary.lastUnit) row.label = { en: game.label.en, zh: game.label.zh };
       out.push(row);
     }
@@ -780,8 +782,10 @@ export class ProgressSync {
   }
   /**
    * Name the "continue" units of these games (the ones the page is showing without a name: saves and records
-   * that arrived before this device asked the game). Loads each game's small adapter file, not the game. True
-   * when a name was added, so the caller repaints.
+   * that arrived before this device asked the game). A save from before records existed is read into records
+   * here, as opening the game would (with the old stamp: it does not pose as just played), so a returning player
+   * sees where they are in every game at once. Loads each game's small adapter file, not the game. True when
+   * something was added, so the caller repaints.
    */
   async labelGames(slugs: readonly string[]): Promise<boolean> {
     let named = false;
@@ -792,7 +796,10 @@ export class ProgressSync {
         this.adapters.set(slug, adapter);
         this.store.setDeviceKeys(slug, adapter?.deviceKeys);
       }
-      if (this.relabel(slug, adapter)) named = true;
+      if (!adapter) continue;
+      const before = this.store.readGame(slug).derived;
+      if (!before && !this.running(slug) && !this.store.runningElsewhere(slug)) this.refresh(slug, adapter);
+      if (this.relabel(slug, adapter) || this.store.readGame(slug).derived !== before) named = true;
     }
     return named;
   }

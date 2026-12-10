@@ -307,12 +307,16 @@ function whereText(summary: LocalSummary | undefined): string {
   else if (summary.counted === 'game' && summary.cleared > 0) parts.push(tr('Completed', '已通关'));
   return parts.join(' · ');
 }
-/** The games on the page whose "continue" unit has no name yet: ask their adapters (small files, after the paint), then repaint. */
+/**
+ * The games on the page whose "continue" unit has no name yet, or whose save nobody has read into records yet
+ * (a player coming back after this shipped): ask their adapters (small files, after the paint), then repaint.
+ * Each game is asked once: the answer is kept on the device.
+ */
 let namingUnits = false;
 function nameUnits(): void {
   if (namingUnits) return;
   const shown = new Set([...appRoot.querySelectorAll<HTMLElement>('[data-continue-card], [data-progress-item]')].map((item) => item.dataset.continueCard ?? item.dataset.progressItem ?? ''));
-  const nameless = [...progressView.values()].filter((summary) => shown.has(summary.slug) && summary.lastUnit && !summary.label && hasProgressAdapter(summary.slug)).map((summary) => summary.slug);
+  const nameless = [...progressView.values()].filter((summary) => shown.has(summary.slug) && ((summary.lastUnit && !summary.label) || !summary.derived) && hasProgressAdapter(summary.slug)).map((summary) => summary.slug);
   if (!nameless.length) return;
   namingUnits = true;
   window.setTimeout(() => { void sync.labelGames(nameless).then((named) => { namingUnits = false; if (named && !activeSlug) repaintProgress(); }, () => { namingUnits = false; }); }, 0);
