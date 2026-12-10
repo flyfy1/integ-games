@@ -13,6 +13,7 @@ import '@integ-life/ui/styles.css';
 import './styles/shared-layout.css';
 import { gameComplete, gameStart, startAnalytics } from './analytics';
 import { mountHomePond } from './home-pond';
+import { attemptShare, copyLink, reportShare, sharePayload, showsStageShare, siteOrigin, stageSharePlace } from './share';
 
 const root = document.querySelector<HTMLElement>('#app');
 if (!root) throw new Error('Missing application root');
@@ -55,7 +56,6 @@ let viewToken = 0;
 let disposeHero: (() => void) | undefined;
 let paused = false;
 let updateReady = false;
-const siteOrigin = 'https://games.integ.life';
 let activeSlug: string | undefined;
 let pendingStart: (() => Promise<void>) | undefined;
 let immersiveStage: HTMLElement | undefined;
@@ -73,7 +73,7 @@ let roundStarted = false;
 function armGameStart(slug: string, stage: HTMLElement) {
   disarmGameStart?.();
   roundStarted = false;
-  const shellControl = (target: EventTarget | null) => target instanceof Element && !!target.closest('[data-overlay], .immersive-exit, .stage-pause');
+  const shellControl = (target: EventTarget | null) => target instanceof Element && !!target.closest('[data-overlay], .immersive-exit, [data-stage-share], .stage-pause');
   const onStage = (event: Event) => { if (!shellControl(event.target)) fire(); };
   const onWindowKey = (event: KeyboardEvent) => { if (event.isTrusted && (event.target === document.body || event.target === document.documentElement) && !['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape'].includes(event.key)) fire(); };
   const fire = () => { disarm(); roundStarted = true; sync.noteStarted(slug); gameStart(slug); };
@@ -185,23 +185,37 @@ type WebkitFullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => v
 type WebkitFullscreenDocument = Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void | Promise<void> };
 function isMobilePlay(): boolean { return innerWidth < 900 || matchMedia('(hover: none), (pointer: coarse)').matches || navigator.maxTouchPoints > 0; }
 const landscapeGames = new Set(['ashfall', 'pad-pals', 'tank-clash', 'tank-brawl-opus', 'pelican-bike']);
-async function enterImmersive(stage: HTMLElement): Promise<void> {
-  immersiveStage = stage;
+const shareIcon = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/></svg>';
+/**
+ * The shell's own controls inside an immersive stage, where the play bar cannot be seen: the × and, next to it, the
+ * same Share as the play bar's (every cabinet except `noStageShareSlugs`). Games clear the stage when they mount,
+ * so this runs again after each mount.
+ */
+function ensureStageChrome(stage: HTMLElement): void {
   if (!stage.querySelector('.immersive-exit')) stage.insertAdjacentHTML('beforeend', '<button class="immersive-exit" data-action="exit-fullscreen" aria-label="Exit full screen">×</button>');
-  stage.classList.add('is-immersive');
-  document.documentElement.classList.add('game-immersive');
+  if (showsStageShare(activeSlug) && !stage.querySelector('.immersive-share')) stage.insertAdjacentHTML('beforeend', `<button type="button" class="immersive-share" data-stage-share data-place="${stageSharePlace(activeSlug)}" data-action="share" aria-label="Share this game" title="Share this game">${shareIcon}</button>`);
+}
+async function requestStageFullscreen(stage: HTMLElement): Promise<void> {
   const webkitStage = stage as WebkitFullscreenElement;
   try {
     if (stage.requestFullscreen) await stage.requestFullscreen({ navigationUI: 'hide' });
     else if (webkitStage.webkitRequestFullscreen) await webkitStage.webkitRequestFullscreen();
   } catch { /* CSS immersive mode remains available when native fullscreen is blocked. */ }
+}
+async function enterImmersive(stage: HTMLElement): Promise<void> {
+  immersiveStage = stage;
+  ensureStageChrome(stage);
+  stage.classList.add('is-immersive');
+  document.documentElement.classList.add('game-immersive');
+  await requestStageFullscreen(stage);
   // Wide cabinets ask for landscape; browsers that refuse (iOS) keep the portrait layout.
   const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
   if (activeSlug && landscapeGames.has(activeSlug)) orientation?.lock?.('landscape').catch(() => undefined);
 }
 async function exitImmersive(): Promise<void> {
   immersiveStage?.classList.remove('is-immersive');
-  immersiveStage?.querySelectorAll('.immersive-exit').forEach((button) => button.remove());
+  immersiveStage?.querySelectorAll('.immersive-exit, [data-stage-share]').forEach((element) => element.remove());
+  fullscreenLostToShare = false;
   try { screen.orientation?.unlock?.(); } catch { /* not locked */ }
   immersiveStage = undefined;
   document.documentElement.classList.remove('game-immersive');
@@ -239,7 +253,7 @@ async function gamePage(slug: string, token: number): Promise<void> {
       complete: (progress) => { sync.noteComplete(slug, progress); /* individual games own their completion treatment */ },
       end: (end) => { sync.noteEnd(slug); if (roundStarted) gameComplete(slug, end); armGameStart(slug, stage); },
       reset: () => sync.resetProgress(slug)
-    })); armGameStart(slug, stage); stage.append(overlay); setGameActions(true); if (document.hidden) pauseActiveGame(); if (stage.classList.contains('is-immersive') && !stage.querySelector('.immersive-exit')) stage.insertAdjacentHTML('beforeend', '<button class="immersive-exit" data-action="exit-fullscreen" aria-label="Exit full screen">×</button>'); shell.recordRecent(slug); stage.removeAttribute('aria-busy'); if (!versusActive) attachGamepad(slug, stage); syncVersusButton(slug); };
+    })); armGameStart(slug, stage); stage.append(overlay); setGameActions(true); if (document.hidden) pauseActiveGame(); if (stage.classList.contains('is-immersive')) ensureStageChrome(stage); shell.recordRecent(slug); stage.removeAttribute('aria-busy'); if (!versusActive) attachGamepad(slug, stage); syncVersusButton(slug); };
     const mobileStart = isMobilePlay();
     if (mobileStart) {
       stage.removeAttribute('aria-busy');
@@ -391,6 +405,7 @@ function notFound(): string { return '<section class="not-found"><p class="eyebr
 async function render(): Promise<void> {
   disposeHero?.(); disposeHero = undefined;
   disarmGameStart?.();
+  shareBusy = false; shareHoldUntil = 0;
   paused = false; shell.stopActiveSound(); gamepadPanel?.destroy(); gamepadPanel = undefined; gamepad?.destroy(); gamepad = undefined; controller?.destroy(); controller = undefined; activeSlug = undefined;
   leavingView = true; gameSession?.close(); gameSession = undefined; leavingView = false; // after destroy: a game may save as it goes
   readProgressView(); forgetAsk = undefined; forgetFailed = false;
@@ -436,11 +451,11 @@ document.addEventListener('click', (event) => {
   if (action === 'gamepad') gamepadPanel?.toggle();
   if (action === 'versus') { versusRequested = !versusActive; void render(); }
   if (action === 'gamepad-home') void connectGamepadOnce().then((text) => { const status = appRoot.querySelector('[data-pad-home-status]'); if (status) status.textContent = text; });
-  if (action === 'share') void shareCurrentGame();
+  if (action === 'share') shareCurrentGame('bar');
   if (action === 'copy-share-link') void copyDisplayedShareLink();
   if (action === 'close-share-fallback') hideManualShare();
   if (action === 'pause') pauseActiveGame();
-  if (action === 'resume' && !document.hidden) { controller?.resume(); togglePause(false); }
+  if (action === 'resume' && !document.hidden) { controller?.resume(); togglePause(false); restoreFullscreenAfterShare(); }
   if (action === 'restart' && controller) { controller.restart(); const stage = appRoot.querySelector<HTMLElement>('[data-stage]'); stage?.dispatchEvent(new Event('integ:clear-controls')); togglePause(false); if (stage && activeSlug) armGameStart(activeSlug, stage); }
   if (action === 'help') { const help = appRoot.querySelector<HTMLElement>('[data-help]'); if (help) help.hidden = !help.hidden; }
   const filter = target.dataset.filter;
@@ -460,7 +475,44 @@ document.addEventListener('input', (event) => {
 });
 window.addEventListener('popstate', () => void render());
 // Leaving native fullscreen (Esc, back gesture) also leaves the CSS immersive layout.
-document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && immersiveStage) void exitImmersive(); });
+// A share started from the in-stage button is the exception: the system share sheet may drop native fullscreen, and
+// the player should come back to the same paused, still-immersive game, not to the page behind it. The stage stays in
+// the CSS immersive layout and Resume asks for native fullscreen again.
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement || !immersiveStage) return;
+  if (shareInFlight() || performance.now() < shareHoldUntil) { fullscreenLostToShare = true; return; }
+  void exitImmersive();
+});
+function restoreFullscreenAfterShare(): void {
+  if (!fullscreenLostToShare || !immersiveStage) return;
+  fullscreenLostToShare = false;
+  void requestStageFullscreen(immersiveStage);
+}
+
+/**
+ * The shell's Share button, toast and manual-copy panel sit inside the stage, where many games act on any tap or
+ * key (and where the first input counts as game_start). Their input stops at the window, before any listener a
+ * game or the stage has, and the shell acts on the click here. A release that began on the game is let through.
+ */
+let stageSharePress = false;
+for (const type of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'pointercancel', 'touchcancel', 'click', 'dblclick', 'contextmenu', 'keydown', 'keypress', 'keyup'] as const) {
+  window.addEventListener(type, (event) => {
+    const starts = type === 'pointerdown' || type === 'mousedown' || type === 'touchstart';
+    const ends = type === 'pointerup' || type === 'mouseup' || type === 'touchend' || type === 'pointercancel' || type === 'touchcancel';
+    const control = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-stage-share]') : null;
+    if (!control) { if (starts) stageSharePress = false; return; }
+    if (starts) stageSharePress = true;
+    if (ends && !stageSharePress) return;
+    event.stopImmediatePropagation();
+    if (type === 'keydown' && (event as KeyboardEvent).key === 'Escape') hideManualShare();
+    if (type !== 'click') return;
+    const actor = (event.target as Element).closest<HTMLElement>('[data-action]');
+    const action = actor?.dataset.action;
+    if (action === 'share') { shareCurrentGame('stage'); actor?.blur(); }
+    if (action === 'copy-share-link') void copyDisplayedShareLink();
+    if (action === 'close-share-fallback') hideManualShare();
+  }, true);
+}
 const pauseActiveGame = () => { if (controller) { if (!paused) controller.pause(); shell.stopActiveSound(); togglePause(true); } };
 appRoot.addEventListener('integ:pause-request', pauseActiveGame);
 window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !event.defaultPrevented) pauseActiveGame(); });
@@ -512,60 +564,96 @@ function togglePause(show: boolean) {
   overlay.hidden = !show;
 }
 
+/** Where the share confirmation shows: a toast inside an immersive stage (native fullscreen shows only the stage), else the line under the game. */
+function shareStatusElement(): HTMLElement | null {
+  if (!immersiveStage) return appRoot.querySelector<HTMLElement>('[data-share-status]');
+  let toast = immersiveStage.querySelector<HTMLElement>('[data-stage-share-status]');
+  if (!toast) {
+    immersiveStage.insertAdjacentHTML('beforeend', '<p class="stage-share-toast" data-stage-share data-stage-share-status role="status" aria-live="polite" hidden></p>');
+    toast = immersiveStage.querySelector<HTMLElement>('[data-stage-share-status]');
+  }
+  return toast;
+}
+/** The manual-copy box: a compact panel inside an immersive stage, else the box under the game. */
+function shareFallbackElement(): HTMLElement | null {
+  if (!immersiveStage) return appRoot.querySelector<HTMLElement>('.play-page > [data-share-fallback]');
+  let panel = immersiveStage.querySelector<HTMLElement>('[data-share-fallback]');
+  if (!panel) {
+    immersiveStage.insertAdjacentHTML('beforeend', '<div class="share-fallback stage-share-panel" data-stage-share data-share-fallback role="dialog" aria-label="Copy this game link" hidden><p>Copy this game link manually:</p><div class="share-link-row"><input data-share-link aria-label="Game link" readonly /><button type="button" class="primary-button" data-action="copy-share-link">Copy link</button></div><p class="stage-share-note" data-share-note role="status" aria-live="polite"></p><button type="button" class="share-fallback-close" data-action="close-share-fallback">Close</button></div>');
+    panel = immersiveStage.querySelector<HTMLElement>('[data-share-fallback]');
+  }
+  return panel;
+}
+
+let shareToastTimer: number | undefined;
 function setShareStatus(message: string): void {
-  const status = appRoot.querySelector<HTMLElement>('[data-share-status]');
-  if (status) status.textContent = message;
+  const status = shareStatusElement();
+  if (!status) return;
+  status.textContent = message;
+  if (!status.matches('[data-stage-share-status]')) return;
+  window.clearTimeout(shareToastTimer);
+  status.hidden = !message;
+  if (message) shareToastTimer = window.setTimeout(() => { status.hidden = true; }, 3200);
 }
 
 function hideManualShare(): void {
-  const fallback = appRoot.querySelector<HTMLElement>('[data-share-fallback]');
-  if (fallback) fallback.hidden = true;
+  appRoot.querySelectorAll<HTMLElement>('[data-share-fallback]').forEach((fallback) => { fallback.hidden = true; });
 }
 
+const manualShareHint = 'Select the link and copy it manually.';
 function showManualShare(url: string): void {
-  const fallback = appRoot.querySelector<HTMLElement>('[data-share-fallback]');
+  const fallback = shareFallbackElement();
   const input = fallback?.querySelector<HTMLInputElement>('[data-share-link]');
   if (!fallback || !input) return;
   input.value = url;
   fallback.hidden = false;
   input.focus();
   input.select();
-  setShareStatus('Select the link and copy it manually.');
-}
-
-async function copyShareLink(url: string): Promise<boolean> {
-  if (!navigator.clipboard?.writeText) return false;
-  try {
-    await navigator.clipboard.writeText(url);
-    setShareStatus('Game link copied.');
-    return true;
-  } catch { return false; }
+  // inside the stage the hint sits in the panel itself (a toast over the panel would hide the link)
+  const note = fallback.querySelector<HTMLElement>('[data-share-note]');
+  if (note) note.textContent = manualShareHint;
+  else setShareStatus(manualShareHint);
 }
 
 async function copyDisplayedShareLink(): Promise<void> {
-  const input = appRoot.querySelector<HTMLInputElement>('[data-share-link]');
+  const input = shareFallbackElement()?.querySelector<HTMLInputElement>('[data-share-link]');
   if (!input) return;
-  if (await copyShareLink(input.value)) hideManualShare();
-  else { input.focus(); input.select(); setShareStatus('Select the link and copy it manually.'); }
+  if (await copyLink(input.value)) { hideManualShare(); setShareStatus('Game link copied.'); }
+  else { input.focus(); input.select(); if (!immersiveStage) setShareStatus(manualShareHint); }
 }
 
-async function shareCurrentGame(): Promise<void> {
+/** A share is on its way (the system sheet may be open): a second press waits, and losing native fullscreen keeps the stage immersive. */
+let shareBusy = false;
+let shareStartedAt = 0;
+let shareHoldUntil = 0;
+/** Bounded, so a share promise that never settles cannot leave the button dead or the stage stuck in immersive mode. */
+function shareInFlight(): boolean { return shareBusy && performance.now() - shareStartedAt < 60000; }
+let fullscreenLostToShare = false;
+/**
+ * The one Share of the arcade, from the play bar ('bar') or the in-stage button ('stage'): system share sheet, else
+ * the clipboard, else a link to copy by hand. Runs straight from the click (navigator.share needs the user
+ * activation). In immersive mode the game is paused first, as it would be by the share sheet taking focus on most
+ * phones: timed games do not run on underneath, and the Paused panel's Resume brings the player back.
+ */
+function shareCurrentGame(source: 'bar' | 'stage'): void {
   const game = activeSlug ? findGame(activeSlug) : undefined;
-  if (!game) return;
-  const zh = /^zh\b/i.test(navigator.language || '');
-  const data = { title: `${game.title} · Integ Games`, text: zh ? `来玩 ${game.title}，浏览器里直接开，陪我来一局：` : `${game.title}, free in the browser. One round with me?`, url: new URL(`/play/${game.slug}/`, siteOrigin).href };
+  if (!game || shareInFlight()) return;
+  const data = sharePayload(game, { language: navigator.language, search: location.search });
   hideManualShare();
   setShareStatus('');
-  if (typeof navigator.share === 'function') {
-    try {
-      await navigator.share(data);
-      setShareStatus('Game shared.');
-      return;
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return;
-    }
-  }
-  if (!(await copyShareLink(data.url))) showManualShare(data.url);
+  shareBusy = true;
+  shareStartedAt = performance.now();
+  const started = shareStartedAt;
+  const attempt = attemptShare(data);
+  if (immersiveStage) pauseActiveGame();
+  void attempt.then((outcome) => {
+    if (outcome === 'cancelled') return;
+    reportShare(game.slug, outcome, data.kind, source);
+    if (activeSlug !== game.slug) return;
+    if (outcome === 'native') setShareStatus('Game shared.');
+    else if (outcome === 'copy') setShareStatus(data.kind === 'room' ? 'Room link copied.' : 'Game link copied.');
+    else showManualShare(data.url);
+  }).finally(() => { if (shareStartedAt !== started) return; shareBusy = false; shareHoldUntil = performance.now() + 1500; });
 }
 function filterGames(query: string) {
   const normalized = query.trim().toLowerCase();
