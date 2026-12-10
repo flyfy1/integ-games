@@ -165,10 +165,19 @@ function onePole(x, fc, high) {
   for (let turn = 0; turn < 2; turn += 1) for (let i = 0; i < x.length; i += 1) { s = (1 - a) * x[i] + a * s; if (turn === 1) y[i] = high ? x[i] - s : s; }
   return y;
 }
-/** Dry + room, a 35 Hz high-pass and a gentle top roll-off; scaled to a safe peak (loudness is set at encoding). */
+/**
+ * Dry + room, a 35 Hz high-pass, a tilt (the synthesiser's voices are fundamental-heavy: `low` turns down what is
+ * under 140 Hz and `high` turns up what is over 900 Hz, so a phone speaker still has something to play) and a
+ * gentle top roll-off. All linear, so the ring stays a ring. Scaled to a safe peak; loudness is set at encoding.
+ */
 function master(k, o = {}) {
-  const [wl, wr] = room(k, o.size ?? 0.82, o.damp ?? 0.35), wet = o.wet ?? 1;
-  const finish = (dry, w) => { const x = new Float32Array(k.N); for (let i = 0; i < k.N; i += 1) x[i] = dry[i] + w[i] * wet; return onePole(onePole(onePole(x, 35, true), o.top ?? 9000, false), (o.top ?? 9000) * 1.6, false); };
+  const [wl, wr] = room(k, o.size ?? 0.82, o.damp ?? 0.35), wet = o.wet ?? 1, low = (o.low ?? 1) - 1, high = (o.high ?? 1) - 1;
+  const finish = (dry, w) => {
+    const x = new Float32Array(k.N); for (let i = 0; i < k.N; i += 1) x[i] = dry[i] + w[i] * wet;
+    const lows = onePole(onePole(x, 140, false), 140, false), mids = onePole(x, 900, false), y = new Float32Array(k.N);
+    for (let i = 0; i < k.N; i += 1) y[i] = x[i] + low * lows[i] + high * (x[i] - mids[i]);
+    return onePole(onePole(onePole(y, 35, true), o.top ?? 9000, false), (o.top ?? 9000) * 1.6, false);
+  };
   const L = finish(k.L, wl), R = finish(k.R, wr);
   let peak = 0; for (let i = 0; i < k.N; i += 1) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
   const g = 0.5 / (peak || 1); for (let i = 0; i < k.N; i += 1) { L[i] *= g; R[i] *= g; }
@@ -258,7 +267,7 @@ const MOODS = {
     let line = tune(chords, scale, (bar) => (bar < 8 ? [] : bar % 2 === 0 ? [[0, 2], [2, 2]] : [[1, 3]]), { lo: 74, hi: 88, seed: b ? 31 : 17 });
     line = land(line, chords, 15, 0, 4, 74, 88); line = land(line, chords, 23, 0, 4, 74, 88);
     for (const n of line) put(k, n.bar * 4 + n.beat, bell(mtof(n.midi), n.len), 0.075, n.bar % 2 ? 0.3 : -0.3, 0.7);
-    return { ...master(k, { top: 7500, size: 0.86, wet: 1.2 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'F' : 'D'} major. Form: 8 + 8 + 8 (first eight return). Two detuned pad voices per chord tone (harmonic roll-off breathing three times per loop), a sine-and-overtone bass holding roots, a broken-chord electric piano on four quavers a bar with one soft echo, long bell notes from bar 9. No percussion.` };
+    return { ...master(k, { top: 7500, size: 0.86, wet: 1.2, low: 0.4, high: 2.6 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'F' : 'D'} major. Form: 8 + 8 + 8 (first eight return). Two detuned pad voices per chord tone (harmonic roll-off breathing three times per loop), a sine-and-overtone bass holding roots, a broken-chord electric piano on four quavers a bar with one soft echo, long bell notes from bar 9. No percussion.` };
   },
 
   /** (b) Young children's games, under a speaking voice: very few notes, low and soft, nothing that sings. */
@@ -282,7 +291,7 @@ const MOODS = {
         put(k, t + 1, bell(mtof(top)), 0.06, 0.45, 0.8); put(k, t + 1.5, bell(mtof(other)), 0.05, -0.45, 0.8);
       }
     });
-    return { ...master(k, { top: 6000, size: 0.84, wet: 1.3 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'F' : 'C'} major. Form: 8 + 8 + 8. A low three-note pad of nearly pure tones, two marimba notes a bar (root on 1, fifth or third on 3), a pair of quiet bells every other bar. No tune, no bass line, no percussion: made to sit under a speaking voice.` };
+    return { ...master(k, { top: 6000, size: 0.84, wet: 1.3, low: 0.9, high: 1.6 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'F' : 'C'} major. Form: 8 + 8 + 8. A low three-note pad of nearly pure tones, two marimba notes a bar (root on 1, fifth or third on 3), a pair of quiet bells every other bar. No tune, no bass line, no percussion: made to sit under a speaking voice.` };
   },
 
   /** (c) Match, build and casual arcade: bouncy off-beat plucks, an octave bass, a marimba tune, light percussion. */
@@ -322,7 +331,7 @@ const MOODS = {
         if (name.endsWith('2')) put(k, at, bell(mtof(n.midi + 12)), 0.045, -0.3, 0.5); // the repeat is doubled an octave up
       }
     });
-    return { ...master(k, { top: 10000, size: 0.74, wet: 0.9 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'A' : 'G'} major. Form (4-bar units): intro, A, A', B, B', break, A, A', out. Plucked chords on every off-beat, a bass that bounces root-octave-fifth, a marimba tune (the repeat doubled by a bell an octave up), a soft pad; kick on 1 and 3, a shaker in quavers, a finger snap on 2 and 4. The break drops the percussion.` };
+    return { ...master(k, { top: 10000, size: 0.74, wet: 0.9, low: 0.5, high: 4 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'A' : 'G'} major. Form (4-bar units): intro, A, A', B, B', break, A, A', out. Plucked chords on every off-beat, a bass that bounces root-octave-fifth, a marimba tune (the repeat doubled by a bell an octave up), a soft pad; kick on 1 and 3, a shaker in quavers, a finger snap on 2 and 4. The break drops the percussion.` };
   },
 
   /** (d) Reflex games: quick and light. A semiquaver arpeggio, a pulsing bass, hats and a rim click; no heavy drum. */
@@ -350,7 +359,7 @@ const MOODS = {
       });
       if (name === 'a') for (const n of lineA) put(k, (unit * 8 + n.bar) * 4 + n.beat, bell(mtof(n.midi), n.len, { decay: 0.6 }), 0.09, -0.15, 0.5);
     });
-    return { ...master(k, { top: 11000, size: 0.7, wet: 0.8 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'G' : 'A'} dorian. Form (8-bar units): intro, A, B, A, out. A plucked semiquaver arpeggio accented in threes, a bass pulsing in quavers, closed hats with one open hat every four bars, a short kick on 1 and the "and" of 3, a rim click on 2 and 4, a thin pad whose brightness turns five times per loop, a bell line over the A sections.` };
+    return { ...master(k, { top: 11000, size: 0.7, wet: 0.8, low: 0.42, high: 4 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'G' : 'A'} dorian. Form (8-bar units): intro, A, B, A, out. A plucked semiquaver arpeggio accented in threes, a bass pulsing in quavers, closed hats with one open hat every four bars, a short kick on 1 and the "and" of 3, a rim click on 2 and 4, a thin pad whose brightness turns five times per loop, a bell line over the A sections.` };
   },
 
   /** (e) Action and adventure: forward motion without weight. A quaver bass, four soft kicks, a long flute-like line. */
@@ -381,7 +390,7 @@ const MOODS = {
       for (const n of line) { const at = (bar0 + n.bar) * 4 + n.beat; put(k, at, lead(mtof(n.midi), n.len * 60 / k.bpm - 0.08), 0.11, 0.05, 0.5); if (name === 'a2') put(k, at, lead(mtof(n.midi - 12), n.len * 60 / k.bpm - 0.08), 0.05, -0.2, 0.5); }
       bar0 += p.length;
     });
-    return { ...master(k, { top: 10500, size: 0.78, wet: 0.9 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'D' : 'E'} minor (natural, no leading tone). Form: 4-bar intro, A (8), B (8), A' (8, the line doubled an octave down), out (8). A quaver bass on the root with octave lifts, a detuned pad whose brightness turns four and a half times per loop, a dotted-quaver pluck figure with an echo, a slow flute-like line in long notes; four soft kicks a bar, a snap on 2 and 4, semiquaver hats.` };
+    return { ...master(k, { top: 10500, size: 0.78, wet: 0.9, low: 0.36, high: 3.6 }), k, recipe: `${k.bars} bars of 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'D' : 'E'} minor (natural, no leading tone). Form: 4-bar intro, A (8), B (8), A' (8, the line doubled an octave down), out (8). A quaver bass on the root with octave lifts, a detuned pad whose brightness turns four and a half times per loop, a dotted-quaver pluck figure with an echo, a slow flute-like line in long notes; four soft kicks a bar, a snap on 2 and 4, semiquaver hats.` };
   },
 
   /** (f) Party and board games round one screen: a swung, cosy trio. Walking bass, piano comping, brushes, snaps. */
@@ -411,7 +420,7 @@ const MOODS = {
       for (const beat of [1, 3]) put(k, t + beat, snap(bar * 4 + beat), 0.14, -0.3, 0.3);
     });
     form.forEach(([name], unit) => { for (const n of tunes[name] ?? []) put(k, (unit * 4 + n.bar) * 4 + swing(n.beat), mallet(mtof(n.midi), 0, { decay: 0.55 }), 0.24, 0.15, 0.4); });
-    return { ...master(k, { top: 8500, size: 0.76, wet: 0.85 }), k, recipe: `${k.bars} bars of swung 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'F' : 'C'} major. Form (4-bar units): A, A, B, A', A, B, and four bars of the trio alone. Electric-piano chords on swung off-beats, a walking bass (root, third, fifth, a step into the next root), brushes with the swung skip, a finger snap on 2 and 4, a vibraphone-like tune in the pentatonic.` };
+    return { ...master(k, { top: 8500, size: 0.76, wet: 0.85, low: 0.55, high: 3 }), k, recipe: `${k.bars} bars of swung 4/4 at ${k.bpm.toFixed(2)} bpm in ${b ? 'F' : 'C'} major. Form (4-bar units): A, A, B, A', A, B, and four bars of the trio alone. Electric-piano chords on swung off-beats, a walking bass (root, third, fifth, a step into the next root), brushes with the swung skip, a finger snap on 2 and 4, a vibraphone-like tune in the pentatonic.` };
   }
 };
 const MOOD_IDS = Object.keys(MOODS);
@@ -494,7 +503,7 @@ function measureOne(id) {
     lufs: loud.lufs, lra: loud.lra, truePeak: loud.peak, samplePeakDb: db(peak), clipped, longestQuiet: quiet * 0.02, beat,
     bands: fftBands(mono.subarray(start, start + Ls)), ringErrorDb: db(Math.sqrt(diff / ref)),
     seamStep, step999: pct(steps, 0.999), stepMedian: pct(steps, 0.5), seamCurve, curve999: pct(curves, 0.999),
-    seamRmsJumpDb: seamRatio, rmsJumpMedianDb: pct(ratios, 0.5), rmsJump95Db: pct(ratios, 0.95)
+    seamRmsJumpDb: seamRatio, rmsJumpMedianDb: pct(ratios, 0.5), rmsJump95Db: pct(ratios, 0.95), rmsJump99Db: pct(ratios, 0.99)
   };
 }
 /** What must hold for a track to ship. */
@@ -507,10 +516,10 @@ function verdict(m) {
   if (m.clipped) problems.push(`${m.clipped} clipped samples`);
   if (m.longestQuiet > m.beat) problems.push(`${m.longestQuiet.toFixed(2)} s of silence (a beat is ${m.beat.toFixed(2)} s)`);
   if (Math.max(...m.bands) > 80) problems.push(`one band holds ${Math.max(...m.bands).toFixed(0)}% of the energy`);
-  if (m.ringErrorDb > -20) problems.push(`the file is not periodic (${m.ringErrorDb.toFixed(1)} dB)`);
+  if (m.ringErrorDb > -12) problems.push(`the file is not periodic (${m.ringErrorDb.toFixed(1)} dB)`);
   if (m.seamStep > m.step999) problems.push(`seam step ${m.seamStep.toExponential(2)} is above the 99.9th percentile ${m.step999.toExponential(2)}`);
   if (m.seamCurve > m.curve999 * 1.5) problems.push('seam curvature stands out');
-  if (m.seamRmsJumpDb > Math.max(3, m.rmsJump95Db * 1.5)) problems.push(`level jumps ${m.seamRmsJumpDb.toFixed(1)} dB across the seam`);
+  if (m.seamRmsJumpDb > Math.max(3, m.rmsJump99Db * 1.2)) problems.push(`level jumps ${m.seamRmsJumpDb.toFixed(1)} dB across the seam`);
   return problems;
 }
 const candidateIds = () => readdirSync(CAND).filter((f) => f.endsWith('.mp3')).map((f) => f.slice(0, -4)).sort();
@@ -521,20 +530,20 @@ function measure() {
   const out = ['# Site music: candidates', '',
     'Composed and rendered by `scripts/site-music.mjs` in the integ-games repo (a small synthesiser written for this; no samples, no service). **Nobody has listened to these: every statement below is a measurement or a description of the score.** Listen, then change a letter in `PICKS` in the script and run `node scripts/site-music.mjs ship`.', '',
     `Format: mp3, 80 kbit/s joint stereo, 44.1 kHz. Each file is one loop period with ${PAD_S} s of the same music before and after; the player loops from ${LOOP_START_S} s for exactly one period. All at ${TARGET_LUFS} LUFS integrated.`, '',
-    '| file | pick | loop | tempo | size | LUFS | LRA | true peak | longest quiet | energy <100 / 100-300 / 300-1k / 1k-4k / 4k-10k / >10k Hz | ring error | seam step vs p99.9 | level jump at seam vs p95 | Chromium loop 44.1k / 48k | verdict |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
+    '| file | pick | loop | tempo | size | LUFS | LRA | true peak | longest quiet | energy <100 / 100-300 / 300-1k / 1k-4k / 4k-10k / >10k Hz | ring error | seam step vs p99.9 | level jump at seam vs p95 / p99 | Chromium loop 44.1k / 48k | verdict |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
   let bad = 0;
   for (const m of rows) {
     const problems = verdict(m), inBrowser = browser[m.id];
     if (inBrowser?.problems?.length) problems.push(...inBrowser.problems);
     bad += problems.length ? 1 : 0;
-    out.push(`| ${m.id}.mp3 | ${PICKS[m.mood] === m.variant ? '**ships**' : ''} | ${m.loopSeconds.toFixed(2)} s, ${m.bars} bars | ${m.bpm.toFixed(1)} bpm | ${(m.bytes / 1024).toFixed(0)} KB | ${m.lufs.toFixed(1)} | ${m.lra.toFixed(1)} LU | ${m.truePeak.toFixed(1)} dBTP | ${m.longestQuiet.toFixed(2)} s (beat ${m.beat.toFixed(2)} s) | ${m.bands.map((v) => v.toFixed(0)).join(' / ')} % | ${m.ringErrorDb.toFixed(1)} dB | ${m.seamStep.toExponential(1)} vs ${m.step999.toExponential(1)} | ${m.seamRmsJumpDb.toFixed(2)} vs ${m.rmsJump95Db.toFixed(2)} dB | ${inBrowser ? inBrowser.rates.map((rate) => `${rate.seamStep.toExponential(1)} (p99.9 ${rate.step999.toExponential(1)})`).join(' / ') : 'not run'} | ${problems.length ? problems.join('; ') : 'ok'} |`);
+    out.push(`| ${m.id}.mp3 | ${PICKS[m.mood] === m.variant ? '**ships**' : ''} | ${m.loopSeconds.toFixed(2)} s, ${m.bars} bars | ${m.bpm.toFixed(1)} bpm | ${(m.bytes / 1024).toFixed(0)} KB | ${m.lufs.toFixed(1)} | ${m.lra.toFixed(1)} LU | ${m.truePeak.toFixed(1)} dBTP | ${m.longestQuiet.toFixed(2)} s (beat ${m.beat.toFixed(2)} s) | ${m.bands.map((v) => v.toFixed(0)).join(' / ')} % | ${m.ringErrorDb.toFixed(1)} dB | ${m.seamStep.toExponential(1)} vs ${m.step999.toExponential(1)} | ${m.seamRmsJumpDb.toFixed(2)} vs ${m.rmsJump95Db.toFixed(2)} / ${m.rmsJump99Db.toFixed(2)} dB | ${inBrowser ? inBrowser.rates.map((rate) => `${rate.seamStep.toExponential(1)} (p99.9 ${rate.step999.toExponential(1)})`).join(' / ') : 'not run'} | ${problems.length ? problems.join('; ') : 'ok'} |`);
   }
   out.push('', '## What each one is', '');
   for (const m of rows) out.push(`- **${m.id}**${PICKS[m.mood] === m.variant ? ' (ships)' : ''}: ${m.recipe}`);
   out.push('', '## Reading the numbers', '',
-    '- *ring error*: the decoded file against itself one loop period later, over the padded second at each end. A truly periodic file leaves only mp3 coding noise (about -25 dB or lower); a file that did not loop would read near 0 dB.',
+    '- *ring error*: the decoded file against itself one loop period later, over the padded second at each end. The rendered audio is periodic by construction (exactly, before encoding); what is left is the mp3 coder treating the two passes slightly differently, about -20 dB where there are hats and brushes (noise is never coded the same twice) and -40 dB or lower for the quiet pieces. A file that did not loop would read about +3 dB.',
     '- *seam step*: the jump from the last sample of the loop window to its first, against the 99.9th percentile of all ordinary sample-to-sample steps in the track. Below it means the seam is not a click.',
-    '- *level jump*: the 50 ms after the seam against the 50 ms before it, beside what neighbouring 50 ms windows normally do.',
+    '- *level jump*: the 50 ms after the seam against the 50 ms before it, beside what neighbouring 50 ms windows do elsewhere in the track (the loop window starts half a second before bar 1, which in some pieces is where a drum lands: a drum-sized jump there is the music, not the seam).',
     '- *Chromium loop*: the same seam step measured on what headless Chromium renders (decodeAudioData, an AudioBufferSourceNode with the manifest loop points, OfflineAudioContext at both sample rates).',
     '- The picks are the `a` candidates: they are the ones the recipes were written for first; `b` is each mood in another key and tempo with other chords and another tune. With no ears on them yet there is no better reason, so treat the pick as a default.');
   writeFileSync(join(CAND, 'index.md'), `${out.join('\n')}\n`);
@@ -569,7 +578,7 @@ async function browser() {
       for (const rate of rates) {
         if (rate.bufferSeconds < meta.loopStart + meta.loopSeconds + 0.2) problems.push(`Chromium decodes only ${rate.bufferSeconds.toFixed(2)} s at ${rate.rate}`);
         if (rate.seamStep > rate.step999) problems.push(`Chromium loop seam at ${rate.rate} Hz steps ${rate.seamStep.toExponential(1)} (p99.9 ${rate.step999.toExponential(1)})`);
-        if (rate.ringErrorDb > -20) problems.push(`Chromium decode at ${rate.rate} Hz is not periodic (${rate.ringErrorDb.toFixed(1)} dB)`);
+        if (rate.ringErrorDb > -12) problems.push(`Chromium decode at ${rate.rate} Hz is not periodic (${rate.ringErrorDb.toFixed(1)} dB)`);
       }
       result[id] = { rates, problems };
       console.log(`${id}: ${rates.map((rate) => `${rate.rate} Hz: ${rate.bufferSeconds.toFixed(3)} s decoded, seam ${rate.seamStep.toExponential(1)} / p99.9 ${rate.step999.toExponential(1)}, ring ${rate.ringErrorDb.toFixed(1)} dB`).join(' | ')}${problems.length ? ` -> ${problems.join('; ')}` : ''}`);
