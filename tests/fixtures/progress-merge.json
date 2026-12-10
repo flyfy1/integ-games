@@ -1,0 +1,702 @@
+[
+  {
+    "name": "both sides empty",
+    "a": { "epoch": 0, "records": [], "keys": {}, "updatedAt": 0 },
+    "b": { "epoch": 0, "records": [], "keys": {}, "updatedAt": 0 },
+    "want": { "epoch": 0, "records": [], "keys": {}, "updatedAt": 0 }
+  },
+  {
+    "name": "one side empty: the other is kept whole",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "best": 12, "better": "low", "plays": 4, "firstClearedAt": 1700000000000, "updatedAt": 1700000500000 },
+        { "unit": "", "kind": "game", "status": 1, "stars": 0, "best": 950, "better": "high", "plays": 9, "firstClearedAt": 0, "updatedAt": 1700000600000 }
+      ],
+      "keys": { "save": { "t": 1700000500000, "v": "{\"level\":2}" }, "old-slot": { "t": 1700000400000, "gone": true } },
+      "resume": { "unit": "1-2", "t": 1700000600000 },
+      "updatedAt": 0
+    },
+    "b": { "epoch": 0, "records": [], "keys": {}, "updatedAt": 0 },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "", "kind": "game", "status": 1, "stars": 0, "best": 950, "better": "high", "plays": 9, "firstClearedAt": 0, "updatedAt": 1700000600000 },
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "best": 12, "better": "low", "plays": 4, "firstClearedAt": 1700000000000, "updatedAt": 1700000500000 }
+      ],
+      "keys": { "save": { "t": 1700000500000, "v": "{\"level\":2}" }, "old-slot": { "t": 1700000400000, "gone": true } },
+      "resume": { "unit": "1-2", "t": 1700000600000 },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "identical sides: nothing changes",
+    "a": {
+      "epoch": 1,
+      "records": [{ "unit": "hole-7", "kind": "level", "status": 2, "stars": 2, "best": 3, "better": "low", "plays": 5, "firstClearedAt": 2000, "updatedAt": 9000 }],
+      "keys": { "bag": { "t": 9000, "v": "[1,2,3]" }, "tmp": { "t": 8000, "gone": true } },
+      "resume": { "unit": "hole-7", "t": 9000 },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 1,
+      "records": [{ "unit": "hole-7", "kind": "level", "status": 2, "stars": 2, "best": 3, "better": "low", "plays": 5, "firstClearedAt": 2000, "updatedAt": 9000 }],
+      "keys": { "bag": { "t": 9000, "v": "[1,2,3]" }, "tmp": { "t": 8000, "gone": true } },
+      "resume": { "unit": "hole-7", "t": 9000 },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 1,
+      "records": [{ "unit": "hole-7", "kind": "level", "status": 2, "stars": 2, "best": 3, "better": "low", "plays": 5, "firstClearedAt": 2000, "updatedAt": 9000 }],
+      "keys": { "bag": { "t": 9000, "v": "[1,2,3]" }, "tmp": { "t": 8000, "gone": true } },
+      "resume": { "unit": "hole-7", "t": 9000 },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "units only on one side each: all are kept, sorted by unit",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "2-1", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 300 },
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "plays": 1, "firstClearedAt": 100, "updatedAt": 100 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [
+        { "unit": "daily", "kind": "mode", "status": 2, "stars": 0, "best": 77, "better": "high", "plays": 6, "firstClearedAt": 50, "updatedAt": 400 },
+        { "unit": "1-2", "kind": "level", "status": 2, "stars": 1, "plays": 2, "firstClearedAt": 200, "updatedAt": 250 },
+        { "unit": "", "kind": "game", "status": 1, "stars": 0, "plays": 3, "firstClearedAt": 0, "updatedAt": 400 },
+        { "unit": "Z", "kind": "mode", "status": 0, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 10 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "", "kind": "game", "status": 1, "stars": 0, "plays": 3, "firstClearedAt": 0, "updatedAt": 400 },
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "plays": 1, "firstClearedAt": 100, "updatedAt": 100 },
+        { "unit": "1-2", "kind": "level", "status": 2, "stars": 1, "plays": 2, "firstClearedAt": 200, "updatedAt": 250 },
+        { "unit": "2-1", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 300 },
+        { "unit": "Z", "kind": "mode", "status": 0, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 10 },
+        { "unit": "daily", "kind": "mode", "status": 2, "stars": 0, "best": 77, "better": "high", "plays": 6, "firstClearedAt": 50, "updatedAt": 400 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "status, stars, plays and updatedAt each take the larger, from whichever side has it",
+    "a": {
+      "epoch": 0,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 2, "stars": 1, "plays": 3, "firstClearedAt": 1000, "updatedAt": 1000 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 1, "stars": 3, "plays": 7, "firstClearedAt": 0, "updatedAt": 2000 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "plays": 7, "firstClearedAt": 1000, "updatedAt": 2000 }],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "status 0 against 1 and 1 against 2",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "a", "kind": "level", "status": 0, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 500 },
+        { "unit": "b", "kind": "level", "status": 2, "stars": 0, "plays": 1, "firstClearedAt": 700, "updatedAt": 700 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [
+        { "unit": "a", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 400 },
+        { "unit": "b", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 900 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "a", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 500 },
+        { "unit": "b", "kind": "level", "status": 2, "stars": 0, "plays": 1, "firstClearedAt": 700, "updatedAt": 900 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "best with better high keeps the larger, even from the older side",
+    "a": {
+      "epoch": 0,
+      "records": [{ "unit": "endless", "kind": "mode", "status": 1, "stars": 0, "best": 300, "better": "high", "plays": 2, "firstClearedAt": 0, "updatedAt": 500 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [{ "unit": "endless", "kind": "mode", "status": 1, "stars": 0, "best": 120, "better": "high", "plays": 5, "firstClearedAt": 0, "updatedAt": 1000 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [{ "unit": "endless", "kind": "mode", "status": 1, "stars": 0, "best": 300, "better": "high", "plays": 5, "firstClearedAt": 0, "updatedAt": 1000 }],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "best with better low keeps the smaller, even from the older side",
+    "a": {
+      "epoch": 0,
+      "records": [{ "unit": "1-4", "kind": "level", "status": 2, "stars": 2, "best": 38.25, "better": "low", "plays": 1, "firstClearedAt": 500, "updatedAt": 500 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [{ "unit": "1-4", "kind": "level", "status": 2, "stars": 2, "best": 41.5, "better": "low", "plays": 2, "firstClearedAt": 900, "updatedAt": 1000 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [{ "unit": "1-4", "kind": "level", "status": 2, "stars": 2, "best": 38.25, "better": "low", "plays": 2, "firstClearedAt": 500, "updatedAt": 1000 }],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "best below zero and zero: high keeps the larger, low the smaller",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "hi", "kind": "mode", "status": 1, "stars": 0, "best": -3.5, "better": "high", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 },
+        { "unit": "lo", "kind": "mode", "status": 1, "stars": 0, "best": -3.5, "better": "low", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 },
+        { "unit": "zero", "kind": "mode", "status": 1, "stars": 0, "best": 0, "better": "low", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [
+        { "unit": "hi", "kind": "mode", "status": 1, "stars": 0, "best": -2, "better": "high", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 },
+        { "unit": "lo", "kind": "mode", "status": 1, "stars": 0, "best": -2, "better": "low", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 },
+        { "unit": "zero", "kind": "mode", "status": 1, "stars": 0, "best": 4, "better": "low", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "hi", "kind": "mode", "status": 1, "stars": 0, "best": -2, "better": "high", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 },
+        { "unit": "lo", "kind": "mode", "status": 1, "stars": 0, "best": -3.5, "better": "low", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 },
+        { "unit": "zero", "kind": "mode", "status": 1, "stars": 0, "best": 0, "better": "low", "plays": 1, "firstClearedAt": 0, "updatedAt": 100 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "best on one side only: that one is kept with its better, even when the other side is newer",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "1-1", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 9000 },
+        { "unit": "1-2", "kind": "level", "status": 2, "stars": 1, "best": 640, "better": "high", "plays": 1, "firstClearedAt": 200, "updatedAt": 200 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 2, "best": 12, "better": "low", "plays": 1, "firstClearedAt": 100, "updatedAt": 100 },
+        { "unit": "1-2", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 150 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 2, "best": 12, "better": "low", "plays": 1, "firstClearedAt": 100, "updatedAt": 9000 },
+        { "unit": "1-2", "kind": "level", "status": 2, "stars": 1, "best": 640, "better": "high", "plays": 1, "firstClearedAt": 200, "updatedAt": 200 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "no best on either side: none in the result",
+    "a": {
+      "epoch": 0,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 10 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 2, "stars": 1, "plays": 1, "firstClearedAt": 20, "updatedAt": 20 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 2, "stars": 1, "plays": 1, "firstClearedAt": 20, "updatedAt": 20 }],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "better disagrees: the side with the larger updatedAt wins best and better together",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "now-low", "kind": "mode", "status": 1, "stars": 0, "best": 500, "better": "high", "plays": 4, "firstClearedAt": 0, "updatedAt": 1000 },
+        { "unit": "now-high", "kind": "mode", "status": 1, "stars": 0, "best": 900, "better": "high", "plays": 1, "firstClearedAt": 0, "updatedAt": 4000 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [
+        { "unit": "now-low", "kind": "mode", "status": 1, "stars": 0, "best": 30, "better": "low", "plays": 2, "firstClearedAt": 0, "updatedAt": 2000 },
+        { "unit": "now-high", "kind": "mode", "status": 1, "stars": 0, "best": 7, "better": "low", "plays": 3, "firstClearedAt": 0, "updatedAt": 3000 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "now-high", "kind": "mode", "status": 1, "stars": 0, "best": 900, "better": "high", "plays": 3, "firstClearedAt": 0, "updatedAt": 4000 },
+        { "unit": "now-low", "kind": "mode", "status": 1, "stars": 0, "best": 30, "better": "low", "plays": 4, "firstClearedAt": 0, "updatedAt": 2000 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "better disagrees with equal updatedAt: the larger better string ('low') wins best and better",
+    "a": {
+      "epoch": 0,
+      "records": [{ "unit": "", "kind": "game", "status": 1, "stars": 0, "best": 500, "better": "high", "plays": 4, "firstClearedAt": 0, "updatedAt": 1000 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [{ "unit": "", "kind": "game", "status": 1, "stars": 0, "best": 30, "better": "low", "plays": 2, "firstClearedAt": 0, "updatedAt": 1000 }],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [{ "unit": "", "kind": "game", "status": 1, "stars": 0, "best": 30, "better": "low", "plays": 4, "firstClearedAt": 0, "updatedAt": 1000 }],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "firstClearedAt: the smaller non-zero value; zero only when both are zero",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "x", "kind": "level", "status": 2, "stars": 1, "plays": 1, "firstClearedAt": 5000, "updatedAt": 5000 },
+        { "unit": "y", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 6000 },
+        { "unit": "z", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 100 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [
+        { "unit": "x", "kind": "level", "status": 2, "stars": 1, "plays": 1, "firstClearedAt": 3000, "updatedAt": 3000 },
+        { "unit": "y", "kind": "level", "status": 2, "stars": 1, "plays": 1, "firstClearedAt": 4000, "updatedAt": 4000 },
+        { "unit": "z", "kind": "level", "status": 0, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 200 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "x", "kind": "level", "status": 2, "stars": 1, "plays": 1, "firstClearedAt": 3000, "updatedAt": 5000 },
+        { "unit": "y", "kind": "level", "status": 2, "stars": 1, "plays": 1, "firstClearedAt": 4000, "updatedAt": 6000 },
+        { "unit": "z", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 200 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "kind comes from the side with the larger updatedAt",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "daily", "kind": "mode", "status": 1, "stars": 0, "plays": 1, "firstClearedAt": 0, "updatedAt": 100 },
+        { "unit": "all", "kind": "game", "status": 1, "stars": 0, "plays": 1, "firstClearedAt": 0, "updatedAt": 300 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [
+        { "unit": "daily", "kind": "level", "status": 1, "stars": 0, "plays": 1, "firstClearedAt": 0, "updatedAt": 200 },
+        { "unit": "all", "kind": "mode", "status": 2, "stars": 5, "plays": 8, "firstClearedAt": 150, "updatedAt": 200 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "all", "kind": "game", "status": 2, "stars": 5, "plays": 8, "firstClearedAt": 150, "updatedAt": 300 },
+        { "unit": "daily", "kind": "level", "status": 1, "stars": 0, "plays": 1, "firstClearedAt": 0, "updatedAt": 200 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "kind with equal updatedAt: the larger kind string wins ('mode' over 'level' over 'game')",
+    "a": {
+      "epoch": 0,
+      "records": [
+        { "unit": "p", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 },
+        { "unit": "q", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 },
+        { "unit": "r", "kind": "mode", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [
+        { "unit": "p", "kind": "mode", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 },
+        { "unit": "q", "kind": "game", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 },
+        { "unit": "r", "kind": "game", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [
+        { "unit": "p", "kind": "mode", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 },
+        { "unit": "q", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 },
+        { "unit": "r", "kind": "mode", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 700 }
+      ],
+      "keys": {},
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "key: the larger t wins, whichever value is larger",
+    "a": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "save": { "t": 100, "v": "{\"level\":9}" }, "settings": { "t": 900, "v": "{\"sound\":false}" } },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "save": { "t": 200, "v": "{\"level\":2}" }, "settings": { "t": 300, "v": "{\"sound\":true}" } },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "save": { "t": 200, "v": "{\"level\":2}" }, "settings": { "t": 900, "v": "{\"sound\":false}" } },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "key tie on t: a value beats gone",
+    "a": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "run": { "t": 100, "gone": true }, "hat": { "t": 250, "v": "\"red\"" } },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "run": { "t": 100, "v": "1" }, "hat": { "t": 250, "gone": true } },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "run": { "t": 100, "v": "1" }, "hat": { "t": 250, "v": "\"red\"" } },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "key tie on t between two values: the larger string wins",
+    "a": {
+      "epoch": 0,
+      "records": [],
+      "keys": {
+        "letters": { "t": 100, "v": "\"abc\"" },
+        "prefix": { "t": 100, "v": "10" },
+        "case": { "t": 100, "v": "\"Z\"" },
+        "same": { "t": 100, "v": "true" }
+      },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [],
+      "keys": {
+        "letters": { "t": 100, "v": "\"abd\"" },
+        "prefix": { "t": 100, "v": "1" },
+        "case": { "t": 100, "v": "\"a\"" },
+        "same": { "t": 100, "v": "true" }
+      },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [],
+      "keys": {
+        "letters": { "t": 100, "v": "\"abd\"" },
+        "prefix": { "t": 100, "v": "10" },
+        "case": { "t": 100, "v": "\"a\"" },
+        "same": { "t": 100, "v": "true" }
+      },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "key tie on t: string order is by UTF-16 code unit, so U+FF5E beats U+1F600 (a surrogate pair starting 0xD83D)",
+    "a": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "name": { "t": 100, "v": "\"～\"" }, "pair": { "t": 100, "v": "\"😀\"" }, "cjk": { "t": 100, "v": "\"中\"" } },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "name": { "t": 100, "v": "\"😀\"" }, "pair": { "t": 100, "v": "\"😁\"" }, "cjk": { "t": 100, "v": "\"z\"" } },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "name": { "t": 100, "v": "\"～\"" }, "pair": { "t": 100, "v": "\"😁\"" }, "cjk": { "t": 100, "v": "\"中\"" } },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "key: gone beats an older value, a newer value beats gone",
+    "a": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "run": { "t": 300, "gone": true }, "wardrobe": { "t": 100, "gone": true } },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "run": { "t": 200, "v": "{\"floor\":4}" }, "wardrobe": { "t": 150, "v": "[\"cap\"]" } },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "run": { "t": 300, "gone": true }, "wardrobe": { "t": 150, "v": "[\"cap\"]" } },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "key gone on both sides: stays gone with the larger t",
+    "a": { "epoch": 0, "records": [], "keys": { "run": { "t": 100, "gone": true } }, "updatedAt": 0 },
+    "b": { "epoch": 0, "records": [], "keys": { "run": { "t": 400, "gone": true } }, "updatedAt": 0 },
+    "want": { "epoch": 0, "records": [], "keys": { "run": { "t": 400, "gone": true } }, "updatedAt": 0 }
+  },
+  {
+    "name": "keys only on one side each: all are kept, tombstones too",
+    "a": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "save": { "t": 100, "v": "{}" }, "streak": { "t": 50, "gone": true } },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "settings": { "t": 70, "v": "null" }, "": { "t": 5, "v": "0" } },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 0,
+      "records": [],
+      "keys": { "save": { "t": 100, "v": "{}" }, "streak": { "t": 50, "gone": true }, "settings": { "t": 70, "v": "null" }, "": { "t": 5, "v": "0" } },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "resume: the larger t wins",
+    "a": { "epoch": 0, "records": [], "keys": {}, "resume": { "unit": "2-1", "t": 100 }, "updatedAt": 0 },
+    "b": { "epoch": 0, "records": [], "keys": {}, "resume": { "unit": "1-3", "t": 200 }, "updatedAt": 0 },
+    "want": { "epoch": 0, "records": [], "keys": {}, "resume": { "unit": "1-3", "t": 200 }, "updatedAt": 0 }
+  },
+  {
+    "name": "resume on one side only: kept",
+    "a": { "epoch": 0, "records": [], "keys": {}, "updatedAt": 0 },
+    "b": { "epoch": 0, "records": [], "keys": {}, "resume": { "unit": "", "t": 0 }, "updatedAt": 0 },
+    "want": { "epoch": 0, "records": [], "keys": {}, "resume": { "unit": "", "t": 0 }, "updatedAt": 0 }
+  },
+  {
+    "name": "resume tie on t: the larger unit string wins",
+    "a": { "epoch": 0, "records": [], "keys": {}, "resume": { "unit": "1-3", "t": 100 }, "updatedAt": 0 },
+    "b": { "epoch": 0, "records": [], "keys": {}, "resume": { "unit": "2-1", "t": 100 }, "updatedAt": 0 },
+    "want": { "epoch": 0, "records": [], "keys": {}, "resume": { "unit": "2-1", "t": 100 }, "updatedAt": 0 }
+  },
+  {
+    "name": "larger epoch replaces the other side entirely: records, keys and resume, however new or good they are",
+    "a": {
+      "epoch": 2,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 100 }],
+      "keys": { "save": { "t": 100, "v": "{\"level\":1}" } },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 1,
+      "records": [
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "best": 9, "better": "low", "plays": 12, "firstClearedAt": 50, "updatedAt": 9000 },
+        { "unit": "1-2", "kind": "level", "status": 2, "stars": 3, "plays": 4, "firstClearedAt": 60, "updatedAt": 9000 }
+      ],
+      "keys": { "save": { "t": 9000, "v": "{\"level\":30}" }, "wardrobe": { "t": 9000, "v": "[\"crown\"]" }, "run": { "t": 9000, "gone": true } },
+      "resume": { "unit": "1-2", "t": 9000 },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 2,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 100 }],
+      "keys": { "save": { "t": 100, "v": "{\"level\":1}" } },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "larger epoch with nothing in it: the result is empty at that epoch",
+    "a": {
+      "epoch": 2,
+      "records": [{ "unit": "", "kind": "game", "status": 2, "stars": 0, "best": 4100, "better": "high", "plays": 30, "firstClearedAt": 10, "updatedAt": 5000 }],
+      "keys": { "save": { "t": 5000, "v": "{\"coins\":77}" } },
+      "resume": { "unit": "", "t": 5000 },
+      "updatedAt": 0
+    },
+    "b": { "epoch": 3, "records": [], "keys": {}, "updatedAt": 0 },
+    "want": { "epoch": 3, "records": [], "keys": {}, "updatedAt": 0 }
+  },
+  {
+    "name": "equal non-zero epochs merge like any other",
+    "a": {
+      "epoch": 4,
+      "records": [{ "unit": "1-1", "kind": "level", "status": 2, "stars": 1, "best": 20, "better": "low", "plays": 2, "firstClearedAt": 800, "updatedAt": 800 }],
+      "keys": { "save": { "t": 800, "v": "{\"level\":2}" } },
+      "resume": { "unit": "1-1", "t": 800 },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 4,
+      "records": [
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "best": 14, "better": "low", "plays": 1, "firstClearedAt": 900, "updatedAt": 900 },
+        { "unit": "1-2", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 950 }
+      ],
+      "keys": { "save": { "t": 950, "v": "{\"level\":3}" }, "settings": { "t": 10, "v": "{\"lang\":\"zh\"}" } },
+      "resume": { "unit": "1-2", "t": 950 },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 4,
+      "records": [
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "best": 14, "better": "low", "plays": 2, "firstClearedAt": 800, "updatedAt": 900 },
+        { "unit": "1-2", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 950 }
+      ],
+      "keys": { "save": { "t": 950, "v": "{\"level\":3}" }, "settings": { "t": 10, "v": "{\"lang\":\"zh\"}" } },
+      "resume": { "unit": "1-2", "t": 950 },
+      "updatedAt": 0
+    }
+  },
+  {
+    "name": "two devices that each played offline: every rule at once",
+    "a": {
+      "epoch": 1,
+      "records": [
+        { "unit": "", "kind": "game", "status": 1, "stars": 0, "best": 1800, "better": "high", "plays": 14, "firstClearedAt": 0, "updatedAt": 1700000900000 },
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "best": 11, "better": "low", "plays": 3, "firstClearedAt": 1700000100000, "updatedAt": 1700000300000 },
+        { "unit": "1-2", "kind": "level", "status": 2, "stars": 1, "best": 25, "better": "low", "plays": 1, "firstClearedAt": 1700000400000, "updatedAt": 1700000400000 },
+        { "unit": "1-3", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 1700000900000 }
+      ],
+      "keys": {
+        "save": { "t": 1700000900000, "v": "{\"unlocked\":3,\"coins\":40}" },
+        "settings": { "t": 1700000050000, "v": "{\"sound\":true}" },
+        "run": { "t": 1700000900000, "gone": true }
+      },
+      "resume": { "unit": "1-3", "t": 1700000900000 },
+      "updatedAt": 0
+    },
+    "b": {
+      "epoch": 1,
+      "records": [
+        { "unit": "", "kind": "game", "status": 2, "stars": 0, "best": 2600, "better": "high", "plays": 9, "firstClearedAt": 1700000800000, "updatedAt": 1700000800000 },
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 2, "best": 16, "better": "low", "plays": 5, "firstClearedAt": 1700000200000, "updatedAt": 1700000200000 },
+        { "unit": "1-2", "kind": "level", "status": 2, "stars": 3, "best": 19, "better": "low", "plays": 4, "firstClearedAt": 1700000700000, "updatedAt": 1700000700000 },
+        { "unit": "2-1", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 1700000800000 }
+      ],
+      "keys": {
+        "save": { "t": 1700000800000, "v": "{\"unlocked\":4,\"coins\":12}" },
+        "settings": { "t": 1700000600000, "v": "{\"sound\":false}" },
+        "run": { "t": 1700000750000, "v": "{\"floor\":2}" },
+        "streak": { "t": 1700000800000, "v": "3" }
+      },
+      "resume": { "unit": "2-1", "t": 1700000800000 },
+      "updatedAt": 0
+    },
+    "want": {
+      "epoch": 1,
+      "records": [
+        { "unit": "", "kind": "game", "status": 2, "stars": 0, "best": 2600, "better": "high", "plays": 14, "firstClearedAt": 1700000800000, "updatedAt": 1700000900000 },
+        { "unit": "1-1", "kind": "level", "status": 2, "stars": 3, "best": 11, "better": "low", "plays": 5, "firstClearedAt": 1700000100000, "updatedAt": 1700000300000 },
+        { "unit": "1-2", "kind": "level", "status": 2, "stars": 3, "best": 19, "better": "low", "plays": 4, "firstClearedAt": 1700000400000, "updatedAt": 1700000700000 },
+        { "unit": "1-3", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 1700000900000 },
+        { "unit": "2-1", "kind": "level", "status": 1, "stars": 0, "plays": 0, "firstClearedAt": 0, "updatedAt": 1700000800000 }
+      ],
+      "keys": {
+        "save": { "t": 1700000900000, "v": "{\"unlocked\":3,\"coins\":40}" },
+        "settings": { "t": 1700000600000, "v": "{\"sound\":false}" },
+        "run": { "t": 1700000900000, "gone": true },
+        "streak": { "t": 1700000800000, "v": "3" }
+      },
+      "resume": { "unit": "1-3", "t": 1700000900000 },
+      "updatedAt": 0
+    }
+  }
+]
