@@ -7,7 +7,7 @@
 const SITE = 'https://games.integ.life';
 
 type Flavour = {
-  /** Name in the line (games without a Chinese title keep their English one in zh too, as their UI does). */
+  /** Name in the line: the catalog's title in each language (src/core/catalog-data.json; tests/shell-lang.test.ts checks they agree). */
   name: [en: string, zh: string];
   /** The joke after the score: [en, zh] on a good day, and optionally a gentler one when it went badly. */
   good: [string, string];
@@ -15,11 +15,11 @@ type Flavour = {
 };
 
 export const RESULT_FLAVOURS = {
-  'block-drop': { name: ['Block Drop', 'Block Drop'], good: ['Not one row was spared.', '一行都没放过。'] },
-  'merge-2048': { name: ['Merge 2048', 'Merge 2048'], good: ['Started from a 2, now we are here.', '从一个 2 白手起家。'] },
-  'fruit-merge': { name: ['Fruit Orbit', 'Fruit Orbit'], good: ['The fruit has reached orbit.', '水果已经上天了。'] },
+  'block-drop': { name: ['Block Drop', '方块下落'], good: ['Not one row was spared.', '一行都没放过。'] },
+  'merge-2048': { name: ['Merge 2048', '合成 2048'], good: ['Started from a 2, now we are here.', '从一个 2 白手起家。'] },
+  'fruit-merge': { name: ['Fruit Orbit', '水果星轨'], good: ['The fruit has reached orbit.', '水果已经上天了。'] },
   'capital-quiz': {
-    name: ['Geo Quiz', 'Geo Quiz'],
+    name: ['Geo Quiz', '地理问答'],
     good: ['My geography teacher would be proud.', '地理老师看了都点头。'],
     bad: ['Borders are a social construct anyway.', '国界线这东西，我不认。']
   },
@@ -28,7 +28,7 @@ export const RESULT_FLAVOURS = {
     good: ['The sea did exactly as it was told.', '大海很听我的话。'],
     bad: ['The sea took some convincing.', '大海被我说服了，花了点时间。']
   },
-  arena: { name: ['Pocket Survivor', 'Pocket Survivor'], good: ['Survived, pockets intact.', '活下来了，口袋还在。'] },
+  arena: { name: ['Pocket Survivor', '口袋幸存者'], good: ['Survived, pockets intact.', '活下来了，口袋还在。'] },
   'midnight-kitchen': { name: ['Midnight Kitchen', '深夜厨房'], good: ['The cake outlasted my diet.', '蛋糕比我的减肥计划撑得久。'] },
   'ant-raid': { name: ['Crumb Raiders', '蚂蚁进攻'], good: ['Every crumb carried home.', '面包屑全部扛回了家。'] },
   'lantern-works': { name: ['Lantern Works', '灯笼工坊'], good: ['Lanterns lit, orders out the door.', '灯笼点亮，订单出门。'] },

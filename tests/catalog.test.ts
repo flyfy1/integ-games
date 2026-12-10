@@ -60,3 +60,33 @@ describe('controller entry point', () => {
     for (const slug of ['ashfall', 'block-drop', 'pelican-bike', 'arena']) expect(showsController(slug)).toBe(true);
   });
 });
+
+describe('catalog in Chinese', () => {
+  const HAN = /[一-鿿]/;
+  it('every game has a Chinese title, description, instructions, mechanic and two traits; the English fields hold no Chinese', async () => {
+    const { gameText, cardLine, categoryText, countText, countWordZh } = await import('../src/core/catalog');
+    for (const game of catalog) {
+      for (const value of [game.zh.title, game.zh.description, game.zh.instructions, game.zh.mechanic, ...game.zh.traits]) expect(value, game.slug).toMatch(HAN);
+      expect(game.zh.traits, game.slug).toHaveLength(2);
+      for (const value of [game.title, game.description, game.instructions, game.mechanic, ...game.traits]) expect(value, game.slug).not.toMatch(HAN);
+      expect(gameText(game, 'zh')).toBe(game.zh);
+      expect(gameText(game, 'en').title).toBe(game.title);
+      expect(cardLine(game, 'zh'), game.slug).toMatch(HAN);
+      expect(cardLine(game, 'en'), game.slug).not.toMatch(HAN);
+    }
+    expect(new Set(catalog.map((game) => game.zh.title)).size).toBe(catalog.length);
+    for (const category of Object.keys(categoryInfo) as (keyof typeof categoryInfo)[]) {
+      expect(categoryText(category, 'zh').label).toMatch(HAN);
+      expect(categoryText(category, 'zh').promise).toMatch(HAN);
+      expect(categoryText(category, 'en')).toBe(categoryInfo[category]);
+    }
+    expect([0, 2, 9, 10, 11, 18, 20, 21, 36, 40, 99, 100].map(countWordZh)).toEqual(['零', '二', '九', '十', '十一', '十八', '二十', '二十一', '三十六', '四十', '九十九', '100']);
+    expect(countText(18, 'en')).toBe('Eighteen');
+    expect(countText(18, 'zh')).toBe('十八');
+  });
+  it('uses the names the games call themselves in Chinese', () => {
+    const zh = (slug: string) => findGame(slug)?.zh.title;
+    expect(['plus-pals', 'shove-pond', 'tide-bell', 'pebble-putt', 'lantern-works', 'ant-raid', 'frost-glide', 'midnight-kitchen', 'pad-pals', 'tank-clash', 'tank-brawl-opus', 'pelican-bike'].map(zh))
+      .toEqual(['加加团', '荷塘推推蛙', '潮汐铃', '石子推杆', '灯笼工坊', '蚂蚁进攻', '冰湖灯灵', '深夜厨房', '手柄小伙伴', '双人坦克大战', '坦克大乱斗', '鹈鹕骑行记']);
+  });
+});

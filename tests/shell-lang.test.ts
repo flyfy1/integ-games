@@ -318,6 +318,14 @@ describe('the rest of what the shell can say, in Chinese', () => {
     expect(sharePayload({ slug: 'plus-pals', title: '加加团' }, { language: 'zh' })).toMatchObject({ title: '加加团 · Integ Games', text: '来玩 加加团，浏览器里直接开，陪我来一局：' });
     expect(sharePayload({ slug: 'plus-pals', title: 'Plus Pals' }, { language: 'en' }).text).toBe('Plus Pals, free in the browser. One round with me?');
   });
+  it('a shared result names the game as the page does, in both languages', async () => {
+    const { RESULT_FLAVOURS } = await import('../src/games/_shared/resultLine');
+    const { findGame } = await import('../src/core/catalog');
+    for (const [slug, flavour] of Object.entries(RESULT_FLAVOURS)) {
+      const game = findGame(slug)!;
+      expect(flavour.name, slug).toEqual([game.title, game.zh.title]);
+    }
+  });
   it('split-screen Two players: the button and the lobby', async () => {
     await boot({ lang: 'zh', path: '/play/merge-2048/' });
     expect(text('[data-versus-label]')).toBe('双人对战');
