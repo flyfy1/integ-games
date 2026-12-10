@@ -52,7 +52,9 @@ export type DailyRecord = {
 
 const EMPTY: DailyRecord = { lastKey: null, streak: 0, bestStreak: 0, played: 0, scores: {} };
 
-function storageKey(mode: string): string { return mode ? `daily-${mode}` : 'daily'; }
+/** The storage key a daily record lives under: 'daily', or 'daily-<mode>'. */
+export function dailyStorageKey(mode = ''): string { return mode ? `daily-${mode}` : 'daily'; }
+const storageKey = dailyStorageKey;
 
 export function readDaily(storage: GameStorage, mode = ''): DailyRecord {
   const raw = storage.get<Partial<DailyRecord> | null>(storageKey(mode), null);

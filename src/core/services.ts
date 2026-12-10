@@ -1,10 +1,16 @@
 import type { GameServices, GameSound, GameStorage } from './game-types';
 import { trackEvent } from '../analytics';
+import { ProgressStore } from './progress-sync';
 
 const VERSION = 'v1';
 const keyFor = (scope: string, key: string) => `integ-games:${VERSION}:${scope}:${key}`;
 
+/** The store every game's saves go through: values stay where they always were, each write also gets a stamp. */
+export const progressStore = new ProgressStore();
+
 export function storageFor(scope: string): GameStorage {
+  // A game's own storage: same keys and values, plus what account progress needs (src/core/progress-sync.ts).
+  if (scope.startsWith('game:')) return progressStore.gameStorage(scope.slice('game:'.length));
   return {
     get<T>(key: string, fallback: T): T {
       try {
@@ -52,7 +58,7 @@ class Sound implements GameSound {
 }
 
 export type ShellServices = {
-  createGameServices(slug: string, callbacks: { score(score: number): void; complete(progress?: number): void; end?: GameServices['reportEnd'] }): GameServices;
+  createGameServices(slug: string, callbacks: { score(score: number): void; complete(progress?: number): void; end?: GameServices['reportEnd']; reset?(): void }): GameServices;
   getMuted(): boolean;
   setMuted(value: boolean): void;
   stopActiveSound(): void;
@@ -81,6 +87,7 @@ export function createShellServices(): ShellServices {
         },
         reportComplete: callbacks.complete,
         reportEnd: callbacks.end,
+        resetProgress: callbacks.reset,
         track(name, params) { trackEvent(name, { ...params, slug }); },
         isReducedMotion: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
       };

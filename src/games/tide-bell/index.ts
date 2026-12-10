@@ -3,12 +3,14 @@ import { dailyKey, dailySeed, playedToday, readDaily, recordDaily } from '../_sh
 import { resultLine, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
 import { createAudio } from './audio';
 import type { Generated } from './generate';
-import { createI18n, defaultLang, isLang, type I18n, type Lang } from './i18n';
+import { createI18n, defaultLang, type I18n } from './i18n';
 import { iconSvg } from './icons';
 import { CHAPTERS, LEVELS, levelById, nextLevelId, type Icon, type LevelDef } from './levels';
 import { createRenderer } from './render';
 import { DIRS, DXY, initialState, neighbour, parseBoard, step, type Board, type Dir, type MoveEvent, type State } from './rules';
 import { analyze, distanceOf, hintFrom, type Analysis } from './solver';
+import progressAdapter from './progress-adapter';
+import { SAVE_KEY, readSave, resumeLevel, type Save } from './save';
 import { STYLES } from './styles';
 
 /**
@@ -16,14 +18,7 @@ import { STYLES } from './styles';
  * stuck check in solver.ts, the picture in render.ts and the sound in audio.ts. Every move is applied to the sim at
  * once and the renderer catches up, so a buffered key or a fast swipe never waits for an animation.
  */
-type Save = { v: 1; best: Record<string, number>; ghosts: string[]; last?: string; lang?: Lang };
-const SAVE_KEY = 'save';
-function loadSave(services: GameServices): Save {
-  const raw = services.storage.get<Partial<Save> | null>(SAVE_KEY, null);
-  const best: Record<string, number> = {};
-  if (raw && typeof raw.best === 'object' && raw.best) for (const [k, v] of Object.entries(raw.best)) if (typeof v === 'number' && levelById(k)) best[k] = v;
-  return { v: 1, best, ghosts: Array.isArray(raw?.ghosts) ? raw!.ghosts.filter(g => typeof g === 'string') : [], last: typeof raw?.last === 'string' && levelById(raw.last) ? raw.last : undefined, lang: isLang(raw?.lang) ? raw!.lang : undefined };
-}
+const loadSave = (services: GameServices): Save => readSave(services.storage);
 
 type Play = {
   level: LevelDef; board: Board; state: State; start: State;
@@ -66,6 +61,7 @@ export const tideBell: GameModule = {
     instructions: 'Walk to the flag. Step on a bell to flip the tide: sand is dry at low tide and water at high tide. Push driftwood into water to make a bridge; it drifts until it bumps something. Swipe or tap a tile to move. Keys: arrows or WASD move, Z undo, R reset, H hint, L levels.',
     accent: '#5ec8de', mechanic: 'Ring the tide to turn logs into bridges'
   },
+  progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save = loadSave(services);
     let i18n: I18n = createI18n(save.lang ?? defaultLang());
@@ -461,8 +457,7 @@ export const tideBell: GameModule = {
       solution: () => play?.level.solution
     };
 
-    const first = LEVELS.find(l => save.best[l.id] === undefined);
-    startLevel(levelById(save.last ?? '') && save.best[save.last!] === undefined ? levelById(save.last!)! : first ?? LEVELS[0]);
+    startLevel(resumeLevel(save));
     audio.ambience(true);
     startLoop();
     dailyTimer = setTimeout(() => { if (!cachedDaily() && typeof Worker !== 'undefined') drawDaily(); }, 2500);

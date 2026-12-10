@@ -1,3 +1,4 @@
+import progressAdapter from './progress-adapter';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { dailyKey, dailyRandom, playedToday, readDaily, recordDaily } from '../_shared/daily';
 import { resultLine, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
@@ -65,6 +66,7 @@ export const plusPals: GameModule = {
     instructions: "Drag one pal onto another to add them up, then drag a pal with the right number into the monster's mouth (or tap one, then the other). Undo is free and there is no timer. The lightbulb shows the next move. The small gear opens the parent corner: difficulty, voice, dots and language.",
     accent: '#ff8fab', mechanic: 'Add number pals to feed the monsters'
   },
+  progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save: Save = loadSave(services);
     let i18n: I18n = createI18n(save.lang ?? defaultLang());
@@ -645,7 +647,7 @@ export const plusPals: GameModule = {
         case 'dots': save.dots = el.dataset.value === 'on'; persist(); applySettings(); showParent(); break;
         case 'lang': if (el.dataset.value === 'zh' || el.dataset.value === 'en') { save.lang = el.dataset.value; persist(); i18n = createI18n(save.lang); applySettings(); showParent(); } break;
         case 'reset': showResetConfirm(); break;
-        case 'reset-yes': { const keep = { lang: save.lang, tier: save.tier, voice: save.voice, dots: save.dots }; save = { ...emptySave(), ...keep }; persist(); services.storage.remove('daily'); showParent(); break; }
+        case 'reset-yes': { services.resetProgress?.(); const keep = { lang: save.lang, tier: save.tier, voice: save.voice, dots: save.dots }; save = { ...emptySave(), ...keep }; persist(); services.storage.remove('daily'); showParent(); break; }
         default: return;
       }
       audio.cue('tap');

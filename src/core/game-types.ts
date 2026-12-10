@@ -1,3 +1,5 @@
+import type { ProgressRecord } from './progress';
+
 /** Shared, intentionally small boundary between the arcade shell and games. */
 /** Internal game-module grouping retained for backwards-compatible game metadata. */
 export type GameModuleCategory = 'puzzle' | 'arcade' | 'action' | 'cards-logic';
@@ -48,6 +50,31 @@ export type GameServices = {
   isReducedMotion: boolean;
   /** Analytics event (production only; params are numbers or short enums, never free text). */
   track?(name: string, params: Record<string, number | string>): void;
+  /**
+   * The game's own "reset progress": call it first, then clear the game's own keys. It starts a new epoch for
+   * this game (docs/PROGRESS_SYNC.md), drops its records and its "continue" point, so the reset reaches the
+   * player's other devices instead of being undone by them.
+   */
+  resetProgress?(): void;
+};
+
+/**
+ * How a level game shows its levels to the account (docs/PROGRESS_SYNC.md, how-to in docs/PROGRESS_ADAPTERS.md).
+ * It lives in `src/games/<slug>/progress-adapter.ts` (default export) so the shell can load it without the game.
+ */
+export type ProgressAdapter = {
+  /** Read the game's own save (through the storage it is given) and list its units. Pure, no side effects. */
+  toRecords(storage: GameStorage): ProgressRecord[];
+  /** Raise the game's own save so it includes these (already merged) records: unlock what they clear, keep the
+   *  better stars/bests. Must never lower anything in the save. Runs before mount. */
+  absorb(storage: GameStorage, records: readonly ProgressRecord[]): void;
+  /** The unit "continue" should open, read from the save (for example the last level played). */
+  resumeUnit?(storage: GameStorage): string | undefined;
+  /** Keys in this game's storage that must not be synced. */
+  deviceKeys?: readonly string[];
+  /** Keys that hold level progress, i.e. what toRecords/absorb cover. On a merge the per-key newest-wins result
+   *  is written first, then `absorb` raises it, so a stale copy of such a key can never lower progress. */
+  progressKeys?: readonly string[];
 };
 
 export type GameController = {
@@ -60,6 +87,8 @@ export type GameController = {
 export type GameModule = {
   meta: GameMeta;
   mount(host: HTMLElement, services: GameServices): GameController;
+  /** Level games: the adapter from the game's `progress-adapter.ts`. */
+  progress?: ProgressAdapter;
 };
 
 export type GameModuleLoader = () => Promise<{ default: GameModule }>;
