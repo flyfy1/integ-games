@@ -482,41 +482,42 @@ export const CHUNKS: Record<string, Chunk> = {
 
 /** A chase finale: a pursuer that sweeps right at a steady speed and wipes you out if it catches up. */
 export type Chase = { kind: 'wave' | 'gull'; speed: number };
-export type Level = { name: string; nameEn: string; theme: number; par: number; seq: string[]; chase?: Chase };
+export type Level = { id: string; name: string; nameEn: string; theme: number; par: number; seq: string[]; chase?: Chase };
 
 /**
- * Stages by id. Ids are what saves are keyed on, so the first four (the original stages) never move; new stages are
- * appended and the play order lives in COASTS. Each stage holds exactly three stars. A checkpoint is inserted after
+ * Stages by id (the position here). Ids are what saves are keyed on, so the first four (the original stages) never move; new stages are
+ * appended and the play order lives in COASTS. `id` is the stage's name in the player's account (progress-adapter.ts):
+ * it stays with the stage for good, whatever happens to its title, its position or its coast. Each stage holds exactly three stars. A checkpoint is inserted after
  * every fourth chunk.
  */
 export const LEVELS: Level[] = [
-  { name: '晨光海滩', nameEn: 'Dawn Beach', theme: 0, par: 40,
+  { id: 'dawn-beach', name: '晨光海滩', nameEn: 'Dawn Beach', theme: 0, par: 40,
     seq: ['fishline', 'crates', 'starhop', 'crab', 'gap3', 'urchins', 'stargap', 'step', 'crabplank', 'planks', 'cratestar', 'fishline'] },
-  { name: '落日悬崖', nameEn: 'Sunset Cliffs', theme: 1, par: 48,
+  { id: 'sunset-cliffs', name: '落日悬崖', nameEn: 'Sunset Cliffs', theme: 1, par: 48,
     seq: ['crab', 'gap3', 'springwall', 'gull', 'crumble', 'pier', 'jellygap', 'urchins', 'cratestar', 'ferry', 'crabplank', 'gullstar', 'planks', 'step'] },
-  { name: '月夜港湾', nameEn: 'Moonlit Bay', theme: 2, par: 58,
+  { id: 'moonlit-bay', name: '月夜港湾', nameEn: 'Moonlit Bay', theme: 2, par: 58,
     seq: ['gull', 'urchinplanks', 'gap9', 'liftstar', 'crumblejelly', 'gullcrabgap', 'springurchin', 'jellygap', 'ferry', 'springwall', 'crumble', 'gauntlet', 'pier', 'lift', 'gap3', 'crabplank'] },
-  { name: '风暴灯塔', nameEn: 'Stormlight Reef', theme: 3, par: 70,
+  { id: 'stormlight-reef', name: '风暴灯塔', nameEn: 'Stormlight Reef', theme: 3, par: 70,
     seq: ['gauntlet', 'jellybridge', 'crumblestairs', 'gullcrabgap', 'ferrygull', 'urchinplanks', 'liftstar', 'gap9', 'crumblejelly', 'springurchin', 'jellybridge', 'gull', 'ferry', 'crumble', 'lift', 'gauntlet', 'planks', 'jellygap'] },
   // Coast 1 · Dawn: updraft vents. Introduced safely, developed into walls and gaps, then chased by a wave.
-  { name: '微风沙丘', nameEn: 'Breezy Dunes', theme: 0, par: 41,
+  { id: 'breezy-dunes', name: '微风沙丘', nameEn: 'Breezy Dunes', theme: 0, par: 41,
     seq: ['fishline', 'ventup', 'crates', 'ventwall', 'crab', 'starhop', 'ventgap', 'urchins', 'ventisles', 'crabplank', 'ventstar', 'fishline'] },
-  { name: '追浪', nameEn: 'Rolling Tide', theme: 0, par: 42, chase: { kind: 'wave', speed: 215 },
+  { id: 'rolling-tide', name: '追浪', nameEn: 'Rolling Tide', theme: 0, par: 42, chase: { kind: 'wave', speed: 215 },
     seq: ['fishline', 'ventup', 'gap3', 'crab', 'ventgap', 'stargap', 'ventwall', 'planks', 'ventisles', 'urchins', 'ventcrab', 'starhop'] },
   // Coast 2 · Sunset: rickety piers that collapse plank by plank once touched.
-  { name: '摇晃码头', nameEn: 'Rickety Wharf', theme: 1, par: 49,
+  { id: 'rickety-wharf', name: '摇晃码头', nameEn: 'Rickety Wharf', theme: 1, par: 49,
     seq: ['fishline', 'pierintro', 'crab', 'pierrun', 'cratestar', 'pierstairs', 'gull', 'piergull', 'urchins', 'pierlong', 'jellygap', 'pierdeck', 'fishline'] },
-  { name: '海鸥劫鱼', nameEn: 'Gull Raid', theme: 1, par: 46, chase: { kind: 'gull', speed: 225 },
+  { id: 'gull-raid', name: '海鸥劫鱼', nameEn: 'Gull Raid', theme: 1, par: 46, chase: { kind: 'gull', speed: 225 },
     seq: ['fishline', 'pierrun', 'crab', 'pierstairs', 'stargap', 'pierlong', 'gap3', 'piergull', 'crumble', 'pierrun', 'jellygap', 'pierdeck'] },
   // Coast 3 · Moonlit: tide pools that fill and drain on a steady beat.
-  { name: '潮池阶地', nameEn: 'Tidepool Terraces', theme: 2, par: 48,
+  { id: 'tidepool-terraces', name: '潮池阶地', nameEn: 'Tidepool Terraces', theme: 2, par: 48,
     seq: ['fishline', 'poolintro', 'crab', 'poolfloor', 'starhop', 'poollog', 'gap3', 'poolpair', 'urchins', 'poolcrab', 'jellygap', 'poolstar', 'fishline'] },
-  { name: '大潮', nameEn: 'Spring Tide', theme: 2, par: 45, chase: { kind: 'wave', speed: 230 },
+  { id: 'spring-tide', name: '大潮', nameEn: 'Spring Tide', theme: 2, par: 45, chase: { kind: 'wave', speed: 230 },
     seq: ['fishline', 'poolintro', 'gap3', 'poolfloor', 'pierrun', 'poollog', 'stargap', 'poolcrab', 'ventup', 'poolpair', 'crabplank', 'poolstar'] },
   // Coast 4 · Storm: gust lanes that blow on a beat, helping or holding you back.
-  { name: '狂风岬', nameEn: 'Gale Point', theme: 3, par: 56,
+  { id: 'gale-point', name: '狂风岬', nameEn: 'Gale Point', theme: 3, par: 56,
     seq: ['fishline', 'gustintro', 'crab', 'gusthead', 'cratestar', 'gustgap', 'urchins', 'gustcrab', 'jellybridge', 'guststar', 'gullcrabgap', 'gustpier', 'liftstar', 'fishline'] },
-  { name: '最后的海鸥', nameEn: 'The Last Gull', theme: 3, par: 47, chase: { kind: 'gull', speed: 240 },
+  { id: 'the-last-gull', name: '最后的海鸥', nameEn: 'The Last Gull', theme: 3, par: 47, chase: { kind: 'gull', speed: 240 },
     seq: ['fishline', 'gustintro', 'gusthead', 'pierrun', 'stargap', 'gustgap', 'poolfloor', 'gustcrab', 'ventisles', 'gustpier', 'urchinplanks', 'guststar'] }
 ];
 

@@ -1,5 +1,7 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createPelicanAudio } from './audio';
+import progressAdapter from './progress-adapter';
+import { HISCORE_KEY, LEGACY_KEY, legacyFrom, readBook, readHiScore, readLegacy, resumeStage, stageOpen, STAGES_KEY, STORM_KEY, stormOpen as stormOpenIn } from './save';
 import { cycle, item, nextUnlock, sanitizeLook, SLOTS, starTotal } from './cosmetics';
 import type { Look } from './cosmetics';
 import { decode, encode, ghostKey, newRecorder, poseAt, record, stageHash } from './ghost';
@@ -14,18 +16,7 @@ import type { Particle, Popup } from './types';
 
 const ACCENT = '#ff9f1c';
 
-/**
- * A stage is open once it has been ridden, or the stage before it in play order has. For a save that already had
- * progress on the original four stages before the coasts arrived (`legacy`), those four also keep opening along the
- * old straight 1-2-3-4 chain, so nobody loses a stage they could play before.
- */
-export function stageOpen(id: number, bests: readonly (StageBest | null | undefined)[], legacy = false): boolean {
-  if (bests[id]) return true;
-  const pos = ORDER.indexOf(id);
-  if (pos === 0) return true;
-  if (pos > 0 && bests[ORDER[pos - 1]]) return true;
-  return legacy && id > 0 && id <= 3 && !!bests[id - 1];
-}
+export { stageOpen };
 /** The next stage on the same coast, or -1 after its finale. */
 export function nextInCoast(id: number): number {
   const st = COASTS[coastOf(id)]?.stages ?? [];
@@ -52,6 +43,7 @@ export const pelicanBike: GameModule = {
     accent: ACCENT,
     mechanic: 'Pedal, flap jump, glide and dash'
   },
+  progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     const isZh = zh();
     const inVersus = !!host.closest?.('[data-versus-seat]');
@@ -152,26 +144,20 @@ export const pelicanBike: GameModule = {
     layout();
 
     // ---- Progress ----
-    let hiScore = services.storage.get<number>('hiscore', 0);
-    const loadBests = (key: string): (StageBest | null)[] => {
-      const stored = services.storage.get<(StageBest | null)[]>(key, []);
-      return LEVELS.map((_l, i) => {
-        const b = Array.isArray(stored) ? stored[i] : null;
-        return b && typeof b.time === 'number' ? b : null;
-      });
-    };
-    // Normal and storm bests are kept apart ('stages' is the original key, by stage id).
-    const bests = loadBests('stages');
-    const stormBests = loadBests('storm');
-    // Decided once, the first time this version loads: did the save already have progress on the original stages?
-    let legacy = services.storage.get<boolean | null>('legacyChain', null);
-    if (typeof legacy !== 'boolean') { legacy = bests.slice(0, 4).some(Boolean); services.storage.set('legacyChain', legacy); }
+    let hiScore = readHiScore(services.storage);
+    // Normal and storm bests are kept apart ('stages' is the original key, by stage id). Read here, at mount: an
+    // account sync may have raised them since the page loaded.
+    const bests = readBook(services.storage, STAGES_KEY);
+    const stormBests = readBook(services.storage, STORM_KEY);
+    // Decided once per device, the first time this version loads: did the save already have progress on the original stages?
+    let legacy = readLegacy(services.storage);
+    if (legacy === null) { legacy = legacyFrom(bests); services.storage.set(LEGACY_KEY, legacy); }
     const legacyChain = legacy;
     const isOpen = (id: number) => stageOpen(id, bests, legacyChain);
     const coastOpen = (ci: number) => isOpen(COASTS[ci].stages[0]);
-    const firstFresh = () => ORDER.find((id) => isOpen(id) && !bests[id]) ?? ORDER.filter(isOpen).pop() ?? 0;
+    const firstFresh = () => resumeStage(bests, legacyChain);
     /** A coast's storm remixes open together once all three of its stages are cleared. */
-    const stormOpen = (id: number) => (COASTS[coastOf(id)]?.stages ?? []).every((k) => !!bests[k]);
+    const stormOpen = (id: number) => stormOpenIn(id, bests);
     let storm = false;
     // Cosmetics: earned with stars, chosen in the wardrobe, saved under 'look'.
     const stars = () => starTotal(bests, stormBests);
@@ -199,6 +185,12 @@ export const pelicanBike: GameModule = {
     // Ghost of the best ride on this stage (and mode), and the recorder for the current ride.
     let ghost: GhostTrack | null = null, rec = newRecorder(), ghostHash = '', splitIdx = 0, ghostDelta: number | null = null;
     let reported = 0;
+    // Read-only view for tests: the same objects the title screen is drawn from.
+    (root as unknown as { __pelican: unknown }).__pelican = {
+      get state() { return state; }, get sel() { return sel; }, get sim() { return sim; }, get storm() { return storm; },
+      get stars() { return stars(); }, get hiScore() { return hiScore; }, bests, stormBests, legacyChain,
+      open: (id: number) => isOpen(id), stormOpen: (id: number) => stormOpen(id)
+    };
 
     function shake(mag: number, dur: number) { if (services.isReducedMotion) return; shakeM = Math.max(shakeM, mag); shakeT = Math.max(shakeT, dur); }
     function addPopup(x: number, y: number, txt: string, col = '#fff', sz = 18) { popups.push({ x, y, vy: -55, txt, col, sz, t: 0, d: 0.9 }); }
@@ -258,14 +250,15 @@ export const pelicanBike: GameModule = {
       const merged = mergeBest(prev, run);
       const newBest = !!prev && (run.time < prev.time || (merged.medals !== prev.medals));
       book[sim.lv] = merged;
-      services.storage.set(sim.storm ? 'storm' : 'stages', book);
+      services.storage.set(sim.storm ? STORM_KEY : STAGES_KEY, book);
       record(rec, sim.time, { ...sim.P, ground: sim.P.ground });
       if (!prev || sim.time < prev.time) services.storage.set(ghostKey(sim.lv, sim.storm), encode(rec, ghostHash, sim.time));
       ghostDelta = ghost ? Math.round((sim.time - ghost.time) * 10) / 10 : null;
       result = { medals, newBest, timeBonus: sim.timeBonus, ghostDelta };
       state = 'levelclear'; stateT = 0;
       releaseAll();
-      services.reportComplete(ORDER.indexOf(sim.lv) + 1);
+      // How much of the game is cleared; exactly 1 (the shell's "whole game complete") only when every stage is.
+      services.reportComplete(bests.filter(Boolean).length / LEVELS.length);
     }
 
     function onEvent(e: SimEvent) {
@@ -574,7 +567,7 @@ export const pelicanBike: GameModule = {
         if (sim.score !== reported) {
           reported = sim.score;
           services.reportScore(sim.score);
-          if (sim.score > hiScore) { hiScore = sim.score; services.storage.set('hiscore', hiScore); }
+          if (sim.score > hiScore) { hiScore = sim.score; services.storage.set(HISCORE_KEY, hiScore); }
         }
       }
 
