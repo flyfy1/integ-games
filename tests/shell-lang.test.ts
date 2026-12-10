@@ -43,7 +43,9 @@ function strings(root: ParentNode): string[] {
   return found;
 }
 const englishLeftovers = (root: ParentNode) => [...new Set(strings(root).filter((text) => LATIN.test(text) && !HAN.test(text) && !ALLOWED_IN_ZH.has(text)))];
-const chineseLeftovers = (root: ParentNode) => [...new Set(strings(root).filter((text) => HAN.test(text) && text !== '中文'))];
+/** English text that quotes Chinese on purpose: the Keep Cool fan toy shows the characters 莫生 when half open. */
+const ALLOWED_IN_EN = new Set(['中文', "Fan away the relatives' questions. Half open says 莫生"]);
+const chineseLeftovers = (root: ParentNode) => [...new Set(strings(root).filter((text) => HAN.test(text) && !ALLOWED_IN_EN.has(text)))];
 
 const flush = async (turns = 12) => { for (let i = 0; i < turns; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
 const app = () => document.querySelector<HTMLElement>('#app')!;
@@ -120,7 +122,7 @@ describe('the page in English (the default for a browser that is not Chinese)', 
     expect(text('[data-game-card] .card-mechanic')).toBe('Friendship-tested. Results vary.');
     expect(text('[data-empty] h3')).toBe('Nothing by that name.');
     expect(text('.leaderboard li')).toContain('3 games');
-    expect(text('#toy-strip-title')).toBe('Stress-relief toys');
+    expect(text('#toys-title')).toBe('Stress-relief toys');
     expect(app().querySelectorAll('.toy-link')).toHaveLength(36);
     expect(app().querySelector('[data-action=login]')?.getAttribute('aria-label')).toBe('Log in');
     expect(app().querySelector('[data-action=mute]')?.getAttribute('aria-label')).toBe('Mute sound');

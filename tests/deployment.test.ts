@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { toys } from '../src/core/toys';
 
 const root = process.cwd();
 const read = (file: string) => readFileSync(resolve(root, file), 'utf8');
@@ -24,6 +25,16 @@ describe('static deployment assets', () => {
     expect(read('package.json')).toContain('node scripts/generate-share-pages.mjs dist');
   });
 
+  it('lists every stress-relief toy in the Toys / 小玩具 section and the crawlable fallback (moved off the integ.life home 2026-12-10)', () => {
+    const all = ['boom', 'cart', 'charge', 'chop', 'clack', 'crunch', 'fan', 'fog', 'hop', 'kick', 'knock', 'knot', 'pack', 'pan', 'peel', 'pop', 'pour', 'purr', 'roll', 'scoop', 'scratch', 'silk', 'skip', 'smash', 'sneak', 'snip', 'split', 'squish', 'stack', 'stamp', 'sweep', 'thread', 'twirl', 'void', 'yoink', 'zip'];
+    expect(toys.map(([host]) => host).sort()).toEqual(all);
+    for (const [host, en, zh, enLine, zhLine] of toys) for (const text of [host, en, zh, enLine, zhLine]) expect(text.trim(), host).not.toBe('');
+    const index = read('index.html');
+    expect(index).toContain('<nav id="toys"');
+    for (const host of all) expect(index).toContain(`<a href="https://${host}.integ.life/">`);
+    expect(read('src/main.ts')).toContain('id="toys"');
+  });
+
   it('defines complete default social preview metadata', () => {
     const index = read('index.html');
     for (const metadata of ['rel="canonical"', 'property="og:title"', 'property="og:description"', 'property="og:image"', 'name="twitter:card"', 'name="twitter:image"']) expect(index).toContain(metadata);
@@ -31,7 +42,6 @@ describe('static deployment assets', () => {
 
   it('loads the shared comments component for each game', () => {
     expect(read('index.html')).toContain('https://discuss.integ.life/sdk/v1/comments.js');
-    for (const toy of ['charge', 'void', 'smash', 'pop', 'knock', 'purr', 'squish', 'scratch', 'peel', 'twirl', 'yoink', 'silk', 'crunch', 'pour', 'scoop', 'boom', 'zip', 'stamp']) expect(read('index.html')).toContain(`<a href="https://${toy}.integ.life/">`);
     expect(read('src/main.ts')).toContain('project-key="pk_games_web_v1_7b4e1a"');
     expect(read('src/main.ts')).toContain('resource="game:${game.slug}"');
   });

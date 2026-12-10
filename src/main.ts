@@ -8,13 +8,13 @@ import { createGamepadBridge, type BridgeProfile, type GamepadBridge } from './g
 import { isVersusGame, wrapVersus } from './games/_shared/versus';
 import { connectGamepadOnce, createGamepadPanel, gamepadSummary, type GamepadPanel } from './games/_shared/gamepad-panel';
 import { isSiteLang, onSiteLangChange, setSiteLang, siteLang, syncDocumentLang, tr } from './core/site-lang';
-import { toys } from './home-toys';
 import './styles/app.css';
 import '@integ-life/ui/static';
 import '@integ-life/ui/styles.css';
 import './styles/shared-layout.css';
 import { gameComplete, gameStart, startAnalytics } from './analytics';
 import { mountHomePond } from './home-pond';
+import { toys } from './core/toys';
 import { attemptShare, copyLink, reportShare, sharePayload, showsStageShare, siteOrigin, stageSharePlace } from './share';
 
 const root = document.querySelector<HTMLElement>('#app');
@@ -145,9 +145,6 @@ function layout(content: string): string {
 function muteLabel(): string { return shell.getMuted() ? tr('Enable sound', '打开声音') : tr('Mute sound', '静音'); }
 /** The sign-in service reports a failure as a short code or English sentence: the page says it in the site language and keeps the detail. */
 function loginErrorText(error: string): string { return tr(`Could not log in: ${error}`, `登录没有成功（${error}）`); }
-function toyLink([host, name, line, nameZh, lineZh]: (typeof toys)[number]): string {
-  return `<a class="toy-link" href="https://${host}.integ.life/" rel="noopener"><img src="https://${host}.integ.life/icon-192.png" alt="" width="40" height="40" loading="lazy" decoding="async"><span><strong>${escapeHTML(tr(name, nameZh))}</strong><small>${escapeHTML(tr(line, lineZh))}</small></span></a>`;
-}
 const allGamesLabel = () => tr('All games', '全部游戏');
 
 function home(): string {
@@ -162,8 +159,14 @@ function home(): string {
     <section class="hero"><div class="hero-text"><p class="eyebrow">${tr('Small games, properly made', '小游戏，认真做')}</p><h1>${tr('Pick a bright little<br><em>world</em> to enter.', '挑一个明亮的<br>小<em>世界</em>，走进去。')}</h1><p class="hero-copy">${tr(`${count} small games. Each one explains itself in ten seconds, or your money back. They are free.`, `${count}个小游戏。每一个十秒钟就能看懂，看不懂包退。反正不要钱。`)}</p></div><a class="hero-pond" href="${href(`play/${featured.slug}/`)}" data-route aria-label="${tr(`Play ${featuredTitle}`, `玩${featuredTitle}`)}" data-hero-pond><canvas aria-hidden="true"></canvas></a><div class="hero-cta"><a class="primary-button" href="${href(`play/${featured.slug}/`)}" data-route>${tr(`Play ${featuredTitle}`, `玩${featuredTitle}`)} <span>→</span></a></div></section>
     ${continueRow()}
     <section class="section"><div class="section-heading"><div><p class="eyebrow">${tr('The arcade', '游戏厅')}</p><h2 data-category-heading>${heading.label}</h2><p class="category-promise${category ? '' : ' is-all'}" data-category-promise>${heading.promise}</p></div><label class="search"><span>⌕</span><input type="search" data-search placeholder="${searchLabel(heading.label, true)}" aria-label="${searchLabel(heading.label, false)}" /></label></div><div class="filters" role="group" aria-label="${tr('Filter games', '筛选游戏')}"><button class="filter${category ? '' : ' is-active'}" data-filter="all" aria-pressed="${!category}">${tr('All', '全部')} <span>${arcade.length}</span></button>${Object.keys(categoryInfo).map((key) => { const categoryKey = key as GameCategory, info = categoryText(categoryKey); return `<button class="filter${category === categoryKey ? ' is-active' : ''}" data-filter="${categoryKey}" aria-pressed="${category === categoryKey}">${info.label} <span>${gamesInCategory(categoryKey).length}</span></button>`; }).join('')}</div><p class="results-status${category ? '' : ' is-all'}" data-results aria-live="polite">${resultMessage(visibleGames.length, heading.label)}</p><div class="games-grid" data-grid>${visibleGames.map(card).join('')}</div><div class="empty-state" data-empty hidden><h3>${tr('Nothing by that name.', '没有叫这个名字的。')}</h3><p>${tr('The frogs looked. Try another word or another shelf.', '青蛙们都找过了。换个词，或者换个货架看看。')}</p></div></section>
-    <section class="pad-strip"><span class="pad-strip-icon" aria-hidden="true">🎮</span><div><strong>${tr('Play with a game controller', '用手柄玩')}</strong><p>${tr('Plug in any USB or Bluetooth controller and press a button. Most games work with it.', '插上任意 USB 或蓝牙手柄，按一下按键。大多数游戏都能用。')}</p></div><div class="pad-strip-actions"><button class="primary-button" data-action="gamepad-home">${tr('Connect controller', '连接手柄')}</button><a class="secondary-button" href="${href('play/pad-pals/')}" data-route>${tr('Learn with Pad Pals', '跟“手柄小伙伴”学一学')}</a></div><p class="pad-strip-status" data-pad-home-status role="status"></p></section><section class="toy-strip" aria-labelledby="toy-strip-title"><div><strong id="toy-strip-title">${tr('Stress-relief toys', '解压小玩具')}</strong><p>${tr(`${countText(toys.length)} tiny toys on their own sites. No sign-in, no scores, just release.`, `${countText(toys.length)}个小玩具，各有各的网站。不用登录，不计分，只管解压。`)} <a href="https://lab.integ.life/?from=games" rel="noopener">${tr('Lab: new experiments →', '实验室：新的小实验 →')}</a></p></div><nav class="toy-links" aria-label="${tr('Stress-relief toys', '解压小玩具')}">${toys.map(toyLink).join('')}</nav></section>
+    <section class="pad-strip"><span class="pad-strip-icon" aria-hidden="true">🎮</span><div><strong>${tr('Play with a game controller', '用手柄玩')}</strong><p>${tr('Plug in any USB or Bluetooth controller and press a button. Most games work with it.', '插上任意 USB 或蓝牙手柄，按一下按键。大多数游戏都能用。')}</p></div><div class="pad-strip-actions"><button class="primary-button" data-action="gamepad-home">${tr('Connect controller', '连接手柄')}</button><a class="secondary-button" href="${href('play/pad-pals/')}" data-route>${tr('Learn with Pad Pals', '跟“手柄小伙伴”学一学')}</a></div><p class="pad-strip-status" data-pad-home-status role="status"></p></section>${toySection()}
     <section class="section leaderboard-section"><div class="section-heading"><div><p class="eyebrow">${tr('Across the arcade', '整个游戏厅')}</p><h2>${tr('Overall leaderboard', '总排行榜')}</h2><p class="category-promise">${tr('Each player’s best score from every game, added together.', '每位玩家在每个游戏里的最高分，加在一起。')}</p></div></div><ol class="leaderboard" data-leaderboard aria-live="polite"><li class="leaderboard-empty">${loadingStandings()}</li></ol></section>`);
+}
+
+/** Toys / 小玩具: every stress-relief toy, one card each (src/core/toys.ts). Anchor: games.integ.life/#toys (the integ.life home links it). */
+function toySection(): string {
+  const cards = toys.map(([host, en, zh, enLine, zhLine]) => `<a class="toy-link" href="https://${host}.integ.life/" rel="noopener"><img src="https://${host}.integ.life/icon-192.png" alt="" width="40" height="40" loading="lazy" decoding="async"><span><strong>${escapeHTML(tr(en, zh))}</strong><small>${escapeHTML(tr(enLine, zhLine))}</small></span></a>`).join('');
+  return `<section class="toy-strip" id="toys" aria-labelledby="toys-title"><div><p class="eyebrow">${tr('Toys', '小玩具')}</p><h2 id="toys-title">${tr('Stress-relief toys', '解压小玩具')}</h2><p>${tr(`${toys.length} tiny toys, each on its own site. No sign-in, no scores, just release.`, `${toys.length} 个一屏就能玩的小玩具，每个都有自己的网址。不用登录，不计分，玩完就走。`)} <a href="https://lab.integ.life/?from=games" rel="noopener">${tr('Lab: new experiments →', '实验室：新的小实验 →')}</a></p></div><nav class="toy-links" aria-label="${tr('Stress-relief toys', '解压小玩具')}">${cards}</nav></section>`;
 }
 
 function escapeHTML(value: string): string { return value.replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]!); }
@@ -451,7 +454,7 @@ async function render(): Promise<void> {
   const token = ++viewToken;
   syncDocumentLang();
   const current = route();
-  if (current === '/' || current === '') { applyPageMetadata(); appRoot.innerHTML = home(); const pond = appRoot.querySelector<HTMLElement>('[data-hero-pond]'); if (pond) disposeHero = mountHomePond(pond); void hydrateLeaderboard(); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); nameUnits(); }
+  if (current === '/' || current === '') { applyPageMetadata(); appRoot.innerHTML = home(); const pond = appRoot.querySelector<HTMLElement>('[data-hero-pond]'); if (pond) disposeHero = mountHomePond(pond); void hydrateLeaderboard(); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); nameUnits(); if (location.hash === '#toys') appRoot.querySelector('#toys')?.scrollIntoView(); }
   else if (current.startsWith('/play/')) { const slug = decodeURIComponent(current.slice('/play/'.length)); applyPageMetadata(findGame(slug)); await gamePage(slug, token); }
   else { applyPageMetadata(); appRoot.innerHTML = layout(notFound()); }
   showUpdatePrompt();
