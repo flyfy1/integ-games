@@ -21,6 +21,7 @@ Useful checks:
 npm run typecheck
 npm test
 npm run test:e2e
+npm run check   # all of it: typecheck, unit tests, browser tests, build
 npm run build
 npm run test:lighthouse
 ```

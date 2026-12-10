@@ -29,10 +29,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # GitHub runs only the basics (owner's decision, 2026-12-10): types, a five-file smoke test, the build.
+      # The full unit suite and the browser tests run on the developer's machine before a push: npm run check.
       - run: npm run typecheck
-      - run: npm test
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: npm run test:smoke
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4

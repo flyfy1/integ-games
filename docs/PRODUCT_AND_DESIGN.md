@@ -105,7 +105,7 @@ type GameController = {
 - Store settings, recent games, best scores, and saves in local storage under versioned keys.
 - Use a generated service worker or equivalent PWA strategy with safe update behavior.
 - Build output must work at the custom-domain root and GitHub Pages preview paths.
-- GitHub Actions performs install, typecheck, tests, production build, and Pages deployment.
+- GitHub Actions performs install, typecheck, a five-file smoke test (`npm run test:smoke`), production build, and Pages deployment. The full unit suite and the browser tests run locally before a push: `npm run check`.
 
 ## Quality gates
 

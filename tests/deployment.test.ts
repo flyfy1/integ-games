@@ -16,9 +16,11 @@ describe('static deployment assets', () => {
     expect(read('vite.config.ts')).toContain("fallback: fileURLToPath(new URL('./404.html', import.meta.url))");
   });
 
-  it('runs all verification gates and deploys Pages from the built arcade', () => {
+  it('runs the basic gates and deploys Pages from the built arcade', () => {
     const workflow = read('.github/workflows/pages.yml');
-    for (const command of ['npm ci', 'npm run typecheck', 'npm test', 'npm run test:e2e', 'npm run build']) expect(workflow).toContain(command);
+    for (const command of ['npm ci', 'npm run typecheck', 'npm run test:smoke', 'npm run build']) expect(workflow).toContain(command);
+    // The full unit suite and the browser tests stay off GitHub (owner's decision, 2026-12-10): they run locally, npm run check.
+    for (const command of ['npm test\n', 'test:e2e', 'playwright']) expect(workflow).not.toContain(command);
     expect(workflow).toContain('actions/upload-pages-artifact@v4');
     expect(workflow).toContain('actions/deploy-pages@v4');
     expect(workflow).toContain('VITE_BASE: ${{ vars.PAGES_BASE_PATH || \'/\' }}');

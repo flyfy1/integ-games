@@ -9,6 +9,8 @@
     "build": "tsc -b && vite build && node scripts/generate-share-pages.mjs dist",
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run",
+    "test:smoke": "vitest run tests/catalog.test.ts tests/deployment.test.ts tests/shell-lang.test.ts tests/site-lang.test.ts tests/music.test.ts",
+    "check": "npm run typecheck && npm test && npm run test:e2e && npm run build",
     "test:e2e": "playwright test",
     "test:lighthouse": "lhci autorun",
     "capture:art": "node scripts/capture-game-art.mjs",
