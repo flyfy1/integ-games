@@ -37,7 +37,7 @@ describe('shared family bar host integration', () => {
     bar.setAttribute('product', 'games');
     bar.setAttribute('home-href', '/');
     document.body.append(bar);
-    expect(bar.querySelector('.il-family-bar')?.getAttribute('data-ui-version')).toBe('0.6.5');
+    expect(bar.querySelector('.il-family-bar')?.getAttribute('data-ui-version')).toBe('0.7.0');
     const wordmark = bar.querySelector<HTMLAnchorElement>('a.il-wordmark[data-il-home]')!;
     expect(wordmark.getAttribute('href')).toBe('/');
     const onHome = vi.fn((event: Event) => event.preventDefault());
