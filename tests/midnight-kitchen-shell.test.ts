@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { siteLang } from '../src/core/site-lang';
 import type { GameServices, GameStorage } from '../src/core/game-types';
 import midnightKitchen, { campaignNumber } from '../src/games/midnight-kitchen';
 import { createAudio } from '../src/games/midnight-kitchen/audio';
@@ -762,7 +763,9 @@ describe('midnight kitchen module lifecycle', () => {
     const chinese = game.root.querySelector('[data-action=play]')!.textContent;
     expect(chinese).not.toBe(english);
     expect(/[一-鿿]/.test(chinese!)).toBe(true);
-    expect(loadSave(storage).lang).toBe('zh');
+    // the game's switch sets the site language (one setting): its own saved choice is dropped
+    expect(loadSave(storage).lang).toBeNull();
+    expect(siteLang()).toBe('zh');
     game.click('[data-action=chapters]');
     expect(game.root.querySelector<HTMLButtonElement>('[data-level=c1-2]')!.disabled).toBe(false);
   });

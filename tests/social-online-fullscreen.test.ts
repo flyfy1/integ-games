@@ -17,7 +17,7 @@ describe('social, online scores, and mobile launch', () => {
   });
   it('puts the shell Share inside the immersive stage and keeps its input away from the game', () => {
     expect(main).toContain('class="immersive-share" data-stage-share data-place=');
-    expect(main).toContain('data-action="share" aria-label="Share this game"');
+    expect(main).toContain(`data-action="share" aria-label="\${tr('Share this game', '分享这个游戏')}"`);
     expect(main).toContain("[data-overlay], .immersive-exit, [data-stage-share], .stage-pause");
     expect(main).toContain('event.stopImmediatePropagation()');
     expect(main).toContain('if (immersiveStage) pauseActiveGame();');

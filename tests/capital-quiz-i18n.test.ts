@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { siteLang } from '../src/core/site-lang';
 import game from '../src/games/capital-quiz';
 import { COUNTRIES, SHAPE_COUNTRIES } from '../src/games/capital-quiz/data';
 import { EN, ZH, LANGS, capitalName, countryName, regionName, t } from '../src/games/capital-quiz/i18n';
@@ -74,7 +75,9 @@ describe('Geo Quiz language switching', () => {
     expect(host.querySelector('h2')?.textContent).toBe('Geo Quiz');
     expect(host.querySelector('.cq-mode strong')?.textContent).toBe('Guess the capital');
     pressLang(host, 'zh');
-    expect(values.get('lang')).toBe('zh');
+    // the game's switch sets the site language (one setting): nothing of its own is stored any more
+    expect(values.has('lang')).toBe(false);
+    expect(siteLang()).toBe('zh');
     expect(host.querySelector('.cq-mode strong')?.textContent).toBe('猜首都');
     expect(host.querySelector('[data-lang="zh"]')?.getAttribute('aria-pressed')).toBe('true');
     controller.destroy();

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { siteLang } from '../src/core/site-lang';
 import type { GameServices, GameStorage } from '../src/core/game-types';
 import { readDaily } from '../src/games/_shared/daily';
 import { resultLine } from '../src/games/_shared/resultLine';
@@ -595,7 +596,9 @@ describe('plus pals shell: parent corner', () => {
     expect(root.querySelector('.pp-head h2')!.textContent).toBe('家长角');
     click('[data-act=lang][data-value=en]');
     expect(root.querySelector('.pp-head h2')!.textContent).toBe('Parent corner');
-    expect((store.values.get('save') as Save).lang).toBe('en');
+    // the parent corner's toggle sets the site language (one setting): the save holds no language of its own
+    expect((store.values.get('save') as Save).lang).toBeUndefined();
+    expect(siteLang()).toBe('en');
     pp.home();
     expect(root.querySelector('.pp-logo h1')!.textContent).toBe('Plus Pals');
     expect(root.querySelector('[data-act=map] b')!.textContent).toBe('Map');

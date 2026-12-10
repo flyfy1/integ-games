@@ -35,7 +35,7 @@ describe('midnight kitchen content tables', () => {
   it('module meta matches its catalog row', () => {
     const row = catalog.find(game => game.slug === 'midnight-kitchen');
     expect(row).toBeDefined();
-    const { primaryCategory: _category, traits: _traits, recommendations: _recommendations, ...meta } = row!;
+    const { primaryCategory: _category, traits: _traits, recommendations: _recommendations, zh: _zh, ...meta } = row!;
     expect(midnightKitchen.meta).toEqual(meta);
   });
 
