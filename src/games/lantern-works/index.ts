@@ -1,12 +1,13 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
-import { dailyKey, dailySeed, readDaily, recordDaily } from '../_shared/daily';
+import { dailyKey, dailySeed, dailyStorageKey, readDaily, recordDaily } from '../_shared/daily';
 import { resultLine, shareFeedback, shareResult } from '../_shared/resultLine';
 import { createAudio } from './audio';
 import { CHAPTERS, LEVELS, NIGHT_LEVEL, levelById, nextLevelId, nightTray } from './data/levels';
 import { createI18n, defaultLang, type Key, type Lang } from './i18n';
 import { DIAL_NAMES, PARTS, PART_ORDER, dialOptions } from './parts';
+import progressAdapter from './progress-adapter';
 import { createRenderer, type Tool, type ViewState } from './render/renderer';
-import { isUnlocked, loadSave, nightUnlocked, recordWin, totalStars, writeSave, type Save } from './save';
+import { defaultSave, isUnlocked, loadSave, nextLevel, nightUnlocked, recordWin, totalStars, writeSave, type Save } from './save';
 import { DX, DY, T, applyEdit, buildOf, createSim, loadBuild, partAt, partsUsed, resetRun, run, starsOf, step, trayLeft, waitBeat, type Sim } from './sim';
 import type { Dir, Edit, LevelDef, Part, PartKind, SimEvent } from './types';
 import { dialIcon, goodIcon, partIcon } from './ui/icons';
@@ -63,6 +64,7 @@ export const lanternWorks: GameModule = {
     instructions: 'Pick a part from the tray and tap the floor to place it; drag to draw belts. Tap a machine to rotate it or change its setting, then press Run and watch: every machine plays a note on the beat. Keys: arrows move, 1-9 0 - = pick (shown on each part), Space places (hold to draw), R rotate, T setting, X remove, Z undo, Enter run, F speed.',
     accent: '#ffb347', mechanic: 'Build conveyor factories that fill orders'
   },
+  progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save: Save = loadSave(services.storage);
     let i18n = createI18n(save.lang ?? defaultLang());
@@ -140,7 +142,7 @@ export const lanternWorks: GameModule = {
     function titleScreen() {
       leaveLevel();
       const stars = totalStars(save), total = LEVELS.length * 3;
-      const next = LEVELS.find(l => isUnlocked(save, l.id) && !save.levels[l.id]?.stars[0]);
+      const next = nextLevel(save);
       const nightOk = nightUnlocked(save);
       const daily = readDaily(services.storage);
       const el = h('div', { class: 'lw-screen' },
@@ -196,8 +198,13 @@ export const lanternWorks: GameModule = {
         toggle(t('settings.reduced'), s.reduced, v => { s.reduced = v; root.classList.toggle('reduced', reducedNow()); renderer = createRenderer(reducedNow()); layout(); }),
         h('div', { class: 'lw-set' }, h('span', { text: t('settings.reset') }), h('button', { class: 'lw-btn', onclick: () => {
           if (typeof confirm === 'function' && !confirm(t('settings.resetConfirm'))) return;
+          // The account first (a new epoch, so the reset reaches the player's other devices instead of being undone
+          // by them), then this device's save. The Daily Order's streak is progress too: it goes with the rest.
+          services.resetProgress?.();
           const lang = save.lang, settings = save.settings;
-          save = loadSave({ get: <T>(_k: string, d: T) => d, set() {}, remove() {} }); save.lang = lang; save.settings = settings; persist(); say(t('settings.resetDone')); titleScreen();
+          save = defaultSave(); save.lang = lang; save.settings = settings; persist();
+          try { services.storage.remove(dailyStorageKey()); } catch { /* storage unavailable: nothing to clear */ }
+          say(t('settings.resetDone')); titleScreen();
         } }, t('settings.reset')))
       );
       showScreen('settings', el);

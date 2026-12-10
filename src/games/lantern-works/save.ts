@@ -77,5 +77,7 @@ export const isUnlocked = (save: Save, id: string) => {
   if (i <= 0) return i === 0;
   return !!save.levels[LEVELS[i - 1].id]?.stars[0];
 };
+/** Where "continue" goes: the first open level that is not delivered yet. Undefined once the whole campaign is. */
+export const nextLevel = (save: Save) => LEVELS.find(l => isUnlocked(save, l.id) && !save.levels[l.id]?.stars[0]);
 export const totalStars = (save: Save) => Object.values(save.levels).reduce((n, r) => n + r.stars.filter(Boolean).length, 0);
 export const nightUnlocked = (save: Save) => !!save.levels['1-5']?.stars[0];
