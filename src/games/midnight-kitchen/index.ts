@@ -8,6 +8,7 @@ import { createI18n, defaultLang, type Lang } from './i18n';
 import { attachInput } from './input';
 import { createRenderer, type ViewState } from './render/renderer';
 import { applyChallenge, applyOutcome, buyUpgrade, grannyOffered, hintOffered, isUnlocked, loadSave, metaOf, resetSave, respec, writeSave, type Save } from './save';
+import progressAdapter from './progress-adapter';
 import { createSession, type Session } from './session';
 import { mulberry32, place, starFlags } from './sim';
 import { SCENES } from './story';
@@ -34,6 +35,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export const midnightKitchen: GameModule = {
+  progress: progressAdapter,
   meta: {
     slug: 'midnight-kitchen', title: 'Midnight Kitchen', category: 'action',
     description: 'After the fridge door closes, ingredients and utensils defend the birthday cake from hungry pests and creeping mold until dawn.',
@@ -342,6 +344,8 @@ export const midnightKitchen: GameModule = {
         if (screen) go(screen.name, screen.params);
       },
       resetProgress() {
+        // The account first (a new epoch, so other devices drop their copy too), then this device's save.
+        services.resetProgress?.();
         save = resetSave(services.storage, save); ui.save = save; persist();
         go('title');
         showNotice(ui.i18n.t('settings.resetDone'));

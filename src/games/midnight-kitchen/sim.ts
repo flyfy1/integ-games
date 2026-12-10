@@ -56,7 +56,7 @@ export const DIFFICULTY: Record<Difficulty, { slices: number; heat: number; pest
   standard: { slices: 0, heat: 0, pest: 1, boss: 1, speed: 1, mitts: 0, mercy: true },
   chef: { slices: 0, heat: 0, pest: 1.3, boss: 1.2, speed: 1, mitts: 0, mercy: false }
 };
-export const isDifficulty = (value: unknown): value is Difficulty => value === 'gentle' || value === 'standard' || value === 'chef';
+export { isDifficulty } from './types';
 
 /** Small seeded generator for tests, the bot and daily seeds. */
 export function mulberry32(seed: number): () => number {

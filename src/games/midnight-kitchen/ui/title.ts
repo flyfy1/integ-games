@@ -1,21 +1,18 @@
 import { ENDLESS_LEVEL, ENDLESS_UNLOCK, LEVEL_LIST, levelById } from '../data';
 import { LANGS } from '../i18n';
-import { isUnlocked, totalStars } from '../save';
+import { campaignComplete, continueLevelId, totalStars } from '../save';
 import type { Screen, UiContext } from './context';
 import { crumbs, h, starPurse } from './dom';
 
 /** The level "Continue" should open: the first unlocked level not yet won, else the last one. */
-export function continueLevel(ui: UiContext): string {
-  const open = LEVEL_LIST.filter(level => isUnlocked(ui.save, level.id));
-  return (open.find(level => !ui.save.levels[level.id]?.win) ?? open[open.length - 1] ?? LEVEL_LIST[0]).id;
-}
+export const continueLevel = (ui: UiContext): string => continueLevelId(ui.save);
 
 /** Title: logo over the lit counter, Continue (or Play), then the doors: chapters, Endless, Cookbook, Upgrades, Settings. */
 export const titleScreen: Screen = ui => {
   const { t, tr } = ui.i18n, save = ui.save, started = Object.keys(save.levels).length > 0;
   const next = levelById(continueLevel(ui)), endlessOpen = !!save.levels[ENDLESS_UNLOCK]?.win;
   // Once every kitchen is safe there is nothing to "continue": the big button opens Endless Night instead.
-  const complete = LEVEL_LIST.every(level => save.levels[level.id]?.win);
+  const complete = campaignComplete(save);
   const main = complete
     ? h('button', { class: 'mk-btn primary big', 'data-action': 'play', onclick: () => ui.openLevel(ENDLESS_LEVEL.id) }, `∞ ${t('map.endless')}`, h('span', { class: 'mk-sub' }, t('title.allDone')))
     : started && next
