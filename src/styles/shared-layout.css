@@ -36,6 +36,9 @@ body { background:var(--il-bg); }
 .pad-strip-status { flex-basis:100%; margin:0; font-weight:700; }
 .pad-strip-status:empty { display:none; }
 .toy-strip { display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px; margin:16px 0 0; padding:16px 20px; border:2px solid #ff6fae; border-radius:18px; background:#ff6fae1a; }
+.toy-strip { scroll-margin-top:72px; }
+.toy-strip h2 { margin:2px 0 0; font-size:1.35rem; }
+.toy-strip .eyebrow { margin:0; }
 .toy-strip strong { font-size:1.1rem; }
 .toy-strip p { margin:2px 0 0; }
 .toy-links { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; flex:1 1 100%; }
