@@ -202,7 +202,7 @@ export function createClipVoice(lang: Lang, options: ClipVoiceOptions = {}): Cli
       };
       source.start();
       playing = node;
-      sounding(buffer.duration * 1000);
+      sounding(buffer.duration > 0 ? buffer.duration * 1000 : 2000);
       return true;
     } catch { return false; }
   }

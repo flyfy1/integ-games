@@ -256,6 +256,27 @@ describe('plus pals voice: playback', () => {
     expect(audio.started[1].stopped).toBe(true);
   });
 
+  it('tells when a clip really sounds and for how long, and when it is cut, so the arcade music can step back', async () => {
+    const audio = fakeAudio(), heard: number[] = [];
+    audio.ctx.decodeAudioData = vi.fn(async (bytes: ArrayBuffer) => ({ bytes: bytes.byteLength, duration: 1.5 }));
+    const voice = createClipVoice('en', { createContext: audio.createContext, fetch: okFetch(), onSound: ms => heard.push(ms) });
+    await voice.preload(['sum.1.1', 'n.2']);
+    expect(heard).toEqual([]); // fetching is not speaking
+    voice.sayMerge(1, 1);
+    expect(heard).toEqual([1500]);
+    voice.sayNumber(2); // cuts the first: released, then the new line
+    expect(heard).toEqual([1500, 0, 1500]);
+    audio.started[1].end(); // a line that ends by itself needs no call: the duck was timed
+    expect(heard).toEqual([1500, 0, 1500]);
+    voice.sayNumber(2);
+    voice.stop();
+    expect(heard).toEqual([1500, 0, 1500, 1500, 0]);
+    const muted = createClipVoice('en', { createContext: audio.createContext, fetch: okFetch(), muted: () => true, onSound: ms => heard.push(ms) });
+    muted.sayNumber(2);
+    await settle();
+    expect(heard).toHaveLength(5); // a muted arcade says nothing, so nothing ducks
+  });
+
   it('a line asked for before its clip arrived is said when it does, unless a newer line or stop() came first', async () => {
     const audio = fakeAudio();
     const voice = createClipVoice('en', { createContext: audio.createContext, fetch: okFetch() });
