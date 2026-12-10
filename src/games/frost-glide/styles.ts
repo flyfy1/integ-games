@@ -93,6 +93,21 @@ font-family:ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"PingFa
 .fg.compact .fg-menuhead h2{font-size:1.15rem}
 .fg.compact .fg-table{font-size:.74rem}
 .fg.compact .fg-table th,.fg.compact .fg-table td{padding:6px 2px}
+.fg-panel.milestone{position:relative;overflow:hidden;border-color:rgba(255,214,107,.45);box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 60px rgba(255,214,107,.18)}
+.fg-panel.milestone>*{position:relative}
+.fg-badge{position:relative;width:86px;height:86px;margin:4px auto 10px;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e8fbff,#8fe9ff 45%,#3f7fd6);box-shadow:0 0 0 4px rgba(143,233,255,.22),0 0 34px rgba(143,233,255,.6);animation:fg-badge .7s cubic-bezier(.2,1.5,.4,1) both}
+.fg-badge::before{content:'';position:absolute;inset:-22px;border-radius:50%;background:repeating-conic-gradient(rgba(255,255,255,.16) 0 10deg,transparent 10deg 30deg);-webkit-mask:radial-gradient(circle,transparent 50%,#000 52%,transparent 72%);mask:radial-gradient(circle,transparent 50%,#000 52%,transparent 72%);animation:fg-spin 9s linear infinite}
+.fg-badge b{position:relative;font-size:2.3rem;font-weight:800;color:#0b2540;text-shadow:0 1px 0 rgba(255,255,255,.5)}
+.fg-badge.gold{background:radial-gradient(circle at 35% 30%,#fff7d6,#ffd66b 45%,#e09a1f);box-shadow:0 0 0 4px rgba(255,214,107,.25),0 0 40px rgba(255,214,107,.7)}
+.fg-badge.gold b{color:#4a2c00}
+.fg-gold{color:var(--gold)!important;font-weight:600}
+.fg-confetti{position:absolute!important;inset:0;pointer-events:none;overflow:hidden}
+.fg-confetti i{position:absolute;top:-14px;width:7px;height:12px;border-radius:2px;opacity:.9;animation:fg-fall 3s linear infinite}
+.fg-crest{font-style:normal;margin-left:6px;color:var(--cyan,#8fe9ff);text-shadow:0 0 8px rgba(143,233,255,.7)}
+.fg-crest.gold{color:var(--gold);text-shadow:0 0 8px rgba(255,214,107,.8)}
+@keyframes fg-badge{from{transform:scale(0) rotate(-30deg);opacity:0}}
+@keyframes fg-spin{to{transform:rotate(360deg)}}
+@keyframes fg-fall{from{transform:translateY(0) rotate(0)}to{transform:translateY(560px) rotate(540deg)}}
 @keyframes fg-fade{from{opacity:0}}
 @keyframes fg-pop{from{opacity:0;transform:scale(.85) translateY(12px)}}
 @keyframes fg-star{from{transform:scale(0) rotate(-40deg)}to{transform:scale(1)}}

@@ -181,7 +181,14 @@ describe('frost glide chapters: the shell', () => {
     expect(m.fg.code).toBe('1-2');
     toWin(m);
     expect(m.q('.fg-chapterdone')!.textContent).toBe('Chapter 1 · Alpha complete · ★ 6/6');
-    expect(m.q('.fg-panel.win h2')!.textContent).toBe('Perfect!');
+    // Finishing a chapter is a milestone: its own heading, a crest (gold: every level at par), confetti, and what comes next.
+    expect(m.q('.fg-panel.win h2')!.textContent).toBe('Chapter 1 complete!');
+    expect(m.q('.fg-panel.win')!.classList.contains('milestone')).toBe(true);
+    expect(m.q('.fg-badge.gold b')!.textContent).toBe('1');
+    expect(m.all('.fg-confetti i')).toHaveLength(0); // this mount asks for reduced motion: no confetti
+    const lively = mount(cleared(1), false); toWin(lively);
+    expect(lively.all('.fg-confetti i').length).toBeGreaterThan(10);
+    expect(m.q('.fg-nextchapter')!.textContent).toMatch(/^Next: chapter 2 · /);
     expect(m.q('.fg-panel.win .primary')!.dataset.act).toBe('next');
     m.key('Enter');
     expect(m.fg.code).toBe('2-1');
@@ -214,7 +221,7 @@ describe('frost glide chapters: the shell', () => {
     const part = mount(cleared(1, 2, 3, 6));
     part.fg.start(7);
     toWin(part);
-    expect(part.q('.fg-panel.win h2')!.textContent).toBe('Perfect!');
+    expect(part.q('.fg-panel.win h2')!.textContent).toBe('Chapter 3 complete!');
     expect(part.q('.fg-total')!.textContent).toBe('That was the last lake. 2 levels are still to clear.');
     expect(part.q('.fg-panel.win .primary')!.dataset.act).toBe('levels');
     // Clearing the last skipped level finishes the set, wherever that level sits.
