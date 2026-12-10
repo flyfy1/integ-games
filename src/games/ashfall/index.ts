@@ -1,5 +1,6 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createAshfall } from './game.js';
+import progressAdapter from './progress-adapter';
 
 export const ashfall: GameModule = {
   meta: {
@@ -13,7 +14,8 @@ export const ashfall: GameModule = {
   },
   mount(host: HTMLElement, services: GameServices): GameController {
     return createAshfall(host, services);
-  }
+  },
+  progress: progressAdapter
 };
 
 export default ashfall;

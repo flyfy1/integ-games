@@ -1,8 +1,8 @@
 import type { GameStorage } from '../../core/game-types';
+import { dailyStorageKey } from '../_shared/daily';
 import { AFTER_HOURS, AFTER_HOURS_STARS, challengeOf, CRUMBS_CHALLENGE, DAILY_ID, DEFENDERS, ENDLESS_LEVEL, LEVEL_LIST, META_UPGRADES, PUZZLES, STARTING_DEFENDERS } from './data';
 import { isLang, type Lang } from './i18n';
-import { isDifficulty } from './sim';
-import type { Difficulty, LevelDef, MetaState, MetaUpgradeDef } from './types';
+import { isDifficulty, type Difficulty, type LevelDef, type MetaState, type MetaUpgradeDef } from './types';
 
 /**
  * Persistent progress. One JSON blob under `SAVE_KEY` in the per-game storage the arcade hands us.
@@ -134,6 +134,8 @@ export function writeSave(storage: GameStorage, save: Save): boolean {
 /** Erases progress but keeps preferences (language, volumes). */
 export function resetSave(storage: GameStorage, keep: Save): Save {
   try { storage.remove(SAVE_KEY); } catch { /* nothing to remove */ }
+  // The Daily Night's streak is progress too (and a fresh save has the Daily door locked again).
+  try { storage.remove(dailyStorageKey()); } catch { /* nothing to remove */ }
   const fresh = defaultSave();
   fresh.lang = keep.lang; fresh.settings = { ...keep.settings }; fresh.speed = keep.speed;
   return fresh;
@@ -157,6 +159,13 @@ export function isUnlocked(save: Save, levelId: string): boolean {
   const index = LEVEL_LIST.findIndex(level => level.id === levelId);
   return index <= 0 ? index === 0 : !!save.levels[LEVEL_LIST[index - 1].id]?.win;
 }
+/** The night "Continue" opens: the first open campaign night not yet won, else the last one. */
+export function continueLevelId(save: Save): string {
+  const open = LEVEL_LIST.filter(level => isUnlocked(save, level.id));
+  return (open.find(level => !save.levels[level.id]?.win) ?? open[open.length - 1] ?? LEVEL_LIST[0]).id;
+}
+/** Every campaign night is won: the title's big button opens Endless Night instead of a "continue". */
+export const campaignComplete = (save: Save): boolean => LEVEL_LIST.every(level => save.levels[level.id]?.win);
 export const metaOf = (save: Save): MetaState => ({ upgrades: save.upgrades });
 /** Two losses in a row on a night: Granny offers a free tier-2 guard. */
 export const GRANNY_AFTER = 2;

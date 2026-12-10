@@ -455,6 +455,7 @@ export type Content = {
 
 /** Player-chosen difficulty. Standard is the tuned campaign; Gentle adds a safety net; Chef is the hard mode. */
 export type Difficulty = 'gentle' | 'standard' | 'chef';
+export const isDifficulty = (value: unknown): value is Difficulty => value === 'gentle' || value === 'standard' || value === 'chef';
 
 /**
  * Special rules for the After Hours nights and Chef's Table puzzles (see `data/afterhours.ts`, `data/puzzles.ts`).
