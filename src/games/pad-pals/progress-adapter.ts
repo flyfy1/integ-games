@@ -2,6 +2,7 @@ import type { GameStorage, ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
 import { absorbDaily, countOf, dailyRecord, unitRecord } from '../_shared/progress-kit';
 import { dailyStorageKey } from '../_shared/daily';
+import { t, type Key } from './i18n';
 import { ALL_LEVELS, COMBO_LEVELS, DIFFICULTIES, LEVELS, bestStars, comboFrontier, combosOpen, journeyFrontier, levelStars, parseProgress, starKey, type Difficulty, type Level, type Progress } from './levels';
 
 /**
@@ -80,6 +81,17 @@ const adapter: ProgressAdapter = {
     if (combo > (progress.combo ?? 0)) { progress.combo = combo; rose = true; }
     if (rose) storage.set(PROGRESS_KEY, progress);
     absorbDaily(storage, records, REMIX, REMIX);
+  },
+
+  /** A level by its own name, with the difficulty's name when it is not Chick ("Frog Pond", "Frog Pond · Tiger"). */
+  label(unit, lang) {
+    if (typeof unit !== 'string') return undefined;
+    const l = lang === 'zh' ? 'zh' : 'en';
+    if (unit === REMIX) return t(l, 'remix.title');
+    const level = ALL_LEVELS.find((item) => unit.startsWith(`${item.id}:`)), d = level ? DIFFICULTIES.find((item) => starKey(level.id, item) === unit) : undefined;
+    if (!level || d === undefined) return undefined;
+    const name = t(l, `level.${level.id}` as Key);
+    return d === 0 ? name : `${name} · ${t(l, `diff.${d}`)}`;
   },
 
   /** The level the map's cursor waits on, on the difficulty that is chosen: the journey's newest, then World 5's. */

@@ -1,7 +1,7 @@
 import type { ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
 import { absorbDaily, bestOf, clearedUnits, countOf, dailyRecord, unitRecord } from '../_shared/progress-kit';
-import { DIG_PUZZLES } from './modes';
+import { DIG_PUZZLES, MODE_NAMES, type ModeId } from './modes';
 import { BEST_KEY, DAILY_TRACE_KEY, DIG_STARS_KEY, SPRINT_KEY, ULTRA_KEY, readBest, readDigIndex, readDigStars, readMode, readSprint, readUltra } from './save';
 
 /**
@@ -69,6 +69,13 @@ const adapter: ProgressAdapter = {
     if (ultra > readUltra(storage).best) storage.set(ULTRA_KEY, { best: ultra, trace: [] });
 
     absorbDaily(storage, records);
+  },
+
+  /** A Dig puzzle as the cabinet's mode button names it ("Dig 4 · Two wells"); a mode by its own name. */
+  label(unit, lang) {
+    const i = lang === 'zh' ? 1 : 0, index = DIG_PUZZLES.findIndex((_, at) => unitOf(at) === unit);
+    if (index >= 0) return `${i ? '挖掘' : 'Dig'} ${index + 1} · ${DIG_PUZZLES[index].name[i]}`;
+    return typeof unit === 'string' && unit !== 'dig' && Object.prototype.hasOwnProperty.call(MODE_NAMES, unit) ? MODE_NAMES[unit as ModeId][i] : undefined;
   },
 
   /** Where the cabinet opens: the Dig puzzle last chosen, or the mode last played. */

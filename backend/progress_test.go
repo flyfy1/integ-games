@@ -1280,3 +1280,51 @@ func TestProgressGoesWhenTheUserIsDeleted(t *testing.T) {
 	}
 	progressSame(t, "bob", progressGet(t, s, bob, "snake"), progressParse(t, progressSample))
 }
+
+// The summary cases shared with the TypeScript client (tests/fixtures/progress-summary.json): what GET
+// /api/progress counts as a level. Flags and second bests of a level are mode records and are never counted.
+func TestProgressSummaryFixture(t *testing.T) {
+	raw, err := os.ReadFile("../tests/fixtures/progress-summary.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name    string           `json:"name"`
+		Records []progressRecord `json:"records"`
+		Want    progressSummary  `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) < 6 {
+		t.Fatalf("only %d fixture cases", len(cases))
+	}
+	for i, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			s := progressServer(t)
+			token := progressUser(t, s, fmt.Sprintf("sum%d", i))
+			body := progressBody(gameProgress{Records: c.Records, Keys: map[string]progressKey{}})
+			if w := progressDo(s, "PUT", "/api/progress/hop", token, body); w.Code != 200 {
+				t.Fatalf("PUT: %d %s", w.Code, w.Body.String())
+			}
+			w := progressDo(s, "GET", "/api/progress", token, "")
+			var got struct {
+				Games map[string]struct {
+					Summary progressSummary `json:"summary"`
+				} `json:"games"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(c.Records) == 0 {
+				if len(got.Games) != 0 {
+					t.Fatalf("an empty game is listed: %s", w.Body.String())
+				}
+				return
+			}
+			if got.Games["hop"].Summary != c.Want {
+				t.Fatalf("summary %+v, want %+v", got.Games["hop"].Summary, c.Want)
+			}
+		})
+	}
+}

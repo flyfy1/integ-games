@@ -1,6 +1,7 @@
 import type { ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
 import { bestOf, clearedUnits, countOf, unitRecord } from '../_shared/progress-kit';
+import { createI18n, type Key } from './i18n';
 import { LESSONS, PUZZLES } from './levels';
 import { LADDER_STEPS, LEGACY_SAVE_KEY, NAME_KEY, SAVE_KEY, ladderUnit, lessonUnit, puzzleUnit, raiseSave, readSave, resumeUnit } from './save';
 
@@ -41,6 +42,21 @@ const adapter: ProgressAdapter = {
     const match = Array.isArray(records) ? records.find((record) => record && record.unit === 'match' && record.kind === 'mode') : undefined;
     const rose = raiseSave(save, { school, ladder, puzzles: PUZZLES.filter((puzzle) => cleared.has(puzzleUnit(puzzle.id))).map((puzzle) => puzzle.id), best: countOf(bestOf(match, 'high'), MOST_POINTS) });
     if (rose) storage.set(SAVE_KEY, save);
+  },
+
+  /**
+   * A Tadpole School lesson by its number ("Lesson 2": lessons have no names), a Pond Puzzle by its number and
+   * its own caption ("Puzzle 3 · Wrong pad"), a ladder step as the match screen names it ("Ladder 2: Croakers").
+   */
+  label(unit, lang) {
+    const zh = lang === 'zh', i18n = createI18n(zh ? 'zh' : 'en');
+    const lesson = LESSONS.findIndex((item) => lessonUnit(item.id) === unit);
+    if (lesson >= 0) return zh ? `第 ${lesson + 1} 课` : `Lesson ${lesson + 1}`;
+    const puzzle = PUZZLES.findIndex((item) => puzzleUnit(item.id) === unit);
+    if (puzzle >= 0) return `${zh ? `第 ${puzzle + 1} 题` : `Puzzle ${puzzle + 1}`} · ${i18n.tr(PUZZLES[puzzle].caption)}`;
+    for (let step = 1; step <= LADDER_STEPS; step++) if (ladderUnit(step) === unit) return i18n.t('ladder.step', { n: step, name: i18n.t(`ladder.${step}` as Key) });
+    if (unit === 'match') return zh ? '对战最高分' : 'Best match';
+    return undefined;
   },
 
   resumeUnit(storage) { return resumeUnit(readSave(storage)); }

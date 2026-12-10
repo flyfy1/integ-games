@@ -1,0 +1,284 @@
+[
+ {
+  "name": "nothing stored",
+  "records": [],
+  "want": {
+   "cleared": 0,
+   "units": 0,
+   "stars": 0,
+   "lastUnit": ""
+  }
+ },
+ {
+  "name": "levels are counted; modes and the whole-game record are not",
+  "records": [
+   {
+    "unit": "",
+    "kind": "game",
+    "status": 1,
+    "stars": 0,
+    "plays": 0,
+    "firstClearedAt": 0,
+    "updatedAt": 50,
+    "best": 300,
+    "better": "high"
+   },
+   {
+    "unit": "1-1",
+    "kind": "level",
+    "status": 2,
+    "stars": 3,
+    "plays": 1,
+    "firstClearedAt": 10,
+    "updatedAt": 10
+   },
+   {
+    "unit": "1-2",
+    "kind": "level",
+    "status": 1,
+    "stars": 0,
+    "plays": 0,
+    "firstClearedAt": 0,
+    "updatedAt": 40
+   },
+   {
+    "unit": "daily",
+    "kind": "mode",
+    "status": 2,
+    "stars": 2,
+    "plays": 1,
+    "firstClearedAt": 60,
+    "updatedAt": 60
+   }
+  ],
+  "want": {
+   "cleared": 1,
+   "units": 2,
+   "stars": 3,
+   "lastUnit": "1-2"
+  }
+ },
+ {
+  "name": "flags and second bests of a level are mode records: a level with three flags is one level",
+  "records": [
+   {
+    "unit": "1-1",
+    "kind": "level",
+    "status": 2,
+    "stars": 3,
+    "plays": 1,
+    "firstClearedAt": 10,
+    "updatedAt": 10
+   },
+   {
+    "unit": "1-1:parts",
+    "kind": "mode",
+    "status": 1,
+    "stars": 0,
+    "plays": 0,
+    "firstClearedAt": 0,
+    "updatedAt": 30,
+    "best": 6,
+    "better": "low"
+   },
+   {
+    "unit": "1-1:swift",
+    "kind": "mode",
+    "status": 2,
+    "stars": 0,
+    "plays": 1,
+    "firstClearedAt": 30,
+    "updatedAt": 30
+   },
+   {
+    "unit": "1-1:tidy",
+    "kind": "mode",
+    "status": 2,
+    "stars": 0,
+    "plays": 1,
+    "firstClearedAt": 30,
+    "updatedAt": 30
+   },
+   {
+    "unit": "stage-3",
+    "kind": "level",
+    "status": 2,
+    "stars": 1,
+    "plays": 1,
+    "firstClearedAt": 20,
+    "updatedAt": 20
+   },
+   {
+    "unit": "stage-3:hard",
+    "kind": "mode",
+    "status": 2,
+    "stars": 0,
+    "plays": 1,
+    "firstClearedAt": 25,
+    "updatedAt": 25
+   }
+  ],
+  "want": {
+   "cleared": 2,
+   "units": 2,
+   "stars": 4,
+   "lastUnit": "stage-3"
+  }
+ },
+ {
+  "name": "a level id may itself contain a colon (difficulty:stage, level:difficulty)",
+  "records": [
+   {
+    "unit": "hard:2",
+    "kind": "level",
+    "status": 2,
+    "stars": 2,
+    "plays": 1,
+    "firstClearedAt": 30,
+    "updatedAt": 30
+   },
+   {
+    "unit": "hello:0",
+    "kind": "level",
+    "status": 1,
+    "stars": 0,
+    "plays": 0,
+    "firstClearedAt": 0,
+    "updatedAt": 20
+   },
+   {
+    "unit": "normal:1",
+    "kind": "level",
+    "status": 2,
+    "stars": 3,
+    "plays": 1,
+    "firstClearedAt": 10,
+    "updatedAt": 10
+   },
+   {
+    "unit": "normal:1:mark",
+    "kind": "mode",
+    "status": 2,
+    "stars": 0,
+    "plays": 1,
+    "firstClearedAt": 40,
+    "updatedAt": 40
+   },
+   {
+    "unit": "wave:0",
+    "kind": "level",
+    "status": 0,
+    "stars": 0,
+    "plays": 0,
+    "firstClearedAt": 0,
+    "updatedAt": 5
+   }
+  ],
+  "want": {
+   "cleared": 2,
+   "units": 4,
+   "stars": 5,
+   "lastUnit": "hard:2"
+  }
+ },
+ {
+  "name": "a game without levels counts its whole-game record",
+  "records": [
+   {
+    "unit": "",
+    "kind": "game",
+    "status": 2,
+    "stars": 0,
+    "plays": 1,
+    "firstClearedAt": 70,
+    "updatedAt": 70,
+    "best": 1200,
+    "better": "high"
+   },
+   {
+    "unit": "endless",
+    "kind": "mode",
+    "status": 1,
+    "stars": 4,
+    "plays": 0,
+    "firstClearedAt": 0,
+    "updatedAt": 90,
+    "best": 9,
+    "better": "high"
+   }
+  ],
+  "want": {
+   "cleared": 1,
+   "units": 1,
+   "stars": 0,
+   "lastUnit": ""
+  }
+ },
+ {
+  "name": "only modes: nothing is counted",
+  "records": [
+   {
+    "unit": "all",
+    "kind": "mode",
+    "status": 1,
+    "stars": 4,
+    "plays": 0,
+    "firstClearedAt": 0,
+    "updatedAt": 20
+   }
+  ],
+  "want": {
+   "cleared": 0,
+   "units": 0,
+   "stars": 0,
+   "lastUnit": ""
+  }
+ },
+ {
+  "name": "the last unit on a tie is the larger unit",
+  "records": [
+   {
+    "unit": "a-10",
+    "kind": "level",
+    "status": 2,
+    "stars": 0,
+    "plays": 1,
+    "firstClearedAt": 40,
+    "updatedAt": 40
+   },
+   {
+    "unit": "a-2",
+    "kind": "level",
+    "status": 2,
+    "stars": 0,
+    "plays": 1,
+    "firstClearedAt": 40,
+    "updatedAt": 40
+   },
+   {
+    "unit": "b-1",
+    "kind": "level",
+    "status": 0,
+    "stars": 0,
+    "plays": 0,
+    "firstClearedAt": 0,
+    "updatedAt": 40
+   },
+   {
+    "unit": "zz",
+    "kind": "mode",
+    "status": 2,
+    "stars": 0,
+    "plays": 1,
+    "firstClearedAt": 99,
+    "updatedAt": 99
+   }
+  ],
+  "want": {
+   "cleared": 2,
+   "units": 3,
+   "stars": 0,
+   "lastUnit": "b-1"
+  }
+ }
+]

@@ -54,6 +54,12 @@ const adapter: ProgressAdapter = {
     if (rose) writePuzzle(storage, save); // the game's own write (it counts its writes)
   },
 
+  /** A puzzle as its result card names it: "1-2 · Round the Plate". */
+  label(unit, lang) {
+    const level = PUZZLES.find((puzzle) => puzzle.id === unit);
+    return level ? `${level.id} · ${level.name[lang === 'zh' ? 'zh' : 'en']}` : undefined;
+  },
+
   /** The puzzle the title's Continue button opens: the first open one not won yet (the last one when all are). */
   resumeUnit(storage) { return nextUp(loadPuzzle(storage).save); }
 };

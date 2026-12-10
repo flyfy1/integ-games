@@ -20,6 +20,11 @@ import { BEST_KEYS, BEST_TILE_KEY, PUZZLE_STARS_KEY, SCORED_MODES, readMode, rea
  */
 const unitOf = (index: number) => `puzzle-${index + 1}`;
 const TILE_UNIT = 'classic-tile';
+/** The boards as the game's mode buttons name them (MODES in index.ts; tests/progress-labels.test.ts holds them to it). */
+export const MODE_LABELS: Record<string, readonly [string, string]> = {
+  classic: ['4×4', '4×4'], small: ['3×3', '3×3'], large: ['5×5', '5×5'], stones: ['Stones', '石块'], daily: ['Daily', '每日'],
+  [TILE_UNIT]: ['4×4 · biggest tile', '4×4 · 最大方块']
+};
 /** No score is taken to be larger than this, and no tile larger than a 4×4 board can hold. */
 const MAX_SCORE = 1e9, MAX_TILE = 131_072;
 const mode = (records: readonly ProgressRecord[], unit: string) => (Array.isArray(records) ? records.find((record) => record && record.unit === unit && record.kind === 'mode') : undefined);
@@ -66,6 +71,13 @@ const adapter: ProgressAdapter = {
     if (tile > readNumber(storage, BEST_TILE_KEY)) storage.set(BEST_TILE_KEY, tile);
 
     absorbDaily(storage, records);
+  },
+
+  /** A Move puzzle as its "solved" card numbers it ("Puzzle 7" / "第 7 题"); a board by the name on its mode button. */
+  label(unit, lang) {
+    const i = lang === 'zh' ? 1 : 0, index = MOVE_PUZZLES.findIndex((_, at) => unitOf(at) === unit);
+    if (index >= 0) return i ? `第 ${index + 1} 题` : `Puzzle ${index + 1}`;
+    return typeof unit === 'string' && Object.prototype.hasOwnProperty.call(MODE_LABELS, unit) ? MODE_LABELS[unit][i] : undefined;
   },
 
   /** Where the game opens: the Move puzzle last chosen, or the board last played. */

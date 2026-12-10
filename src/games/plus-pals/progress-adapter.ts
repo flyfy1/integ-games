@@ -1,6 +1,7 @@
 import type { GameStorage, ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
 import { absorbDaily, bestOf, clearedUnits, countOf, dailyRecord, unitRecord } from '../_shared/progress-kit';
+import { createI18n } from './i18n';
 import { LEVELS } from './levels';
 import { SAVE_KEY, nextUnplayed, parseSave, type Save } from './progress';
 
@@ -42,6 +43,14 @@ const adapter: ProgressAdapter = {
     if (run > save.endlessBest) { save.endlessBest = run; rose = true; }
     if (rose) storage.set(SAVE_KEY, save);
     absorbDaily(storage, records);
+  },
+
+  /** A level as the map reads it out ("Level 2-3" / "第 2-3 关"); Endless and the Daily by their own names. */
+  label(unit, lang) {
+    const { t } = createI18n(lang === 'zh' ? 'zh' : 'en');
+    if (unit === 'endless') return t('endlessLabel');
+    if (unit === 'daily') return t('daily');
+    return LEVELS.some((level) => level.id === unit) ? t('levelLabel', { id: unit }) : undefined;
   },
 
   /** Where the big play button goes: the first level not cleared yet. */

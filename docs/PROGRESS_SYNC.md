@@ -22,8 +22,11 @@ adapter (below), so the per-key "newest wins" rule can never lose a cleared leve
 
 ```ts
 type ProgressRecord = {
-  /** Unit id inside the game: a level ('1-1', 'hole-7'), a mode ('daily', 'endless'), or '' for the whole game. */
+  /** Unit id inside the game: a level ('1-1', 'hole-7'), a mode ('daily', 'endless'), a flag or second best of a
+   *  level ('1-1:tidy', 'stage-3:hard'), or '' for the whole game. */
   unit: string;
+  /** 'level': a level in its own right, and nothing else. 'mode': everything else a game reports (a mode, a flag
+   *  on a level, a collection entry). 'game': the whole-game record. See "What counts as a level". */
   kind: 'level' | 'mode' | 'game';
   /** 0 seen/opened, 1 started (a move was made), 2 cleared. */
   status: 0 | 1 | 2;
@@ -51,6 +54,26 @@ same rules and the same test vectors in `tests/fixtures/progress-merge.json`):
   (a game changed its mind), the side with the larger `updatedAt` wins `best` and `better` together.
 - `firstClearedAt`: the smaller non-zero value.
 - `kind`: from the side with the larger `updatedAt`.
+
+### What counts as a level
+
+One rule, the same on the server (`summary` in `GET /api/progress`), in the client (`summarize` in
+`src/core/progress.ts`) and in the in-memory test server; the cases in `tests/fixtures/progress-summary.json` are
+run against all three.
+
+- "Levels" are the game's `kind: 'level'` records, each counted once: `units` is how many there are, `cleared`
+  how many have status 2, `stars` the sum of their stars. A game with no level records counts its whole-game
+  record (`kind: 'game'`) instead. `mode` records are never counted and their stars are never added.
+- So a `level` record must be a level in its own right. Anything else a game hangs on a level is a `mode` record,
+  named `<level>:<what>`: an independent flag (`1-1:tidy`, `c1-1:flawless`, `stage-3:hard`, `dawn-beach:par`), a
+  second best (`1-1:parts`, `dawn-beach:fish`), an entry of a collection (`capital:FR`). Adapters build these with
+  `flagRecord` (`src/games/_shared/progress-kit.ts`); the adapter contract test refuses a level record whose id
+  is another level's id followed by `:`. Without this, a level with three flags counted as four levels cleared.
+- The rule is about `kind`, not about the id: a level id may itself contain a colon (Ashfall's `normal:2` is
+  stage 2 on Normal, Pad Pals' `hello:0` is a level on the first difficulty) and those are levels.
+- A flag that was stored as a `level` record before this rule is still read as held (`clearedFlags` takes both
+  kinds); the first refresh on any device rewrites it as `mode`, and `kind` merges "newer side wins".
+- The server needed no change for this: it has always counted by `kind`.
 
 ### Game progress (what the API carries)
 
@@ -154,9 +177,11 @@ What the server answers and keeps:
   well, or simply keep what the server answers. A device that was away longer than that and still holds the old
   value will bring the key back.
 - The summary in `GET /api/progress` counts the game's `kind: 'level'` records when it has any, otherwise its
-  `kind: 'game'` records; `mode` records are never counted. `units` is how many are counted, `cleared` how many of
-  them have status 2, `stars` their sum, `lastUnit` the counted unit with the largest `updatedAt` (the larger
-  unit on a tie; `''` when nothing is counted). `resume` is left out when the game has none.
+  `kind: 'game'` records; `mode` records are never counted ("What counts as a level" above). `units` is how many
+  are counted, `cleared` how many of them have status 2, `stars` their sum, `lastUnit` the counted unit with the
+  largest `updatedAt` (the larger unit on a tie; `''` when nothing is counted). `resume` is left out when the game
+  has none. The client's `summarize` gives the same four numbers from the same records; its `lastUnit` prefers
+  `resume.unit` when there is one (the server sends `resume` next to the summary instead).
 - `DELETE` forgets what the server holds. A device that still has the game locally will upload it again with its
   next push, so "forget" in the client must clear the local copy (on that device) as well; other devices that
   still hold it will bring it back when they next sync. If a forget must stick across devices, it needs a rule
@@ -200,6 +225,8 @@ type ProgressAdapter = {
   absorb(storage: GameStorage, records: readonly ProgressRecord[]): void;
   /** The unit "continue" should open, read from the save (for example the last level played). */
   resumeUnit?(storage: GameStorage): string | undefined;
+  /** The game's own name for a unit, for the shell to show: "Hole 3" / "第 3 洞". */
+  label?(unit: string, lang: 'en' | 'zh'): string | undefined;
   /** Keys in this game's storage that must not be synced. */
   deviceKeys?: readonly string[];
   /** Keys that hold level progress, i.e. what toRecords/absorb cover. On a merge the per-key newest-wins result
@@ -211,8 +238,8 @@ type ProgressAdapter = {
 
   A game's own "reset progress" calls a new optional service `services.resetProgress?.()`, which bumps the epoch,
   clears the game's records and lets the game clear its own keys.
-- Shell UI: a "Continue" row on the home page (most recent games with where the player is, for example
-  "Plus Pals · 2-3 · ★ 14"), a sync line in the account menu ("Saved to your account · just now" / "Saved on this
+- Shell UI: a "Continue" row on the home page (most recent games with where the player is, in the game's own
+  words, for example "Plus Pals · Level 2-3 · ★ 14"), a sync line in the account menu ("Saved to your account · just now" / "Saved on this
   device only: sign in to keep it" / an error state), and a "My progress" list per game with a per-game "forget"
   action. zh and en. No nagging: the sign-in hint appears once after a first cleared level and in the account
   menu, never as a modal over a game (many players are small children).
@@ -270,8 +297,14 @@ Exchange:
 - The whole-game record: status "started" from the first real input of a round, `best` from `reportScore`,
   `plays` from `reportEnd`, "cleared" only on exactly `reportComplete(1)` (many games pass a level number or a
   fraction to `reportComplete`, which says nothing about the whole game).
-- Device keys the shell knows without an adapter: `seed` (every game), `button-maps` (Pad Pals),
-  `ashfall-save-probe` (Ashfall).
+- Device keys the shell knows without an adapter (the machine's own): `seed` (every game), `button-maps` (Pad
+  Pals, Tank Clash), `ashfall-save-probe` (Ashfall).
+- Pushes always carry every synced key of the game (the server merges per key, so sending only the changed keys
+  would be possible; it is not done: a reset, a forget and an account that lost data all need the whole view, and
+  the bodies are small now that the one large save is off them). Pelican Pedal's ghosts (a replay of the best ride
+  per stage, 5–15 KB each, 100–200 KB for a finished save) are device keys for that reason: with them every push
+  of that game was over the 60 KB a closing page may send, so the last push of a session could be dropped. Times,
+  stars and medals follow the account as records; the replay stays on the device it was ridden on.
 
 Accounts:
 
@@ -282,8 +315,15 @@ Accounts:
 - Setting an account's data aside copies first and removes the live copy only when every copy was written. When
   there is no room, games the account already holds in full are let go (they come back from the server) and only
   the unsynced ones are kept; when even that does not fit, nothing is moved, nothing is merged into the new
-  account, sync stays off for it on this browser, and the account menu says so. Device keys are not moved: they
-  belong to the device.
+  account, sync stays off for it on this browser, and the account menu says so.
+- Device keys come in two sorts. The machine's own (the shell's list: `seed`, controller calibration
+  `button-maps`, Ashfall's write probe) stay where they are whoever plays. The ones a game's adapter lists are
+  never sent either, but they are the player's: a replay, a typed name, a cached puzzle, an old save the game has
+  not moved yet. They go aside with the account (stored as they are in the set-aside copy and put back when the
+  account returns, where nothing took their place) and "Forget" removes them. Left in place, the game would
+  read them back as the next player's: Shove Pond would move the first account's old `save` into the second
+  account's progress, and a forgotten game would be rebuilt from it. A game with such data always counts as
+  "unsynced" when room is short.
 - A tab that finds the live data handed to another account (a sign-in in another tab) stops writing its game's
   saves and stops sending; the menu asks for a reload. The shell reloads such a tab by itself when no game is open.
 - A reply that arrives after the user changed (sign-out, another account, a 401) is dropped. A 401 ends the
@@ -293,7 +333,10 @@ Reset and forget:
 
 - `services.resetProgress()` starts the new epoch and drops the game's records, "continue" point and the shell's
   remembered best; the game then clears its own keys. Keys the game does not clear stay, under the new epoch. The
-  push goes out 0.3 s later so it carries the cleared keys. Another device that played before it learned of the
+  push goes out 0.3 s later so it carries the cleared keys. A reset replaces everything of that game, so a game
+  with a daily streak clears that too (Lantern Works, Midnight Kitchen: the streak is progress, and its record is
+  dropped with the others); both say so where they ask for confirmation, and that a logged-in player's other
+  devices are reset as well. Another device that played before it learned of the
   reset loses that play at its next sync (the larger epoch replaces it entirely).
 - "Forget" and "Forget everything" in "My progress" do not use `DELETE` (a device that still held the game would
   upload it again). Signed in, they are a reset: the local copy is cleared and a new, empty epoch is pushed, so
@@ -310,8 +353,31 @@ built from this device's records only (the server's `summary` is not used), so t
 request; the old "Continue playing" rail is replaced, and games played before records existed still appear, from
 the shell's recent list. "My progress" is the home page with `?view=progress`.
 
+Names of units: the shell never shows a raw unit id ("normal:2", "jnmtzl"). Each adapter has
+`label(unit, lang)`, which answers in the game's own words in English and Chinese ("Stage II", "第 12 关",
+"Hole 3"). The engine asks it whenever it has the adapter in hand anyway (a refresh from the save, a merge) and
+keeps the answer for the "continue" unit next to the game's records on the device (`label` in
+`integ-games:ps1:g:<slug>`; display only: never sent, and it does not mark the game as changed). The home page
+reads that and loads no adapter. Only a unit nobody has named yet (records made before this existed, or put back
+from a set-aside copy) makes the page load that game's adapter file, after the paint, once, for the games it is
+showing; until the name arrives the line shows the stars or the best without it. A unit the game has no name for
+shows nothing. The line itself: the unit's name, then "★ n" (stars of the levels), else "Best n" (the whole-game
+best), else "n cleared" (levels), else "Completed" (a game without levels that reported itself complete).
+
 ## Privacy
 
 Only game progress is stored: unit ids, numbers, times and the game's own save keys. No free text from the player
-is added by this feature. One game's own save does hold text the player typed (Shove Pond, `save.name`, at most 14
-characters): its adapter must keep that out of the synced keys. `DELETE /api/progress` removes it all.
+is added by this feature. `DELETE /api/progress` removes it all.
+
+One game holds text the player typed: Shove Pond's frog name (at most 14 characters). It is never sent:
+
+- The game keeps progress and settings in the key `pond` (synced) and the name in the key `name`, a device key.
+- Before account progress existed both sat together in the key `save`. That key is a device key now, so it can
+  never be sent, name and all. The adapter reads through to it, so its progress reaches the account as records
+  (no keys, no name) at the first exchange, which for a signed-in player is the first page load after this ships;
+  the game moves its contents to `pond` and `name` the next time it is opened, and removes it. Until the game is
+  opened, the language and the match counters in an old `save` are on that device only.
+- `save` and `name` are the player's device data: they are set aside with the account when another account signs
+  in on the same browser and removed by "Forget" (see "Accounts"). So a second account's first open of the game
+  finds no old save to move, and a first account that never opened the game after this shipped gets its old save
+  back when it signs in again.

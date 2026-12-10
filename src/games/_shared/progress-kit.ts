@@ -15,6 +15,21 @@ export function clearedUnits(records: readonly ProgressRecord[], kind: 'level' |
   for (const record of records) if (record && typeof record === 'object' && record.kind === kind && record.status === 2 && typeof record.unit === 'string') out.set(record.unit, record);
   return out;
 }
+/**
+ * A flag on a level (a second star condition, a "hard mode" crown), a second best of a level, or an entry of a
+ * collection: something that is not a level in its own right. It is a `mode` record, so the account's "levels
+ * cleared" counts levels only (docs/PROGRESS_SYNC.md, "What counts as a level"). Name it `<level>:<flag>`.
+ */
+export function flagRecord(unit: string, fields: { status?: 0 | 1 | 2; best?: number; better?: 'high' | 'low'; plays?: number } = {}): ProgressRecord {
+  return unitRecord(unit, { ...fields, kind: 'mode' });
+}
+/** The flags that are held (status 2), by unit id. A flag stored as a `level` record (before flags were modes) counts too. */
+export function clearedFlags(records: readonly ProgressRecord[]): Set<string> {
+  const out = new Set<string>();
+  if (!Array.isArray(records)) return out;
+  for (const record of records) if (record && typeof record === 'object' && (record.kind === 'mode' || record.kind === 'level') && record.status === 2 && typeof record.unit === 'string') out.add(record.unit);
+  return out;
+}
 /** A record's `best` when it is a usable number in the expected direction, else undefined. */
 export function bestOf(record: ProgressRecord | undefined, better: 'high' | 'low'): number | undefined {
   return record && record.better === better && typeof record.best === 'number' && Number.isFinite(record.best) ? record.best : undefined;

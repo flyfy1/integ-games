@@ -7,6 +7,8 @@ import adapter from '../src/games/midnight-kitchen/progress-adapter';
 import { SAVE_KEY, SAVE_VERSION, allStars, applyChallenge, applyOutcome, buyUpgrade, continueLevelId, defaultSave, isUnlocked, loadSave, migrate, respecValue, totalStars, writeSave, type Outcome, type Save } from '../src/games/midnight-kitchen/save';
 import { SCENES } from '../src/games/midnight-kitchen/story';
 import { adapterContract, memoryStorage, type MemoryStorage } from './fixtures/adapter-contract';
+import { flagRecord } from '../src/games/_shared/progress-kit';
+import { createI18n } from '../src/games/midnight-kitchen/i18n';
 
 /**
  * Midnight Kitchen's progress adapter. Every save below is made by the game's own code: `applyOutcome` /
@@ -79,9 +81,9 @@ describe('Midnight Kitchen adapter: records', () => {
   it('lists every won night with its stars and best time, each flag as its own unit, puzzles, endless and the daily', () => {
     const storage = memoryStorage(stored(early(), { daily: DAILY }));
     expect(adapter.toRecords(storage)).toEqual([
-      unitRecord('c1-1', { stars: 1, best: 95.5, better: 'low' }), unitRecord('c1-1:challenge'),
-      unitRecord('c1-2', { stars: 2, best: 140, better: 'low' }), unitRecord('c1-2:flawless'),
-      unitRecord('c1-3', { stars: 2, best: 171.25, better: 'low' }), unitRecord('c1-3:bonus'), unitRecord('c1-3:chef'),
+      unitRecord('c1-1', { stars: 1, best: 95.5, better: 'low' }), flagRecord('c1-1:challenge'),
+      unitRecord('c1-2', { stars: 2, best: 140, better: 'low' }), flagRecord('c1-2:flawless'),
+      unitRecord('c1-3', { stars: 2, best: 171.25, better: 'low' }), flagRecord('c1-3:bonus'), flagRecord('c1-3:chef'),
       unitRecord('p1'), unitRecord('p2'),
       unitRecord('endless', { kind: 'mode', status: 1, best: 4200, better: 'high', plays: 1 }),
       unitRecord('endless:wave', { kind: 'mode', status: 1, best: 9, better: 'high' }),
@@ -115,10 +117,10 @@ describe('Midnight Kitchen adapter: records', () => {
 
   it('reads old saves through the game\'s own migration: the v1 prototype, and v2/v3 without the v4 lists', () => {
     const v1 = memoryStorage({ save: { version: 1, stars: { 'c1-1': 3, 'c1-2': 1, 'c1-3': 0 }, coins: 120, unlocked: ['burner', 'pepper', 'dough', 'egg'], lang: 'zh' } });
-    expect(adapter.toRecords(v1)).toEqual([unitRecord('c1-1', { stars: 3 }), unitRecord('c1-1:flawless'), unitRecord('c1-1:bonus'), unitRecord('c1-2', { stars: 1 })]);
+    expect(adapter.toRecords(v1)).toEqual([unitRecord('c1-1', { stars: 3 }), flagRecord('c1-1:flawless'), flagRecord('c1-1:bonus'), unitRecord('c1-2', { stars: 1 })]);
     expect(adapter.resumeUnit!(v1)).toBe('c1-3');
     const v3 = memoryStorage({ save: { v: 3, crumbs: 60, owned: ['burner', 'pepper', 'dough'], levels: { 'c1-1': { win: true, flawless: true, bonus: false, bestTime: 77 }, 'c1-2': { win: false } }, endless: { bestScore: 0, bestWave: 0, runs: 0 } } });
-    expect(adapter.toRecords(v3)).toEqual([unitRecord('c1-1', { stars: 2, best: 77, better: 'low' }), unitRecord('c1-1:flawless')]);
+    expect(adapter.toRecords(v3)).toEqual([unitRecord('c1-1', { stars: 2, best: 77, better: 'low' }), flagRecord('c1-1:flawless')]);
     expect(v1.writes).toEqual([]); expect(v3.writes).toEqual([]);
 
     // Raising an old save writes the current version, with everything the migration kept.
@@ -188,10 +190,10 @@ describe('Midnight Kitchen adapter: absorb', () => {
     const storage = memoryStorage(stored(early()));
     const before = JSON.stringify(Object.fromEntries(storage.values));
     adapter.absorb(storage, stamp([
-      unitRecord('c1-5', { stars: 3, best: 60, better: 'low' }), unitRecord('c1-5:flawless'), unitRecord('c1-5:challenge'), unitRecord('c1-5:chef'), // c1-4 is not won
-      unitRecord('c3-1', { stars: 3 }), unitRecord('ah-9', { stars: 3 }), unitRecord('ah-9:flawless'),                                                 // 36 stars needed
+      unitRecord('c1-5', { stars: 3, best: 60, better: 'low' }), flagRecord('c1-5:flawless'), flagRecord('c1-5:challenge'), flagRecord('c1-5:chef'), // c1-4 is not won
+      unitRecord('c3-1', { stars: 3 }), unitRecord('ah-9', { stars: 3 }), flagRecord('ah-9:flawless'),                                                 // 36 stars needed
       unitRecord('p4'), unitRecord('p12'),                                                                                                          // p3 is not solved
-      unitRecord('ah-1:challenge'), unitRecord('c1-1:nonsense'), unitRecord('endless', { kind: 'level', best: 1e9, better: 'high' })
+      flagRecord('ah-1:challenge'), flagRecord('c1-1:nonsense'), unitRecord('endless', { kind: 'level', best: 1e9, better: 'high' })
     ]));
     expect(JSON.stringify(Object.fromEntries(storage.values))).toBe(before);
     expect(storage.writes).toEqual([]);
@@ -205,7 +207,7 @@ describe('Midnight Kitchen adapter: absorb', () => {
 
     // An After Hours night whose stars only add up once the campaign's flags are in: it opens in the same pass.
     const chain = memoryStorage();
-    adapter.absorb(chain, stamp([unitRecord('c1-1', { stars: 3 }), unitRecord('c1-1:flawless'), unitRecord('c1-1:bonus'), unitRecord('ah-1', { stars: 3 }), unitRecord('ah-1:flawless'), unitRecord('ah-1:bonus'), unitRecord('ah-2', { stars: 1 })]));
+    adapter.absorb(chain, stamp([unitRecord('c1-1', { stars: 3 }), flagRecord('c1-1:flawless'), flagRecord('c1-1:bonus'), unitRecord('ah-1', { stars: 3 }), flagRecord('ah-1:flawless'), flagRecord('ah-1:bonus'), unitRecord('ah-2', { stars: 1 })]));
     expect(AFTER_HOURS_STARS['ah-2']).toBe(6);
     expect(Object.keys(loadSave(chain).levels)).toEqual(['c1-1', 'ah-1', 'ah-2']);
     expect(allStars(loadSave(chain))).toBe(7);
@@ -292,7 +294,7 @@ describe('Midnight Kitchen adapter: in the game itself', () => {
     expect(game.root.dataset.state).toBe('results');
     game.controller.destroy();
     const records = adapter.toRecords(first), time = loadSave(first).levels['c1-1'].bestTime!;
-    expect(records).toEqual([unitRecord('c1-1', { stars: 3, best: time, better: 'low' }), unitRecord('c1-1:flawless'), unitRecord('c1-1:bonus')]);
+    expect(records).toEqual([unitRecord('c1-1', { stars: 3, best: time, better: 'low' }), flagRecord('c1-1:flawless'), flagRecord('c1-1:bonus')]);
     expect(time).toBeGreaterThan(0);
 
     const second = memoryStorage();
@@ -341,6 +343,9 @@ describe('Midnight Kitchen adapter: in the game itself', () => {
     game.click('[data-action=settings]');
     game.click('[data-action=reset]');
     expect(reset).not.toHaveBeenCalled(); // armed, not done
+    // What is lost is listed next to the button, the daily streak included, and that a logged-in player's other devices follow.
+    expect(game.root.textContent).toContain(createI18n('en').t('settings.resetHint')); expect(game.root.textContent).toContain(createI18n('en').t('settings.resetWarn'));
+    for (const lang of ['en', 'zh'] as const) { const i18n = createI18n(lang); expect(i18n.t('settings.resetHint')).toContain(i18n.t('daily.door')); expect(i18n.t('settings.resetHint')).toMatch(lang === 'en' ? /streak/ : /连胜/); expect(i18n.t('settings.resetWarn')).toMatch(lang === 'en' ? /other devices/ : /其他设备/); }
     expect(loadSave(storage).levels['c1-1']?.win).toBe(true);
     game.click('[data-action=reset]');
     expect(reset).toHaveBeenCalledTimes(1);

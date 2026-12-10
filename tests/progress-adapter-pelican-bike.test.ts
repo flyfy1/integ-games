@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameServices } from '../src/core/game-types';
 import { LIMITS, fitToLimits, isUnit, unitRecord, utf8Bytes, type GameProgress, type ProgressRecord } from '../src/core/progress';
+import { KEEPALIVE_BYTES, ProgressStore } from '../src/core/progress-sync';
 import pelicanBike from '../src/games/pelican-bike';
 import { encode, ghostKey, newRecorder, record, stageHash } from '../src/games/pelican-bike/ghost';
 import { COASTS, LEVELS, ORDER, stormPar } from '../src/games/pelican-bike/levels';
@@ -8,6 +9,8 @@ import adapter, { fastestOf, stageTotals, stageUnit } from '../src/games/pelican
 import { readBook, resumeStage, stageOpen, stormOpen } from '../src/games/pelican-bike/save';
 import { createSim, noInput, STEP, stepSim, type Sim, type StageBest } from '../src/games/pelican-bike/sim';
 import { adapterContract, memoryStorage, type MemoryStorage } from './fixtures/adapter-contract';
+import { flagRecord } from '../src/games/_shared/progress-kit';
+import { FakeStorage } from './fixtures/progress-world';
 
 const stamp = (records: ProgressRecord[]) => records.map((item) => ({ ...item, updatedAt: 5000, firstClearedAt: item.status === 2 ? 4000 : 0 }));
 function services(storage: MemoryStorage, extra: Partial<GameServices> = {}): GameServices {
@@ -122,15 +125,15 @@ describe('Pelican Pedal adapter', () => {
       storm: [{ time: 33, fish: 9, stars: 0, medals: 1 }], hiscore: 5120, legacyChain: true, look: { hat: 'straw', paint: 'red', trail: 'none' }, 'ghost:0': { v: 1 }
     });
     expect(adapter.toRecords(storage)).toEqual([
-      unitRecord('dawn-beach', { stars: 3, best: 38.5, better: 'low' }), unitRecord('dawn-beach:fish', { status: 1, best: 50, better: 'high' }), unitRecord('dawn-beach:par'),
-      unitRecord('breezy-dunes', { stars: 2, best: 60.1, better: 'low' }), unitRecord('breezy-dunes:fish', { status: 2, best: stageTotals(4).fishMedal, better: 'high' }),
-      unitRecord('storm-dawn-beach', { stars: 0, best: 33, better: 'low' }), unitRecord('storm-dawn-beach:fish', { status: 1, best: 9, better: 'high' }), unitRecord('storm-dawn-beach:par'),
+      unitRecord('dawn-beach', { stars: 3, best: 38.5, better: 'low' }), flagRecord('dawn-beach:fish', { status: 1, best: 50, better: 'high' }), flagRecord('dawn-beach:par'),
+      unitRecord('breezy-dunes', { stars: 2, best: 60.1, better: 'low' }), flagRecord('breezy-dunes:fish', { status: 2, best: stageTotals(4).fishMedal, better: 'high' }),
+      unitRecord('storm-dawn-beach', { stars: 0, best: 33, better: 'low' }), flagRecord('storm-dawn-beach:fish', { status: 1, best: 9, better: 'high' }), flagRecord('storm-dawn-beach:par'),
       unitRecord('score', { kind: 'mode', status: 1, best: 5120, better: 'high' }), unitRecord('old-chain', { kind: 'mode' }) // decided: yes
     ]);
     expect(adapter.progressKeys).toEqual(['stages', 'storm', 'hiscore']);
-    expect(adapter.deviceKeys).toEqual(['legacyChain']);
+    expect(adapter.deviceKeys).toEqual(['legacyChain', ...LEVELS.flatMap((_, id) => [`ghost:${id}`, `ghost:s${id}`])]);
     expect(adapter.toRecords(memoryStorage({ ...BEFORE_MEDALS }))).toEqual([
-      unitRecord('dawn-beach', { stars: 0, best: 44.4, better: 'low' }), unitRecord('dawn-beach:fish', { status: 1, best: 21, better: 'high' }), unitRecord('score', { kind: 'mode', status: 1, best: 900, better: 'high' })
+      unitRecord('dawn-beach', { stars: 0, best: 44.4, better: 'low' }), flagRecord('dawn-beach:fish', { status: 1, best: 21, better: 'high' }), unitRecord('score', { kind: 'mode', status: 1, best: 900, better: 'high' })
     ]);
   });
 
@@ -138,8 +141,8 @@ describe('Pelican Pedal adapter', () => {
     const mine = { stages: [{ time: 55, fish: 10, stars: 1, medals: 0 }], hiscore: 800, legacyChain: false, look: { hat: 'cap', paint: 'sunset', trail: 'none' }, 'ghost:0': { v: 1, h: 'x', time: 55, d: '1,2,0', sp: [] } };
     const storage = memoryStorage(mine);
     adapter.absorb(storage, stamp([
-      unitRecord('dawn-beach', { stars: 3, best: 37.9, better: 'low' }), unitRecord('dawn-beach:fish', { status: 2, best: stageTotals(0).fish, better: 'high' }), unitRecord('dawn-beach:par'),
-      unitRecord('breezy-dunes', { stars: 2, best: 66.6, better: 'low' }), unitRecord('breezy-dunes:fish', { status: 1, best: 17, better: 'high' }),
+      unitRecord('dawn-beach', { stars: 3, best: 37.9, better: 'low' }), flagRecord('dawn-beach:fish', { status: 2, best: stageTotals(0).fish, better: 'high' }), flagRecord('dawn-beach:par'),
+      unitRecord('breezy-dunes', { stars: 2, best: 66.6, better: 'low' }), flagRecord('breezy-dunes:fish', { status: 1, best: 17, better: 'high' }),
       unitRecord('rolling-tide', { status: 1, stars: 3, best: 20, better: 'low' }), // started is not cleared
       unitRecord('score', { kind: 'mode', status: 1, best: 6400, better: 'high' })
     ]));
@@ -157,7 +160,7 @@ describe('Pelican Pedal adapter', () => {
   it('a worse remote writes nothing', () => {
     const storage = memoryStorage(MIDDLE);
     adapter.absorb(storage, stamp([
-      unitRecord('dawn-beach', { stars: 1, best: 90, better: 'low' }), unitRecord('dawn-beach:fish', { status: 1, best: 2, better: 'high' }),
+      unitRecord('dawn-beach', { stars: 1, best: 90, better: 'low' }), flagRecord('dawn-beach:fish', { status: 1, best: 2, better: 'high' }),
       unitRecord('breezy-dunes', { stars: 2, best: par(4) + 9, better: 'low' }), unitRecord('storm-dawn-beach', { stars: 0, best: 300, better: 'low' }),
       unitRecord('rolling-tide', { stars: 0 }), // cleared, no time told: the save's own is better
       unitRecord('score', { kind: 'mode', status: 1, best: 3, better: 'high' })
@@ -169,11 +172,11 @@ describe('Pelican Pedal adapter', () => {
   it('clamps what the game cannot produce, and leaves out what does not belong together', () => {
     const storage = memoryStorage({ legacyChain: false });
     adapter.absorb(storage, stamp([
-      unitRecord('dawn-beach', { stars: 99, best: 0.5, better: 'low' }), unitRecord('dawn-beach:fish', { status: 1, best: 1e9, better: 'high' }),
+      unitRecord('dawn-beach', { stars: 99, best: 0.5, better: 'low' }), flagRecord('dawn-beach:fish', { status: 1, best: 1e9, better: 'high' }),
       unitRecord('breezy-dunes', { stars: 1 }), // cleared, nothing more known
-      unitRecord('rolling-tide', { stars: 2, best: 50, better: 'high' }), unitRecord('rolling-tide:par'), // the wrong direction is no time; the medal still is one
+      unitRecord('rolling-tide', { stars: 2, best: 50, better: 'high' }), flagRecord('rolling-tide:par'), // the wrong direction is no time; the medal still is one
       unitRecord('storm-sunset-cliffs', { stars: 3, best: 30, better: 'low' }), // a storm remix whose coast is not finished
-      unitRecord('gull-raid:par'), unitRecord('gull-raid:fish', { status: 2, best: 40, better: 'high' }), // medals of a stage nobody cleared
+      flagRecord('gull-raid:par'), flagRecord('gull-raid:fish', { status: 2, best: 40, better: 'high' }), // medals of a stage nobody cleared
       unitRecord('no-such-stage', { stars: 3, best: 10, better: 'low' }), unitRecord('score', { kind: 'mode', status: 1, best: 1e12, better: 'high' })
     ]));
     const stages = readBook(storage, 'stages');
@@ -288,7 +291,7 @@ describe('Pelican Pedal: "continue" in the game itself', () => {
   });
 });
 
-describe('Pelican Pedal: ghosts ride on the keys, inside the limits', () => {
+describe('Pelican Pedal: ghosts stay on the device, so a push stays small', () => {
   /**
    * A ghost as the game records one: the real simulation ridden for `seconds`, sampled and packed by ghost.ts.
    * The rider hops and sprints along the stage and turns round short of the lighthouse, so the ride lasts the
@@ -309,41 +312,39 @@ describe('Pelican Pedal: ghosts ride on the keys, inside the limits', () => {
     keys: Object.fromEntries(Object.entries(keys).filter(([name]) => !adapter.deviceKeys!.includes(name)).map(([name, value]) => [name, { t: 1000, v: JSON.stringify(value) }]))
   });
 
-  it('a finished save with a ghost for every stage and remix, each ride twice as long as par, is sent whole', () => {
+  it('every ghost key the game can write, for every stage and remix, is a device key', () => {
+    for (let id = 0; id < LEVELS.length; id++) for (const storm of [false, true]) expect(adapter.deviceKeys, ghostKey(id, storm)).toContain(ghostKey(id, storm));
+    expect(Object.keys(FULL).filter((name) => name.startsWith('ghost:')).every((name) => adapter.deviceKeys!.includes(name))).toBe(true);
+  });
+  it('a finished save with a ghost for every stage and remix (100 KB and more of rides) pushes a body a closing page can still send', () => {
     const keys: Record<string, unknown> = { ...FULL };
-    let ghosts = 0, largest = 0, sizes = {};
+    let ghosts = 0;
     for (const id of ORDER) for (const storm of [false, true]) {
       const ghost = ghostOf(id, storm, par(id) * 2), bytes = utf8Bytes(JSON.stringify(ghost));
-      keys[ghostKey(id, storm)] = ghost; ghosts += bytes; largest = Math.max(largest, bytes);
-      const rate = bytes / (par(id) * 2);
-      expect(rate, 'bytes per second of riding').toBeGreaterThan(60); expect(rate).toBeLessThan(95);
+      keys[ghostKey(id, storm)] = ghost; ghosts += bytes;
     }
-    expect(ghosts).toBeGreaterThan(100 * 1024); // the measurement means something: this is the arcade's largest save
-    expect(largest).toBeLessThan(LIMITS.valueBytes / 4);
-    expect(ghosts).toBeLessThan(LIMITS.keysBytes * 0.9);
-    sizes = { ghosts, largest };
-    const fit = fitToLimits(asGame(keys));
+    expect(ghosts).toBeGreaterThan(100 * 1024); // the measurement means something: synced, this was the arcade's largest save
+    const game = asGame(keys), fit = fitToLimits(game);
+    expect(Object.keys(game.keys).some((name) => name.startsWith('ghost:'))).toBe(false);
     expect(fit.droppedKeys).toEqual([]); expect(fit.droppedRecords).toBe(0);
-    expect(Object.keys(fit.game.keys).length).toBe(24 + 3 + (keys.look ? 1 : 0));
     expect(fit.game.records.length).toBe(24 * 3 + 2);
-    if (process.env.PELICAN_DEBUG) console.log('ghost bytes', sizes, 'other keys', utf8Bytes(JSON.stringify(FULL.stages)) + utf8Bytes(JSON.stringify(FULL.storm)));
+    const body = utf8Bytes(JSON.stringify(fit.game));
+    expect(body).toBeLessThan(KEEPALIVE_BYTES / 2);
+    if (process.env.PELICAN_DEBUG) console.log('ghost bytes', ghosts, 'push body', body);
   });
-  it('a ride too long for one value stays on the device and nothing else does: the stages, medals and other ghosts still go', () => {
+  it('through the store: ghosts are never in what is sent, a marathon ride included, and they are still on the device', () => {
+    const local = new FakeStorage();
+    const store = new ProgressStore({ storage: () => local, now: () => 5000 });
+    store.setDeviceKeys('pelican-bike', adapter.deviceKeys);
+    const storage = store.gameStorage('pelican-bike');
+    for (const [name, value] of Object.entries(FULL)) storage.set(name, value);
     const marathon = ghostOf(3, false, 16 * 60);
     expect(utf8Bytes(JSON.stringify(marathon))).toBeGreaterThan(LIMITS.valueBytes);
-    const whole = asGame({ ...FULL, 'ghost:3': marathon }), fit = fitToLimits(whole);
-    expect(fit.droppedKeys).toEqual(['ghost:3']);
-    expect(fit.game.records).toEqual(whole.records);
-    expect(Object.keys(fit.game.keys)).toEqual(expect.arrayContaining(['stages', 'storm', 'hiscore', 'ghost:0', 'ghost:s3']));
-  });
-  it('when all ghosts together are too many bytes, the largest ghosts stay behind and the progress keys never do', () => {
-    const keys: Record<string, unknown> = { ...FULL };
-    const long = ghostOf(0, false, 9 * 60); // every stage ridden for nine minutes: about 40 KB each
-    for (const id of ORDER) for (const storm of [false, true]) keys[ghostKey(id, storm)] = { ...long, h: stageHash(id, storm) };
-    const fit = fitToLimits(asGame(keys));
-    expect(fit.droppedKeys.length).toBeGreaterThan(0);
-    expect(fit.droppedKeys.every((name) => name.startsWith('ghost:'))).toBe(true);
-    expect(Object.keys(fit.game.keys)).toEqual(expect.arrayContaining(['stages', 'storm', 'hiscore']));
-    expect(fit.droppedRecords).toBe(0);
+    storage.set('ghost:3', marathon);
+    const view = store.localGame('pelican-bike');
+    expect(Object.keys(view.keys).sort()).toEqual(Object.keys(FULL).filter((name) => !adapter.deviceKeys!.includes(name)).sort());
+    expect(fitToLimits(view).droppedKeys).toEqual([]);
+    expect(storage.get<{ time: number } | null>('ghost:3', null)?.time).toBe(16 * 60);
+    expect(storage.get('ghost:0', null)).toEqual(FULL['ghost:0']);
   });
 });

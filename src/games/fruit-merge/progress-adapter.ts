@@ -20,6 +20,8 @@ import { MAX_DROP_TIER, TOP_TIER } from './sim';
  */
 const unitOf = (index: number) => `jar-${index + 1}`;
 const MAX_SCORE = 1e9;
+/** The modes as the game's menu names them (index.ts; tests/progress-labels.test.ts holds them to it). */
+export const MODE_LABELS: Record<string, readonly [string, string]> = { classic: ['Classic', '经典'], daily: ['Daily jar', '每日一罐'], discovered: ['Biggest fruit', '最大的水果'] };
 const mode = (records: readonly ProgressRecord[], unit: string) => (Array.isArray(records) ? records.find((record) => record && record.unit === unit && record.kind === 'mode') : undefined);
 
 const adapter: ProgressAdapter = {
@@ -58,6 +60,13 @@ const adapter: ProgressAdapter = {
     if (discovered > readDiscovered(storage)) storage.set(DISCOVERED_KEY, discovered);
 
     absorbDaily(storage, records);
+  },
+
+  /** A Jar puzzle as the game's own readout names it ("Jar 4 · Peach stack"); a mode as the menu names it. */
+  label(unit, lang) {
+    const i = lang === 'zh' ? 1 : 0, index = JAR_PUZZLES.findIndex((_, at) => unitOf(at) === unit);
+    if (index >= 0) return `${i ? '罐子' : 'Jar'} ${index + 1} · ${JAR_PUZZLES[index].name[i]}`;
+    return typeof unit === 'string' && Object.prototype.hasOwnProperty.call(MODE_LABELS, unit) ? MODE_LABELS[unit][i] : undefined;
   },
 
   /** Where the game opens: the Jar puzzle last chosen, or the mode last played. */

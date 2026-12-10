@@ -28,7 +28,7 @@ export const EN = {
   'night.over': 'Shift over', 'night.score': 'Score {n}', 'night.served': '{n} orders served', 'night.best': 'Best {n}', 'night.newBest': 'New best!', 'night.again': 'Another shift',
   'daily.title': 'Daily Order', 'daily.sub': 'Everyone gets the same order queue today.', 'daily.streak': 'Streak {n}', 'daily.share': 'Share result', 'daily.copied': 'Copied',
   'settings.title': 'Settings', 'settings.lang': 'Language', 'settings.sound': 'Sound', 'settings.music': 'Workshop hum', 'settings.glyphs': 'Colour glyphs on lanterns',
-  'settings.reduced': 'Reduce motion', 'settings.reset': 'Reset progress', 'settings.resetConfirm': 'Erase every star and saved build?', 'settings.resetDone': 'Progress reset',
+  'settings.reduced': 'Reduce motion', 'settings.reset': 'Reset progress', 'settings.resetConfirm': 'Erase every star, every saved build, your Night Shift best and your Daily Order streak? If you are logged in, this resets your other devices too.', 'settings.resetDone': 'Progress reset',
   'common.back': 'Back', 'common.on': 'On', 'common.off': 'Off', 'common.storage': 'Saving is unavailable: progress lasts until you leave.',
   'keys': 'Keys: arrows move · 1-9 0 - = / Q E pick · Space place (hold to draw) · R rotate · T setting · X remove · Z undo · Enter run · Backspace reset · F speed'
 } as const;
@@ -58,7 +58,7 @@ export const ZH: Record<Key, string> = {
   'night.over': '收工', 'night.score': '得分 {n}', 'night.served': '完成 {n} 单', 'night.best': '最佳 {n}', 'night.newBest': '新纪录！', 'night.again': '再上一班',
   'daily.title': '每日订单', 'daily.sub': '今天所有人拿到同一串订单。', 'daily.streak': '连续 {n} 天', 'daily.share': '分享成绩', 'daily.copied': '已复制',
   'settings.title': '设置', 'settings.lang': '语言', 'settings.sound': '音效', 'settings.music': '工坊背景音', 'settings.glyphs': '灯笼上显示颜色符号',
-  'settings.reduced': '减少动画', 'settings.reset': '重置进度', 'settings.resetConfirm': '清除所有星星和保存的搭建？', 'settings.resetDone': '进度已重置',
+  'settings.reduced': '减少动画', 'settings.reset': '重置进度', 'settings.resetConfirm': '清除所有星星、保存的搭建、夜班最高分和每日订单连胜？如果已登录，你的其他设备也会一起重置。', 'settings.resetDone': '进度已重置',
   'common.back': '返回', 'common.on': '开', 'common.off': '关', 'common.storage': '无法保存：离开后进度不会保留。',
   'keys': '按键：方向键移动 · 1-9 0 - = / Q E 选零件 · 空格放置（按住可连铺）· R 旋转 · T 设定 · X 拆除 · Z 撤销 · 回车开工 · 退格清空 · F 速度'
 };

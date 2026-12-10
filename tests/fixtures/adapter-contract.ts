@@ -55,6 +55,10 @@ export function adapterContract(title: string, adapter: ProgressAdapter, options
       for (const record of records) expect(recordProblem(record), JSON.stringify(record)).toBeNull();
       expect(new Set(records.map((record) => record.unit)).size).toBe(records.length);
       expect(records.every((record) => record.unit !== ''), 'the whole-game record belongs to the shell').toBe(true);
+      // A flag or a second best of a level ('1-1:tidy') is not a level: it is a mode record (`flagRecord`), so
+      // the account's "levels cleared" counts each level once (docs/PROGRESS_SYNC.md, "What counts as a level").
+      const levels = new Set(records.filter((record) => record.kind === 'level').map((record) => record.unit));
+      for (const unit of levels) for (let at = unit.indexOf(':'); at >= 0; at = unit.indexOf(':', at + 1)) expect(levels.has(unit.slice(0, at)), `${unit} is a level record on top of the level ${unit.slice(0, at)}`).toBe(false);
       expect(adapter.toRecords(storage)).toEqual(records);
       adapter.resumeUnit?.(storage);
       expect(storage.writes, 'toRecords and resumeUnit are pure').toEqual([]);

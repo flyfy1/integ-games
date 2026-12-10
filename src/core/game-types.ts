@@ -70,6 +70,10 @@ export type ProgressAdapter = {
   absorb(storage: GameStorage, records: readonly ProgressRecord[]): void;
   /** The unit "continue" should open, read from the save (for example the last level played). */
   resumeUnit?(storage: GameStorage): string | undefined;
+  /** A name a player can read for one of this game's units, in English or Chinese: "Hole 3", "Night 1-1", the
+   *  level's own name where levels have names. Pure and cheap (the level list only): the shell calls it for the
+   *  Continue row and "My progress" and keeps the answer. `undefined` for a unit the game does not know. */
+  label?(unit: string, lang: 'en' | 'zh'): string | undefined;
   /** Keys in this game's storage that must not be synced. */
   deviceKeys?: readonly string[];
   /** Keys that hold level progress, i.e. what toRecords/absorb cover. On a merge the per-key newest-wins result

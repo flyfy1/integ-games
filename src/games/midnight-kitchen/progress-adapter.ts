@@ -1,7 +1,8 @@
 import type { ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
-import { absorbDaily, bestOf, clearedUnits, countOf, dailyRecord, unitRecord } from '../_shared/progress-kit';
+import { absorbDaily, bestOf, clearedFlags, clearedUnits, countOf, dailyRecord, flagRecord, unitRecord } from '../_shared/progress-kit';
 import { AFTER_HOURS, challengeOf, DEFENDERS, ENDLESS_LEVEL, ENDLESS_UNLOCK, LEVEL_LIST, PUZZLES } from './data';
+import { createI18n } from './i18n';
 import { campaignComplete, continueLevelId, isUnlocked, loadSave, SAVE_KEY, starsOf, writeSave, type Save } from './save';
 import type { LevelDef } from './types';
 
@@ -11,7 +12,7 @@ import type { LevelDef } from './types';
  * Units, all under the game's own ids:
  * - every won night, campaign (`c1-1` … `c5-5`) and After Hours (`ah-1` … `ah-10`): its stars (1–3) and its best
  *   time in seconds (lower is better);
- * - the flags of a night, which do not imply each other, one unit each: `<id>:flawless`, `<id>:bonus` (the second
+ * - the flags of a night, which do not imply each other, one unit each (`mode` records, not counted as levels): `<id>:flawless`, `<id>:bonus` (the second
  *   and third star), `<id>:challenge` (Chef's Challenge, the fourth star, campaign nights only) and `<id>:chef`
  *   (won on Chef difficulty);
  * - every solved Chef's Table puzzle (`p1` … `p12`);
@@ -38,10 +39,10 @@ const adapter: ProgressAdapter = {
       const level = save.levels[id];
       if (!level?.win) continue;
       records.push(unitRecord(id, { stars: starsOf(level), ...(level.bestTime ? { best: level.bestTime, better: 'low' as const } : {}) }));
-      if (level.flawless) records.push(unitRecord(`${id}:flawless`));
-      if (level.bonus) records.push(unitRecord(`${id}:bonus`));
-      if (challengeOf(id) && save.challenges.includes(id)) records.push(unitRecord(`${id}:challenge`));
-      if (save.chefWins.includes(id)) records.push(unitRecord(`${id}:chef`));
+      if (level.flawless) records.push(flagRecord(`${id}:flawless`));
+      if (level.bonus) records.push(flagRecord(`${id}:bonus`));
+      if (challengeOf(id) && save.challenges.includes(id)) records.push(flagRecord(`${id}:challenge`));
+      if (save.chefWins.includes(id)) records.push(flagRecord(`${id}:chef`));
     }
     for (const { level } of PUZZLES) if (save.puzzles.includes(level.id)) records.push(unitRecord(level.id));
     const endless = save.endless;
@@ -53,7 +54,7 @@ const adapter: ProgressAdapter = {
   },
 
   absorb(storage, records) {
-    const save = loadSave(storage), cleared = clearedUnits(records);
+    const save = loadSave(storage), cleared = clearedUnits(records), flags = clearedFlags(records);
     let rose = 0;
     /** What a first win writes, minus the pay: the night, and the defenders it hands over. */
     const win = (level: LevelDef) => {
@@ -69,7 +70,7 @@ const adapter: ProgressAdapter = {
       const mine = save.levels[level.id], record = cleared.get(level.id);
       if (!mine?.win) return;
       for (const flag of FLAGS) {
-        if (!cleared.has(`${level.id}:${flag}`)) continue;
+        if (!flags.has(`${level.id}:${flag}`)) continue;
         if (flag === 'flawless' || flag === 'bonus') { if (!mine[flag]) { mine[flag] = true; rose++; } }
         else if (flag === 'challenge') { if (challengeOf(level.id) && !save.challenges.includes(level.id)) { save.challenges.push(level.id); rose++; } }
         else if (!save.chefWins.includes(level.id)) { save.chefWins.push(level.id); rose++; }
@@ -106,6 +107,30 @@ const adapter: ProgressAdapter = {
     }
     if (rose) writeSave(storage, save);
     if (open) absorbDaily(storage, records);
+  },
+
+  /**
+   * A campaign night by its place and name ("2-3 · Fruit Flies", as the title's Continue button reads it), an After
+   * Hours night and a Chef's Table puzzle by their door and name ("After Hours · Spoils"), a flag of a night by the
+   * night's number and the game's word for the flag ("2-3 · Bonus star"); the modes by their own names.
+   */
+  label(unit, lang) {
+    if (typeof unit !== 'string') return undefined;
+    const i18n = createI18n(lang === 'zh' ? 'zh' : 'en'), { t, tr } = i18n;
+    if (unit === ENDLESS) return tr(ENDLESS_LEVEL.name);
+    if (unit === ENDLESS_WAVE) return `${tr(ENDLESS_LEVEL.name)} · ${t('hud.waves')}`;
+    if (unit === 'daily') return t('daily.door');
+    const [id, flag, ...rest] = unit.split(':');
+    if (rest.length) return undefined;
+    const puzzle = PUZZLES.find((item) => item.level.id === id)?.level;
+    if (puzzle) return flag === undefined ? `${t('pz.title')} · ${tr(puzzle.name)}` : undefined;
+    const campaign = LEVEL_LIST.find((level) => level.id === id), late = campaign ? undefined : AFTER_HOURS.find((level) => level.id === id);
+    const night = campaign ?? late;
+    if (!night) return undefined;
+    if (flag === undefined) return `${campaign ? `${night.chapter}-${night.index}` : t('ah.title')} · ${tr(night.name)}`;
+    if (!(FLAGS as readonly string[]).includes(flag) || (flag === 'challenge' && !challengeOf(id))) return undefined;
+    const word = flag === 'flawless' ? t('results.star.flawless') : flag === 'bonus' ? t('loadout.bonus') : flag === 'challenge' ? t('ch.title') : t('diff.chef');
+    return `${campaign ? `${night.chapter}-${night.index}` : `${t('ah.title')} ${night.index}`} · ${word}`;
   },
 
   /** What the title's big button opens: the first open night not yet won; Endless Night once every kitchen is safe. */

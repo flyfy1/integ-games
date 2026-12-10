@@ -11,6 +11,8 @@ import { applyEdit, buildOf, createSim, starsOf, trayLeft } from '../src/games/l
 import type { LevelDef, PartKind } from '../src/games/lantern-works/types';
 import { adapterContract, memoryStorage, type MemoryStorage } from './fixtures/adapter-contract';
 import { SOLUTIONS } from './lantern-works-solutions';
+import { flagRecord } from '../src/games/_shared/progress-kit';
+import { createI18n } from '../src/games/lantern-works/i18n';
 
 const stamp = (records: ProgressRecord[]) => records.map((record) => ({ ...record, updatedAt: 5000, firstClearedAt: record.status === 2 ? 4000 : 0 }));
 const DAILY = { lastKey: '2026-12-09', streak: 2, bestStreak: 5, played: 8, scores: { '2026-12-09': 140 } };
@@ -97,8 +99,8 @@ describe('Lantern Works adapter', () => {
     }, night: { best: 75, shifts: 3 }, settings: { sfx: 0.8, music: 0.5, glyphs: false, reduced: false }, seen: [], speed: 1 };
     const storage = memoryStorage({ save, daily: DAILY });
     expect(adapter.toRecords(storage)).toEqual([
-      unitRecord('1-1', { stars: 2, best: 19, better: 'low' }), unitRecord('1-1:tidy'), unitRecord('1-1:parts', { kind: 'mode', status: 1, best: 6, better: 'low' }),
-      unitRecord('1-2', { stars: 2, best: 18, better: 'low' }), unitRecord('1-2:swift'), unitRecord('1-2:parts', { kind: 'mode', status: 1, best: 11, better: 'low' }),
+      unitRecord('1-1', { stars: 2, best: 19, better: 'low' }), flagRecord('1-1:tidy'), unitRecord('1-1:parts', { kind: 'mode', status: 1, best: 6, better: 'low' }),
+      unitRecord('1-2', { stars: 2, best: 18, better: 'low' }), flagRecord('1-2:swift'), unitRecord('1-2:parts', { kind: 'mode', status: 1, best: 11, better: 'low' }),
       unitRecord('1-3', { stars: 1 }),
       unitRecord('1-4', { status: 1 }),
       unitRecord('night', { kind: 'mode', status: 1, best: 75, better: 'high', plays: 3 }),
@@ -115,8 +117,8 @@ describe('Lantern Works adapter', () => {
     const storage = memoryStorage({ save: stored(mine), daily: { ...DAILY, bestStreak: 2, played: 2 } });
     const before = loadSave(storage);
     adapter.absorb(storage, stamp([
-      unitRecord('1-1', { stars: 3, best: 16, better: 'low' }), unitRecord('1-1:tidy'), unitRecord('1-1:swift'), unitRecord('1-1:parts', { kind: 'mode', status: 1, best: 6, better: 'low' }),
-      unitRecord('1-3', { stars: 2, best: 25, better: 'low' }), unitRecord('1-3:tidy'), unitRecord('1-3:parts', { kind: 'mode', status: 1, best: 7, better: 'low' }),
+      unitRecord('1-1', { stars: 3, best: 16, better: 'low' }), flagRecord('1-1:tidy'), flagRecord('1-1:swift'), unitRecord('1-1:parts', { kind: 'mode', status: 1, best: 6, better: 'low' }),
+      unitRecord('1-3', { stars: 2, best: 25, better: 'low' }), flagRecord('1-3:tidy'), unitRecord('1-3:parts', { kind: 'mode', status: 1, best: 7, better: 'low' }),
       unitRecord('1-4', { stars: 1 }), unitRecord('1-5', { stars: 1, best: 60, better: 'low' }), unitRecord('2-1', { status: 1 }),
       unitRecord('night', { kind: 'mode', status: 1, best: 90, better: 'high', plays: 6 }), unitRecord('daily', { kind: 'mode', best: 9, plays: 20 })
     ]));
@@ -164,7 +166,7 @@ describe('Lantern Works adapter', () => {
     const storage = memoryStorage({ save: stored(campaignSave(1)) });
     const before = loadSave(storage);
     adapter.absorb(storage, stamp([
-      unitRecord('1-3:tidy'), unitRecord('1-3:swift'), unitRecord('1-3:parts', { kind: 'mode', status: 1, best: 2, better: 'low' }), // 1-3 itself is not delivered anywhere
+      flagRecord('1-3:tidy'), flagRecord('1-3:swift'), unitRecord('1-3:parts', { kind: 'mode', status: 1, best: 2, better: 'low' }), // 1-3 itself is not delivered anywhere
       unitRecord('1-1', { stars: 99, best: 0, better: 'low' }), // no run takes zero beats
       unitRecord('1-1:parts', { kind: 'mode', status: 1, best: -4, better: 'low' }),
       unitRecord('9-9', { stars: 3 }), unitRecord('night', { kind: 'mode', status: 1, best: 500, better: 'high', plays: 9 }), unitRecord('daily', { kind: 'mode', best: 9, plays: 20 }) // Night Shift opens with 1-5
@@ -186,7 +188,7 @@ describe('Lantern Works adapter', () => {
   it('reads the saves the game still accepts: no version, missing fields, unknown levels', () => {
     const old = { levels: { '1-1': { stars: [1, 0, 1], bestBeats: 14 }, '1-2': { stars: [true] }, 'x-9': { stars: [true, true, true], bestParts: 1, bestBeats: 1 }, '1-3': 'nope' } };
     const storage = memoryStorage({ save: old });
-    expect(adapter.toRecords(storage)).toEqual([unitRecord('1-1', { stars: 2, best: 14, better: 'low' }), unitRecord('1-1:swift'), unitRecord('1-2', { stars: 1 })]);
+    expect(adapter.toRecords(storage)).toEqual([unitRecord('1-1', { stars: 2, best: 14, better: 'low' }), flagRecord('1-1:swift'), unitRecord('1-2', { stars: 1 })]);
     adapter.absorb(storage, stamp([unitRecord('1-3', { stars: 1, best: 20, better: 'low' })]));
     const save = storage.get<Save>('save', defaultSave());
     expect(save.v).toBe(1); // written back in the current form
@@ -222,6 +224,9 @@ describe('Lantern Works adapter', () => {
     const open = () => { [...root.querySelectorAll<HTMLButtonElement>('.lw-menu .lw-btn')].find((el) => el.textContent === 'Settings')?.click(); return [...root.querySelectorAll<HTMLButtonElement>('.lw-set .lw-btn')].find((el) => el.textContent === 'Reset progress')!; };
     open().click();
     expect(answer).toHaveBeenCalledTimes(1); expect(reset).not.toHaveBeenCalled(); // asking is not doing
+    // The question names what goes, the daily streak included, and that a logged-in player's other devices follow.
+    expect(answer).toHaveBeenCalledWith(createI18n('en').t('settings.resetConfirm'));
+    for (const lang of ['en', 'zh'] as const) { const text = createI18n(lang).t('settings.resetConfirm'); expect(text).toContain(createI18n(lang).t('daily.title')); expect(text).toContain(createI18n(lang).t('night.title')); expect(text).toMatch(lang === 'en' ? /streak.*other devices/ : /连胜.*其他设备/); }
     expect(loadSave(storage).levels['1-1'].stars[0]).toBe(true);
     answer.mockReturnValue(true);
     open().click();

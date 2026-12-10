@@ -24,6 +24,13 @@ const MODES: readonly { unit: string; field: 'soloBest' | 'bestStreak' | 'bestWa
   { unit: 'solo', field: 'soloBest' }, { unit: 'streak', field: 'bestStreak' }, { unit: 'coop', field: 'bestWave' }, { unit: 'coop-score', field: 'bestScore' }
 ];
 const MOST = 1e9;
+/** The bots and the modes as the game's menu names them (`skillName` and `modeName` in index.ts, which draws the
+ *  game and cannot be loaded here; tests/progress-labels.test.ts holds these to it). */
+export const BOT_NAMES: readonly (readonly [string, string])[] = [['Easy', '简单'], ['Normal', '普通'], ['Hard', '困难'], ['Boss', '魔王']];
+export const MODE_LABELS: Record<string, readonly [string, string]> = {
+  solo: ['Versus · best score', '对战 · 最高分'], streak: ['Versus · win streak', '对战 · 连胜'],
+  coop: ['Co-op Waves', '合作闯关'], 'coop-score': ['Co-op Waves · score', '合作闯关 · 得分']
+};
 const tourUnit = (stop: number) => `tour-${stop + 1}`;
 const touring = (career: Career, settings: Record<string, unknown>) => settings.mode === 'tour' || career.tour.some((stars) => stars > 0);
 
@@ -71,6 +78,16 @@ const adapter: ProgressAdapter = {
     // moves to the stop that is next today.
     const settings = rawSettings(storage), next = tourFrontier(career.tour);
     if (frontier >= 0 && next >= 0 && career.tour[frontier] > 0 && tourCursor(career.tour, settings.stop) === frontier) storage.set(SETTINGS_KEY, { ...settings, stop: next });
+  },
+
+  /** A Solo Tour stop by its number, as the tour map counts them ("Tour · Stop 4"); a bot by its name; a best by its mode. */
+  label(unit, lang) {
+    if (typeof unit !== 'string') return undefined;
+    const i = lang === 'zh' ? 1 : 0;
+    for (let stop = 0; stop < TOUR_STOPS; stop++) if (tourUnit(stop) === unit) return i ? `巡回赛 · 第 ${stop + 1} 站` : `Tour · Stop ${stop + 1}`;
+    const bot = BOT_IDS.findIndex((id) => `bot-${id}` === unit);
+    if (bot >= 0) return i ? `${BOT_NAMES[bot][1]}电脑` : `${BOT_NAMES[bot][0]} bot`;
+    return Object.prototype.hasOwnProperty.call(MODE_LABELS, unit) ? MODE_LABELS[unit][i] : undefined;
   },
 
   /** The stop the tour map opens on. Nothing for someone who has only ever played versus or co-op. */

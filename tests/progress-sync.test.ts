@@ -572,10 +572,13 @@ describe('signing in, out, and a second account', () => {
     tab.signIn(BEN);
     expect(tab.store.summaries()).toEqual([]);
     expect(tab.storage('hop').get('save', null)).toBeNull();
-    expect(tab.storage('hop').get('cache', null)).toBe('device'); // device state is not anyone's progress
+    // What the game kept on the device for Ann (never sent) is Ann's: it does not wait there for Ben. The machine's own keys stay.
+    expect(tab.storage('hop').get('cache', null)).toBeNull();
+    expect(tab.storage('hop').get('seed', null)).toBe(9);
     await tab.sync.syncAll();
     const ben = await tab.play();
     expect(ben.save.stars).toEqual({ L5: 1 });
+    tab.storage('hop').set('cache', 'bens');
     ben.clear('L4', 2); ben.leave(); await world.advance(1);
     expect(units(world.server.stored(BEN.id, 'hop'))).toEqual(['L4', 'L5']);
     expect(world.calls.every((call) => call.token === 'mock-2')).toBe(true);
@@ -584,13 +587,17 @@ describe('signing in, out, and a second account', () => {
     // Ann again: her set-aside copy (with the unsynced L3) merged with her account; none of Ben's
     tab.signOut(); tab.signIn(ANN);
     expect(savedStars(tab.storage('hop'))).toEqual({ L1: 3, L2: 3, L3: 3 });
+    expect(tab.storage('hop').get('cache', null)).toBe('device');
     await tab.sync.syncAll();
     expect(units(world.server.stored(ANN.id, 'hop'))).toEqual(['L1', 'L2', 'L3']);
+    for (const call of world.calls) expect(call.body ?? '').not.toContain('cache');
     expect((await tab.play()).save.stars).toEqual({ L1: 3, L2: 3, L3: 3 });
     // and Ben's is set aside in turn, intact
     tab.sync.open('hop', hopAdapter).close();
     tab.signOut(); tab.signIn(BEN);
     expect(savedStars(tab.storage('hop'))).toEqual({ L4: 2, L5: 1 });
+    expect(tab.storage('hop').get('cache', null)).toBe('bens');
+    expect(tab.storage('hop').get('seed', null)).toBe(9);
   });
   it('after signing out the data still belongs to that account: a guest playing on does not hand it to the next account', async () => {
     const world = createWorld(), tab = world.device().tab();
@@ -837,13 +844,14 @@ describe('"forget" in the progress list', () => {
     a.signIn(ANN); b.signIn(ANN);
     const onA = await a.play(); onA.clear('L1'); onA.theme('x'); a.sync.noteScore('hop', 3); onA.leave(); await world.advance(1);
     const onB = await b.play(); expect(onB.cleared).toEqual(['L1']); onB.leave(); await world.advance(1);
-    a.storage('hop').set('cache', 'device');
+    a.storage('hop').set('cache', 'device'); a.storage('hop').set('seed', 4);
     world.calls.length = 0;
     expect(await a.sync.forgetGame('hop')).toBe(true);
     expect(world.calls.map((c) => c.method)).toEqual(['PUT']);
     expect(a.store.summaries()).toEqual([]);
     expect(a.storage('hop').get('save', null)).toBeNull();
-    expect(a.storage('hop').get('cache', null)).toBe('device');
+    expect(a.storage('hop').get('cache', null)).toBeNull(); // what the game kept on the device for this player goes too
+    expect(a.storage('hop').get('seed', null)).toBe(4); // the machine's own keys stay
     expect(world.server.stored(ANN.id, 'hop')).toMatchObject({ epoch: 1, records: [], keys: {} });
     expect((await b.play()).save).toEqual({ stars: {} }); // gone on the other device after it reopens
     expect(b.store.summaries().filter((s) => s.units > 0)).toEqual([]);

@@ -2,6 +2,7 @@ import type { ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
 import { bestOf, clearedUnits, countOf, unitRecord } from '../_shared/progress-kit';
 import { HOLES } from './holes';
+import { createI18n } from './i18n';
 import { SAVE_KEY, loadSave, nextHole } from './save';
 
 /**
@@ -49,6 +50,14 @@ const adapter: ProgressAdapter = {
       if (!mine || mine.best !== next.best || mine.stars.some((on, i) => on !== next.stars[i])) { save.holes[hole.id] = next; rose = true; }
     }
     if (rose) storage.set(SAVE_KEY, save);
+  },
+
+  /** A hole as the game's own readout names it: "Hole 3 · Lean" / "第 3 洞 · 斜坡". */
+  label(unit, lang) {
+    const hole = HOLES.find((item) => unitOf(item.id) === unit);
+    if (!hole) return undefined;
+    const i18n = createI18n(lang === 'zh' ? 'zh' : 'en');
+    return `${i18n.t('hud.hole', { n: hole.id })} · ${i18n.tr(hole.name)}`;
   },
 
   /** The hole the title's play button opens; none once every hole is holed (the button then opens the map). */

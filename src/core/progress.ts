@@ -341,11 +341,18 @@ export function fitToLimits(game: GameProgress): { game: GameProgress; droppedKe
 // ------------------------------------------------------------------------------------------------- summary
 
 export type ProgressSummary = {
-  /** Levels and modes cleared, and how many the player has touched. */
+  /**
+   * How many levels the player has touched and how many of those are cleared. The rule is the server's (its
+   * `summary` in `GET /api/progress`, docs/PROGRESS_SYNC.md "What counts as a level"): the game's `kind: 'level'`
+   * records are counted when it has any, otherwise its whole-game record; `mode` records (modes, and the flags
+   * and second bests of a level) are never counted.
+   */
   cleared: number; units: number;
-  /** Stars over all units. */
+  /** What was counted: the game's levels, or (a game without levels) the whole-game record. */
+  counted: 'level' | 'game';
+  /** Stars of the counted records. */
   stars: number;
-  /** Where "continue" points: the resume unit, else the unit touched last. */
+  /** Where "continue" points: the resume unit, else the counted unit touched last (the larger unit on a tie). */
   lastUnit: string;
   /** The whole-game best (a score, higher is better), 0 when there is none. */
   best: number;
@@ -354,15 +361,17 @@ export type ProgressSummary = {
 };
 
 export function summarize(game: Pick<GameProgress, 'records' | 'resume'>): ProgressSummary {
-  const out: ProgressSummary = { cleared: 0, units: 0, stars: 0, lastUnit: '', best: 0, lastAt: 0 };
+  const counted: 'level' | 'game' = game.records.some((record) => record.kind === 'level') ? 'level' : 'game';
+  const out: ProgressSummary = { cleared: 0, units: 0, counted, stars: 0, lastUnit: '', best: 0, lastAt: 0 };
   let last: ProgressRecord | undefined;
   for (const record of game.records) {
     out.lastAt = Math.max(out.lastAt, record.updatedAt);
-    if (record.kind === 'game') { if (record.better !== 'low' && record.best !== undefined) out.best = Math.max(out.best, record.best); continue; }
+    if (record.kind === 'game' && record.better !== 'low' && record.best !== undefined) out.best = Math.max(out.best, record.best);
+    if (record.kind !== counted) continue;
     out.units += 1;
     out.stars += record.stars;
     if (record.status === 2) out.cleared += 1;
-    if (!last || record.updatedAt > last.updatedAt) last = record;
+    if (!last || record.updatedAt > last.updatedAt || (record.updatedAt === last.updatedAt && record.unit > last.unit)) last = record;
   }
   if (game.resume) out.lastAt = Math.max(out.lastAt, game.resume.t);
   out.lastUnit = game.resume?.unit ?? last?.unit ?? '';

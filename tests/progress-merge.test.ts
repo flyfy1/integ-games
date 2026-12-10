@@ -5,10 +5,13 @@ import {
   LIMITS, emptyGame, fitToLimits, isEmptyGame, mergeGame, mergeKey, mergeRecord, mergeResume, recordProblem, sameGame, sanitizeGame, sanitizeRecords, summarize, unitRecord, utf8Bytes, validateGame,
   type GameProgress, type ProgressRecord, type SaveKey
 } from '../src/core/progress';
+import { MockProgressServer } from '../src/core/progress-mock';
 import { seededRandom } from '../src/core/services';
 
 type Case = { name: string; a: GameProgress; b: GameProgress; want: GameProgress };
 const fixture = (name: string) => resolve(process.cwd(), 'tests/fixtures', name);
+type SummaryCase = { name: string; records: ProgressRecord[]; want: { cleared: number; units: number; stars: number; lastUnit: string } };
+const summaryCases = JSON.parse(readFileSync(resolve(process.cwd(), 'tests/fixtures/progress-summary.json'), 'utf8')) as SummaryCase[];
 const loadCases = (name: string) => JSON.parse(readFileSync(fixture(name), 'utf8')) as Case[];
 /** Compare as the contract says: top-level `updatedAt` ignored, records sorted by unit. */
 const shape = (game: GameProgress) => ({ ...game, updatedAt: 0, records: [...game.records].sort((x, y) => (x.unit < y.unit ? -1 : x.unit > y.unit ? 1 : 0)) });
@@ -302,11 +305,26 @@ describe('validation and limits', () => {
     expect(fitToLimits(ok).droppedKeys).toEqual([]);
   });
 
-  it('summarize: cleared units, stars, where to continue, the whole-game best and the last time played', () => {
-    const summary = summarize({ records: [rec('', { kind: 'game', best: 300, better: 'high', updatedAt: 50 }), rec('1-1', { status: 2, stars: 3, updatedAt: 10 }), rec('1-2', { status: 1, stars: 0, updatedAt: 40 }), rec('daily', { kind: 'mode', status: 2, stars: 2, updatedAt: 20 })] });
-    expect(summary).toEqual({ cleared: 2, units: 3, stars: 5, lastUnit: '1-2', best: 300, lastAt: 50 });
+  it('summarize: levels cleared, their stars, where to continue, the whole-game best and the last time played', () => {
+    const summary = summarize({ records: [rec('', { kind: 'game', best: 300, better: 'high', updatedAt: 50 }), rec('1-1', { status: 2, stars: 3, updatedAt: 10 }), rec('1-2', { status: 1, stars: 0, updatedAt: 40 }), rec('daily', { kind: 'mode', status: 2, stars: 2, updatedAt: 60 })] });
+    // The mode record is not a level: it is not counted, its stars are not counted, but playing it is "last played".
+    expect(summary).toEqual({ cleared: 1, units: 2, counted: 'level', stars: 3, lastUnit: '1-2', best: 300, lastAt: 60 });
     expect(summarize({ records: [rec('1-1', { status: 2, updatedAt: 10 })], resume: { unit: '1-2', t: 70 } })).toMatchObject({ lastUnit: '1-2', lastAt: 70 });
-    expect(summarize({ records: [] })).toEqual({ cleared: 0, units: 0, stars: 0, lastUnit: '', best: 0, lastAt: 0 });
+    expect(summarize({ records: [] })).toEqual({ cleared: 0, units: 0, counted: 'game', stars: 0, lastUnit: '', best: 0, lastAt: 0 });
+    // A game without levels: its whole-game record is what is counted, as on the server.
+    expect(summarize({ records: [rec('', { kind: 'game', status: 2, best: 9, better: 'high', updatedAt: 5 }), rec('endless', { kind: 'mode', status: 1, stars: 4, updatedAt: 6 })] })).toEqual({ cleared: 1, units: 1, counted: 'game', stars: 0, lastUnit: '', best: 9, lastAt: 6 });
+  });
+  it.each(summaryCases)('summary, the rule shared with the server: $name', ({ records, want }) => {
+    for (const record of records) expect(recordProblem(record), JSON.stringify(record)).toBeNull();
+    const { cleared, units, stars, lastUnit } = summarize({ records });
+    expect({ cleared, units, stars, lastUnit }).toEqual(want);
+    // ...and the in-memory server used by the browser tests answers the same.
+    const server = new MockProgressServer();
+    const token = server.signIn({ id: 1, name: 'Ann' });
+    const call = (method: string, path: string, body?: unknown) => server.handle(method, path, `Bearer ${token}`, body === undefined ? undefined : JSON.stringify(body)) as { status: number; body: string };
+    if (records.length) expect(call('PUT', '/api/progress/hop', { epoch: 0, records, keys: {}, updatedAt: 0 }).status).toBe(200);
+    const list = JSON.parse(call('GET', '/api/progress').body) as { games: Record<string, { summary: unknown }> };
+    if (records.length) expect(list.games.hop.summary).toEqual(want); else expect(list.games).toEqual({});
   });
   it('unitRecord builds what an adapter reports', () => {
     expect(unitRecord('1-1', { stars: 2 })).toEqual(rec('1-1', { status: 2, stars: 2 }));

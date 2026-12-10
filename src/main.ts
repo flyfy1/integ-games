@@ -1,5 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
-import { arcade, categoryInfo, categoryLabels, countWord, findGame, taglines, gameLoader, gamesInCategory, isGameCategory, isListed, loadGame, loadProgressAdapter, recommendationsFor, showsController } from './core/catalog';
+import { arcade, categoryInfo, categoryLabels, countWord, findGame, taglines, gameLoader, gamesInCategory, hasProgressAdapter, isGameCategory, isListed, loadGame, loadProgressAdapter, recommendationsFor, showsController } from './core/catalog';
 import { createShellServices, progressStore, storageFor } from './core/services';
 import { apiBase, consumeLoginResult, currentPlayer, endSession, leaderboard, loadPlayer, login, logout, sessionKey, sessionToken, submitScore } from './core/online';
 import { ProgressSync, type GameSession, type LocalSummary, type SyncStatus } from './core/progress-sync';
@@ -291,15 +291,31 @@ function paintSyncLine(): void {
     line.dataset.state = status.state; line.dataset.tone = syncTone(status);
   });
 }
-/** "2-3 · ★ 14": where the player is and what they have, from this device's records. */
+/**
+ * "Hole 3 · ★ 14": where the player is, in the game's own words, and what they have, from this device's records.
+ * The unit's name comes from the game's adapter and is kept with the records; a unit nobody has named yet shows
+ * nothing (never the raw id) and is named right after the paint (`nameUnits`).
+ */
 function whereText(summary: LocalSummary | undefined): string {
   if (!summary) return '';
   const parts: string[] = [];
-  if (summary.lastUnit) parts.push(summary.lastUnit);
+  const label = summary.label ? tr(summary.label.en, summary.label.zh) : '';
+  if (label) parts.push(label);
   if (summary.stars > 0) parts.push(`★ ${summary.stars}`);
   else if (summary.best > 0) parts.push(tr(`Best ${summary.best.toLocaleString()}`, `最高 ${summary.best.toLocaleString()}`));
-  else if (summary.cleared > 0) parts.push(tr(`${summary.cleared} cleared`, `已过 ${summary.cleared} 关`));
+  else if (summary.counted === 'level' && summary.cleared > 0) parts.push(tr(`${summary.cleared} cleared`, `已过 ${summary.cleared} 关`));
+  else if (summary.counted === 'game' && summary.cleared > 0) parts.push(tr('Completed', '已通关'));
   return parts.join(' · ');
+}
+/** The games on the page whose "continue" unit has no name yet: ask their adapters (small files, after the paint), then repaint. */
+let namingUnits = false;
+function nameUnits(): void {
+  if (namingUnits) return;
+  const shown = new Set([...appRoot.querySelectorAll<HTMLElement>('[data-continue-card], [data-progress-item]')].map((item) => item.dataset.continueCard ?? item.dataset.progressItem ?? ''));
+  const nameless = [...progressView.values()].filter((summary) => shown.has(summary.slug) && summary.lastUnit && !summary.label && hasProgressAdapter(summary.slug)).map((summary) => summary.slug);
+  if (!nameless.length) return;
+  namingUnits = true;
+  window.setTimeout(() => { void sync.labelGames(nameless).then((named) => { namingUnits = false; if (named && !activeSlug) repaintProgress(); }, () => { namingUnits = false; }); }, 0);
 }
 function progressHintHTML(): string {
   return `<p class="progress-hint" data-progress-hint role="status"><span>${tr('Nice! That is saved on this device. Log in and your progress follows you to any device.', '过关啦！进度现在只存在这台设备上，登录后换一台设备也能接着玩。')}</span><button class="secondary-button" data-action="login">${tr('Log in', '登录')}</button><button class="hint-close" data-action="hint-dismiss" aria-label="${tr('Dismiss', '关闭')}">×</button></p>`;
@@ -349,13 +365,14 @@ function paintProgressPage(): void {
   if (!page) return;
   readProgressView();
   page.outerHTML = progressPage();
+  nameUnits();
 }
 /** After a background exchange: show what arrived (the Continue row, the list), without touching anything else. */
 function repaintProgress(): void {
   readProgressView();
   if (appRoot.querySelector('[data-progress-page]')) { paintProgressPage(); return; }
   const row = appRoot.querySelector('[data-continue]');
-  if (row) { row.outerHTML = continueRow(!!row.querySelector('[data-progress-hint]')); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); }
+  if (row) { row.outerHTML = continueRow(!!row.querySelector('[data-progress-hint]')); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); nameUnits(); }
 }
 async function forget(slug: string): Promise<void> {
   appRoot.querySelectorAll<HTMLButtonElement>('.progress-confirm button').forEach((button) => { button.disabled = true; });
@@ -378,7 +395,7 @@ async function render(): Promise<void> {
   versusActive = versusRequested; versusRequested = false;
   const token = ++viewToken;
   const current = route();
-  if (current === '/' || current === '') { applyPageMetadata(); appRoot.innerHTML = home(); const pond = appRoot.querySelector<HTMLElement>('[data-hero-pond]'); if (pond) disposeHero = mountHomePond(pond); void hydrateLeaderboard(); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); }
+  if (current === '/' || current === '') { applyPageMetadata(); appRoot.innerHTML = home(); const pond = appRoot.querySelector<HTMLElement>('[data-hero-pond]'); if (pond) disposeHero = mountHomePond(pond); void hydrateLeaderboard(); if (appRoot.querySelector('[data-progress-hint]')) sync.hintShown(); nameUnits(); }
   else if (current.startsWith('/play/')) { const slug = decodeURIComponent(current.slice('/play/'.length)); applyPageMetadata(findGame(slug)); await gamePage(slug, token); }
   else { applyPageMetadata(); appRoot.innerHTML = layout(notFound()); }
   showUpdatePrompt();

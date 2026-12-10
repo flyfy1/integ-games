@@ -1,7 +1,7 @@
 import type { GameStorage, ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
 import { bestOf, unitRecord } from '../_shared/progress-kit';
-import { MARKS, loadRecords, medalFor, recordMark, recordTime, rushTargets, stageTargets, type Records } from './challenge.js';
+import { MARKS, MODES, MUTATORS, loadRecords, medalFor, recordMark, recordTime, rushTargets, stageTargets, type Records } from './challenge.js';
 import { loadBest, loadProgress, loadResume, readStorage, saveBest, saveProgress } from './progress.js';
 
 /**
@@ -28,6 +28,10 @@ export const ACT_IDS = [0, 1, 2, 3, 4];
 export const actStages = (act: number): number[] => STAGE_IDS.filter((id) => Math.floor((id - 1) / 4) === act);
 const MARK_IDS = Object.keys(MARKS) as (keyof typeof MARKS)[];
 const NO_RECORDS: Records = { times: {}, rush: {}, marks: {} };
+/** The stage numerals and the difficulty names as `campaign.js` has them (it loads the art, so they are repeated
+ *  here; tests/progress-labels.test.ts holds them to the game's own). */
+export const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
+export const DIFFICULTY_NAMES: Record<string, readonly [string, string]> = { easy: ['Easy', '简单'], normal: ['Normal', '普通'], hard: ['Hard', '困难'] };
 
 const cleared = (storage: GameStorage, difficulty: string): Set<number> => { try { return loadProgress(storage, difficulty); } catch { return new Set(); } };
 const challenge = (storage: GameStorage, difficulty: string): Records => { try { return loadRecords(storage, difficulty); } catch { return NO_RECORDS; } };
@@ -107,6 +111,34 @@ const adapter: ProgressAdapter = {
         }
       }
     } catch { /* a storage that refuses: the save stays as it was */ }
+  },
+
+  /**
+   * A stage as its card names it ("Level VII" / "第 VII 关"), with the difficulty when it is not Normal ("Level VII ·
+   * Hard"); a mark, a boss rush and a run score say which one ("Level VII · Glass", "Boss rush · Act 2",
+   * "Campaign run · III").
+   */
+  label(unit, lang) {
+    if (typeof unit !== 'string') return undefined;
+    const i = lang === 'zh' ? 1 : 0, [d, what, mark, ...rest] = unit.split(':');
+    if (!Object.prototype.hasOwnProperty.call(DIFFICULTY_NAMES, d) || what === undefined || rest.length) return undefined;
+    const tail = d === 'normal' ? '' : ` · ${DIFFICULTY_NAMES[d][i]}`;
+    const stageOf = (text: string) => STAGE_IDS.find((id) => String(id) === text);
+    const level = (id: number) => (i ? `第 ${NUMERALS[id - 1]} 关` : `Level ${NUMERALS[id - 1]}`);
+    const stage = stageOf(what);
+    if (stage !== undefined) {
+      if (mark === undefined) return level(stage) + tail;
+      if (!(MARK_IDS as readonly string[]).includes(mark)) return undefined;
+      // The modifier's name without its explanation ("Glass · one hit fells you").
+      const full = `${level(stage)} · ${MUTATORS[mark as keyof typeof MARKS][i].split(' · ')[0]}${tail}`;
+      return full.length > 32 ? full.replace(/^Level /, '') : full;
+    }
+    if (mark !== undefined) return undefined;
+    const act = ACT_IDS.find((id) => `rush-${id}` === what);
+    if (act !== undefined) return `${MODES.rush[i].split(' · ')[0]} · ${i ? `第 ${act + 1} 章` : `Act ${act + 1}`}${tail}`;
+    const from = what.startsWith('run-') ? stageOf(what.slice(4)) : undefined;
+    if (from !== undefined) return `${MODES.campaign[i]} · ${i ? level(from) : NUMERALS[from - 1]}${tail}`;
+    return undefined;
   },
 
   /** The stage the title's "Continue run" opens: the next stage of the run saved on the chosen difficulty. */

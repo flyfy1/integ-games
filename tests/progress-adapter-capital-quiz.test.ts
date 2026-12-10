@@ -7,6 +7,7 @@ import { cleanAtlas, emptyAtlas, MODES, type Atlas } from '../src/games/capital-
 import { JOURNEY, STOPS, cleanJourney, continentOpen, emptyJourney, nextStop, recordStop, type Journey } from '../src/games/capital-quiz/modes';
 import adapter from '../src/games/capital-quiz/progress-adapter';
 import { adapterContract, memoryStorage, type MemoryStorage } from './fixtures/adapter-contract';
+import { flagRecord } from '../src/games/_shared/progress-kit';
 
 const stamp = (records: ProgressRecord[]) => records.map((record) => ({ ...record, updatedAt: 5000, firstClearedAt: record.status === 2 ? 4000 : 0, plays: record.status === 2 ? Math.max(1, record.plays) : record.plays }));
 /** Journeys as the game's own `recordStop` builds them: [continent, stop, right answers]. */
@@ -44,7 +45,7 @@ describe('Geo Quiz adapter', () => {
     expect(adapter.toRecords(storage)).toEqual([
       unitRecord('europe-1'), unitRecord('europe-2'), unitRecord('europe-3', { stars: 1, best: 9, better: 'high' }),
       unitRecord('north-america-1'), unitRecord('north-america-3', { status: 1, best: 6, better: 'high' }), // an exam tried out of turn does not count as a stop
-      unitRecord('capital:FR'), unitRecord('capital:US'), unitRecord('flag:CA'), unitRecord('shape:JP'),
+      flagRecord('capital:FR'), flagRecord('capital:US'), flagRecord('flag:CA'), flagRecord('shape:JP'),
       unitRecord('capital', { kind: 'mode', status: 1, best: 1320, better: 'high' }), unitRecord('daily-score', { kind: 'mode', status: 1, best: 1480, better: 'high' }), unitRecord('blitz', { kind: 'mode', status: 1, best: 2400, better: 'high' }),
       unitRecord('daily', { kind: 'mode', status: 2, best: 6, better: 'high', plays: 11 })
     ]);
@@ -71,7 +72,7 @@ describe('Geo Quiz adapter', () => {
     const storage = memoryStorage({ lang: 'zh', journey: travelled([['Europe', 0, 5]]), atlas: atlasOf(['FR'], [], ['IT']), review: atlasOf(['DE', 'ES'], ['JP']), 'capital-quiz-best': 900, 'daily-ten': { ...daily, bestStreak: 1, played: 1 }, 'daily-ten-last': { day: '2026-12-09', correct: 8 }, save: { mode: 'flag' } });
     adapter.absorb(storage, stamp([
       unitRecord('europe-2'), unitRecord('europe-3', { stars: 1, best: 9, better: 'high' }), unitRecord('north-america-1'), unitRecord('north-america-3', { status: 1, best: 6, better: 'high' }), unitRecord('asia-3', { stars: 1 }), unitRecord('mars-1'),
-      unitRecord('capital:DE'), unitRecord('capital:FR'), unitRecord('flag:BR'), unitRecord('shape:JP'), unitRecord('capital:ZZ'), unitRecord('border:FR'), unitRecord('flag:US', { status: 1 }),
+      flagRecord('capital:DE'), flagRecord('capital:FR'), flagRecord('flag:BR'), flagRecord('shape:JP'), flagRecord('capital:ZZ'), flagRecord('border:FR'), flagRecord('flag:US', { status: 1 }),
       unitRecord('capital', { kind: 'mode', status: 1, best: 1500 }), unitRecord('type', { kind: 'mode', status: 1, best: 640 }), unitRecord('daily-score', { kind: 'mode', status: 1, best: 1480 }), unitRecord('daily', { kind: 'mode', best: 9, plays: 20 })
     ]));
     const journey = cleanJourney(storage.get('journey', null));
@@ -89,7 +90,7 @@ describe('Geo Quiz adapter', () => {
   it('never lowers, writes nothing for worse records, and clamps what the game cannot produce', () => {
     const keys = { journey: middle, atlas: atlasOf(['FR', 'US']), review: atlasOf(['MX']), 'capital-quiz-best': 1500, 'daily-ten': daily };
     const storage = memoryStorage(keys);
-    adapter.absorb(storage, stamp([unitRecord('europe-1'), unitRecord('europe-3', { stars: 1, best: 8, better: 'high' }), unitRecord('north-america-2', { status: 1 }), unitRecord('capital:FR'), unitRecord('capital:MX', { status: 1 }), unitRecord('capital', { kind: 'mode', status: 1, best: 100 }), unitRecord('capital:US', { kind: 'mode' }), unitRecord('daily', { kind: 'mode', best: 2, plays: 3 })]));
+    adapter.absorb(storage, stamp([unitRecord('europe-1'), unitRecord('europe-3', { stars: 1, best: 8, better: 'high' }), unitRecord('north-america-2', { status: 1 }), flagRecord('capital:FR'), flagRecord('capital:MX', { status: 1 }), unitRecord('capital', { kind: 'mode', status: 1, best: 100 }), { ...flagRecord('capital:US'), kind: 'game' as const }, unitRecord('daily', { kind: 'mode', best: 2, plays: 3 })]));
     expect(Object.fromEntries(storage.values)).toEqual(keys); expect(storage.writes).toEqual([]);
     adapter.absorb(storage, stamp([unitRecord('north-america-3', { status: 1, best: 99, better: 'high' }), unitRecord('africa-3', { status: 1, best: 4, better: 'low' }), unitRecord('capital', { kind: 'mode', status: 1, best: 9e15 })]));
     expect(cleanJourney(storage.get('journey', null)).bestExam).toEqual({ Europe: 9, 'North America': 10 });
@@ -149,8 +150,8 @@ describe('Geo Quiz adapter', () => {
 
   it('older and broken saves: missing keys, wrong types, countries that are not in the bank', () => {
     const storage = memoryStorage({ journey: { cleared: { Europe: 7.9, Asia: 'x', Atlantis: 3 }, bestExam: { Europe: 99 } }, atlas: { capital: ['FR', 'FR', 'ZZ', 5], flag: 'all', extra: ['US'] }, 'capital-quiz-best': 'high', 'capital-quiz-best-flag': -5 });
-    expect(adapter.toRecords(storage)).toEqual([unitRecord('europe-1'), unitRecord('europe-2'), unitRecord('europe-3', { stars: 1, best: 10, better: 'high' }), unitRecord('capital:FR')]);
-    adapter.absorb(storage, stamp([unitRecord('flag:FR')]));
+    expect(adapter.toRecords(storage)).toEqual([unitRecord('europe-1'), unitRecord('europe-2'), unitRecord('europe-3', { stars: 1, best: 10, better: 'high' }), flagRecord('capital:FR')]);
+    adapter.absorb(storage, stamp([flagRecord('flag:FR')]));
     expect(storage.get('atlas', null)).toEqual(emptyAtlasWith({ capital: ['FR'], flag: ['FR'] }));
   });
 });

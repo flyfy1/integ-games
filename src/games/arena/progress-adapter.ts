@@ -111,6 +111,15 @@ const adapter: ProgressAdapter = {
     absorbDaily(storage, records);
   },
 
+  /** A battleground by its own name; the Daily as the camp screen titles it (menu.ts). */
+  label(unit, lang) {
+    const zh = lang === 'zh';
+    if (isStage(unit)) return zh ? STAGES[unit].zh : STAGES[unit].name;
+    if (unit === BEST_UNIT) return zh ? '最佳战绩' : 'Best run';
+    if (unit === 'daily') return zh ? '每日战役' : 'Daily Battle';
+    return undefined;
+  },
+
   resumeUnit(storage) { return resumeStage(read(storage)); }
 };
 

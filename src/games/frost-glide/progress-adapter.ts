@@ -1,7 +1,8 @@
 import type { ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
 import { bestOf, clearedUnits, countOf, unitRecord } from '../_shared/progress-kit';
-import { LEVELS } from './levels';
+import { createI18n } from './i18n';
+import { LEVELS, levelById, levelCode } from './levels';
 import { resumeLevel } from './progress';
 import { starsFor } from './rules';
 import { MAX_MOVES, SAVE_KEY, readSave } from './save';
@@ -48,6 +49,14 @@ const adapter: ProgressAdapter = {
       if (mine === undefined || moves < mine) { save.best[level.id] = moves; rose = true; }
     }
     if (rose) storage.set(SAVE_KEY, save);
+  },
+
+  /** A level as the menu names it: its chapter-position code and its name ("3-4 · Turnabout"), or "Level 3-4". */
+  label(unit, lang) {
+    const level = typeof unit === 'string' ? levelById(unit) : undefined;
+    if (!level) return undefined;
+    const l = lang === 'zh' ? 'zh' : 'en', code = levelCode(level), name = level.name?.[l];
+    return name ? `${code} · ${name}` : createI18n(l).t('levelN', { code });
   },
 
   /** The level the game opens on: the first one still to clear. */

@@ -47,6 +47,12 @@ const adapter: ProgressAdapter = {
     if (rose) storage.set(SAVE_KEY, save);
   },
 
+  /** A level by its id and its own name: "1-2 · Driftwood" / "1-2 · 浮木". */
+  label(unit, lang) {
+    const level = LEVELS.find((item) => item.id === unit);
+    return level ? `${level.id} · ${level.name[lang === 'zh' ? 'zh' : 'en']}` : undefined;
+  },
+
   resumeUnit(storage) { return resumeLevel(readSave(storage)).id; }
 };
 

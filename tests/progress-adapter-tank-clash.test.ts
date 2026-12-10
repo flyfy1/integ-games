@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameServices } from '../src/core/game-types';
-import { unitRecord, type ProgressRecord } from '../src/core/progress';
+import { summarize, unitRecord, type ProgressRecord } from '../src/core/progress';
 import tankClash from '../src/games/tank-clash';
 import type { ArenaState } from '../src/games/tank-clash/engine';
 import { COOP_STAGE_COUNT } from '../src/games/tank-clash/maps';
 import adapter from '../src/games/tank-clash/progress-adapter';
 import { loadCampaign, nextStage, stageUnlocked, type CampaignSave } from '../src/games/tank-clash/save';
 import { adapterContract, memoryStorage, type MemoryStorage } from './fixtures/adapter-contract';
+import { flagRecord } from '../src/games/_shared/progress-kit';
 
 const stamp = (records: ProgressRecord[]) => records.map((record) => ({ ...record, updatedAt: 5000, firstClearedAt: record.status === 2 ? 4000 : 0, plays: record.status === 2 ? Math.max(1, record.plays) : record.plays }));
 const fill = <T,>(values: T[], rest: T): T[] => Array.from({ length: COOP_STAGE_COUNT }, (_, i) => values[i] ?? rest);
@@ -46,7 +47,7 @@ describe('Tank Clash adapter', () => {
   it('reports stages with their stars, Hard crowns as units of their own, the stage of the run in progress, and the best score', () => {
     const storage = memoryStorage({ ...lobby, best: 15300, campaign: campaign([3, 1, 0, 0, 2], [true, false, false, true], run(2)) });
     expect(adapter.toRecords(storage)).toEqual([
-      unitRecord('stage-1', { stars: 3 }), unitRecord('stage-1:hard'), unitRecord('stage-2', { stars: 1 }), unitRecord('stage-3', { status: 1 }), unitRecord('stage-4:hard'), unitRecord('stage-5', { stars: 2 }),
+      unitRecord('stage-1', { stars: 3 }), flagRecord('stage-1:hard'), unitRecord('stage-2', { stars: 1 }), unitRecord('stage-3', { status: 1 }), flagRecord('stage-4:hard'), unitRecord('stage-5', { stars: 2 }),
       unitRecord('score', { kind: 'mode', status: 1, best: 15300, better: 'high' })
     ]);
     expect(adapter.progressKeys).toEqual(['campaign', 'best']);
@@ -67,7 +68,7 @@ describe('Tank Clash adapter', () => {
     const storage = memoryStorage({ ...lobby, best: 800, campaign: mine });
     adapter.absorb(storage, stamp([
       unitRecord('stage-1', { stars: 3 }), unitRecord('stage-2', { stars: 0 }), unitRecord('stage-3', { status: 1, stars: 3 }), unitRecord('stage-6', { stars: 1 }), unitRecord('stage-7', { stars: 2 }),
-      unitRecord('stage-4:hard'), unitRecord('stage-1:hard', { status: 1 }), unitRecord('stage-13', { stars: 3 }), unitRecord('score', { kind: 'mode', status: 1, best: 4321 })
+      flagRecord('stage-4:hard'), flagRecord('stage-1:hard', { status: 1 }), unitRecord('stage-13', { stars: 3 }), unitRecord('score', { kind: 'mode', status: 1, best: 4321 })
     ]));
     const now = loadCampaign(storage.get('campaign', null));
     expect(now).toEqual(campaign([3, 1, 0, 1, 0, 2, 2], [false, false, false, true], run(1))); // a clear with no stars is one star; a Hard clear is a clear; "started" is nothing
@@ -80,11 +81,20 @@ describe('Tank Clash adapter', () => {
   it('never lowers: fewer stars, a missing crown, a lower best write nothing; impossible values are clamped', () => {
     const keys = { ...lobby, best: 5000, campaign: campaign([3, 2], [true], run(2)) };
     const storage = memoryStorage(keys);
-    adapter.absorb(storage, stamp([unitRecord('stage-1', { stars: 1 }), unitRecord('stage-2', { stars: 2 }), unitRecord('stage-3', { status: 0 }), unitRecord('score', { kind: 'mode', status: 1, best: 10 }), unitRecord('score', { kind: 'level', best: 9e9 }), unitRecord('stage-2:hard', { kind: 'mode' })]));
+    adapter.absorb(storage, stamp([unitRecord('stage-1', { stars: 1 }), unitRecord('stage-2', { stars: 2 }), unitRecord('stage-3', { status: 0 }), unitRecord('score', { kind: 'mode', status: 1, best: 10 }), unitRecord('score', { kind: 'level', best: 9e9 }), flagRecord('stage-2:hard', { status: 1 }), { ...flagRecord('stage-2:hard'), kind: 'game' as const }]));
     expect(Object.fromEntries(storage.values)).toEqual(keys); expect(storage.writes).toEqual([]);
     adapter.absorb(storage, stamp([unitRecord('stage-2', { stars: 99 }), unitRecord('score', { kind: 'mode', status: 1, best: 9e15 })]));
     expect(loadCampaign(storage.get('campaign', null)).stars[1]).toBe(3);
     expect(storage.get('best', 0)).toBe(1e12);
+  });
+
+  it('a Hard crown is a flag, not a level; one stored as a level record (before flags were modes) is still taken', () => {
+    const records = adapter.toRecords(memoryStorage({ campaign: campaign([2], [true]) }));
+    expect(records.find((record) => record.unit === 'stage-1:hard')?.kind).toBe('mode');
+    expect(summarize({ records })).toMatchObject({ units: 1, cleared: 1, stars: 2 });
+    const storage = memoryStorage({ campaign: campaign([1]) });
+    adapter.absorb(storage, stamp([unitRecord('stage-1', { stars: 1 }), unitRecord('stage-1:hard')]));
+    expect(loadCampaign(storage.get('campaign', null)).crowns[0]).toBe(true);
   });
 
   it('a real save: the game clears a stage on Hard, and a second device continues from it', () => {
@@ -101,7 +111,7 @@ describe('Tank Clash adapter', () => {
     const best = first.get('best', 0);
     expect(best).toBeGreaterThan(0);
     const records = adapter.toRecords(first);
-    expect(records).toEqual([unitRecord('stage-1', { stars: 3 }), unitRecord('stage-1:hard'), unitRecord('stage-2', { status: 1 }), unitRecord('score', { kind: 'mode', status: 1, best, better: 'high' })]);
+    expect(records).toEqual([unitRecord('stage-1', { stars: 3 }), flagRecord('stage-1:hard'), unitRecord('stage-2', { status: 1 }), unitRecord('score', { kind: 'mode', status: 1, best, better: 'high' })]);
 
     // The second device has its own, newer campaign key (it lost stage 1 once): the stars still arrive.
     const second = memoryStorage({ campaign: campaign([], [], null) });
@@ -134,7 +144,7 @@ describe('Tank Clash adapter', () => {
 
   it('older and broken saves: short arrays, wrong types, a run on a stage that does not exist', () => {
     const storage = memoryStorage({ best: 'lots', campaign: { stars: [2, '3', 9, -1, null], crowns: [1, 0, 'yes'], resume: { stageIndex: 99 } } });
-    expect(adapter.toRecords(storage)).toEqual([unitRecord('stage-1', { stars: 2 }), unitRecord('stage-1:hard'), unitRecord('stage-2', { stars: 3 }), unitRecord('stage-3', { stars: 3 }), unitRecord('stage-3:hard')]);
+    expect(adapter.toRecords(storage)).toEqual([unitRecord('stage-1', { stars: 2 }), flagRecord('stage-1:hard'), unitRecord('stage-2', { stars: 3 }), unitRecord('stage-3', { stars: 3 }), flagRecord('stage-3:hard')]);
     adapter.absorb(storage, stamp([unitRecord('stage-4', { stars: 2 })]));
     expect(storage.get('campaign', null)).toEqual(campaign([2, 3, 3, 2], [true, false, true])); // written in the current shape
   });

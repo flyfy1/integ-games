@@ -30,8 +30,13 @@ const META_KEY = `${PS}meta`;
 export const OLD_TIME = 1;
 /** Keys that are device state, never progress, in any game. */
 export const SHELL_DEVICE_KEYS: readonly string[] = ['seed'];
-/** Device state of games that have no adapter to say so themselves. */
-export const SHELL_DEVICE_KEYS_BY_GAME: Readonly<Record<string, readonly string[]>> = { 'pad-pals': ['button-maps'], ashfall: ['ashfall-save-probe'] };
+/**
+ * Device state the shell knows without loading a game's adapter: controller calibration and write probes. These
+ * are the machine's, whoever plays on it: they are never sent, never forgotten and never set aside. (The other
+ * keys an adapter lists as `deviceKeys` are never sent either, but they are the player's: a replay, a typed name,
+ * an old save waiting to be moved. They go with the player when the game is forgotten or another account signs in.)
+ */
+export const SHELL_DEVICE_KEYS_BY_GAME: Readonly<Record<string, readonly string[]>> = { 'pad-pals': ['button-maps'], 'tank-clash': ['button-maps'], ashfall: ['ashfall-save-probe'] };
 
 export const OPEN_WAIT_MS = 2500;
 export const PUSH_DEBOUNCE_MS = 3000;
@@ -66,15 +71,24 @@ function digest(text: string): string {
 
 type Stamp = { t: number; h?: string; gone?: 1 };
 type Meta = { stamped: boolean; owner: number | null; hint: 0 | 1 | 2 };
+/** What a game calls one of its units, in both languages (kept so the home page needs no game code to show it). */
+export type UnitLabel = { unit: string; en: string; zh: string };
 export type LocalGame = {
   epoch: number; records: ProgressRecord[]; resume?: Resume;
+  /** The game's own name for the unit "continue" points at (`summarize(...).lastUnit`), from its adapter. */
+  label?: UnitLabel;
   /** The server's `updatedAt` at the last exchange, and when that was by this device's clock. */
   serverAt: number; syncedAt: number;
   /** The adapter has read this game's save into records at least once. */
   derived: boolean;
 };
 export type StoreEnv = { storage?: () => Storage; now?: () => number; tab?: string };
-export type LocalSummary = ProgressSummary & { slug: string };
+export type LocalSummary = ProgressSummary & {
+  slug: string;
+  /** The game's name for `lastUnit` ('' when the game has no name for it); undefined when nobody has asked the game yet. */
+  label?: { en: string; zh: string };
+};
+const LABEL_CHARS = 64;
 
 /** The local side: stamps, records, and the copies set aside for other accounts. Never throws. */
 export class ProgressStore {
@@ -141,8 +155,13 @@ export class ProgressStore {
 
   // -------------------------------------------------------------------------------------------- game storage
   setDeviceKeys(slug: string, keys: readonly string[] | undefined): void { this.adapterDeviceKeys.set(slug, keys ?? []); }
+  /** Never sent to the account: the machine's own keys, and the keys the game's adapter keeps on the device. */
   isDeviceKey(slug: string, key: string): boolean {
-    return SHELL_DEVICE_KEYS.includes(key) || (SHELL_DEVICE_KEYS_BY_GAME[slug]?.includes(key) ?? false) || (this.adapterDeviceKeys.get(slug)?.includes(key) ?? false);
+    return this.isMachineKey(slug, key) || (this.adapterDeviceKeys.get(slug)?.includes(key) ?? false);
+  }
+  /** The machine's own (calibration, probes): stays put when a game is forgotten or an account is set aside. */
+  isMachineKey(slug: string, key: string): boolean {
+    return SHELL_DEVICE_KEYS.includes(key) || (SHELL_DEVICE_KEYS_BY_GAME[slug]?.includes(key) ?? false);
   }
   onWrite(listener: (slug: string, key: string) => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   /** Counts local changes of a game, so a push can tell whether anything changed while it was in flight. */
@@ -232,6 +251,8 @@ export class ProgressStore {
     const time = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0);
     const out: LocalGame = { epoch: clean.epoch, records: clean.records, serverAt: time(raw?.serverAt), syncedAt: time(raw?.syncedAt), derived: raw?.derived === true };
     if (clean.resume) out.resume = clean.resume;
+    const label = raw?.label as Partial<UnitLabel> | null | undefined;
+    if (label && typeof label === 'object' && typeof label.unit === 'string' && typeof label.en === 'string' && typeof label.zh === 'string') out.label = { unit: label.unit, en: label.en.slice(0, LABEL_CHARS), zh: label.zh.slice(0, LABEL_CHARS) };
     return out;
   }
   writeGame(slug: string, game: LocalGame): boolean { return this.write(gameKey(slug), JSON.stringify(game)); }
@@ -286,8 +307,11 @@ export class ProgressStore {
   }
 
   // ------------------------------------------------------------------------------------------------ listing
-  /** Every game this device holds anything of (values, stamps or records). */
-  slugs(): string[] {
+  /**
+   * Every game this device holds anything of (values, stamps or records). A game of which only device keys are
+   * here is left out, unless `withDeviceData`: then only the machine's own keys do not count.
+   */
+  slugs(withDeviceData = false): string[] {
     const out = new Set<string>();
     for (const key of this.allKeys()) {
       let rest: string | undefined;
@@ -297,7 +321,7 @@ export class ProgressStore {
       if (rest === undefined) continue;
       const slug = rest.split(':', 1)[0];
       if (!isGameSlug(slug)) continue;
-      if (key.startsWith(VALUE_PREFIX) && this.isDeviceKey(slug, rest.slice(slug.length + 1))) continue;
+      if (key.startsWith(VALUE_PREFIX) && (withDeviceData ? this.isMachineKey(slug, rest.slice(slug.length + 1)) : this.isDeviceKey(slug, rest.slice(slug.length + 1)))) continue;
       out.add(slug);
     }
     return [...out].sort();
@@ -309,7 +333,9 @@ export class ProgressStore {
       const game = this.readGame(slug), summary = summarize(game);
       // A game that was forgotten leaves only its epoch behind: nothing to show.
       if (game.records.length === 0 && !this.keyNames(slug).some((name) => !this.isDeviceKey(slug, name) && this.read(valueKey(slug, name)) !== null)) continue;
-      out.push({ slug, ...summary, best: Math.max(summary.best, this.shellBest(slug)) });
+      const row: LocalSummary = { slug, ...summary, best: Math.max(summary.best, this.shellBest(slug)) };
+      if (game.label && game.label.unit === summary.lastUnit) row.label = { en: game.label.en, zh: game.label.zh };
+      out.push(row);
     }
     return out;
   }
@@ -342,10 +368,14 @@ export class ProgressStore {
   }
 
   // ------------------------------------------------------------------------------- forgetting and setting aside
-  /** Remove a game from the live copy: values, stamps, records. Device keys stay (they belong to the device). */
+  /**
+   * Remove a game from the live copy: values, stamps, records, and what the game kept on the device for this
+   * player (a replay, a typed name, an old save not moved yet: left behind, the game would read it back as the
+   * next player's). Only the machine's own keys stay (controller calibration).
+   */
   wipeLive(slug: string): void {
     for (const name of this.keyNames(slug)) {
-      if (this.isDeviceKey(slug, name)) continue;
+      if (this.isMachineKey(slug, name)) continue;
       this.del(valueKey(slug, name)); this.del(stampKey(slug, name));
     }
     this.del(gameKey(slug)); this.del(dirtyKey(slug)); this.del(pendingKey(slug)); this.del(bestKey(slug));
@@ -357,16 +387,29 @@ export class ProgressStore {
    * first and the live data removed only when all of them fit; if there is no room, games the account already
    * holds in full are let go and only the unsynced ones are kept. False (and nothing changed) when even that
    * does not fit.
+   *
+   * What a game keeps on the device for its player (the adapter's device keys: a replay, a typed name, an old
+   * save the game has not moved yet) goes along as it is, in `device`: it is not on the server, and left in place
+   * the game would hand it to the next account (Shove Pond would move the first player's old `save` into the
+   * second player's progress). Only the machine's own keys stay.
    */
   setAsideAll(user: number): boolean {
-    const slugs = this.slugs();
+    const slugs = this.slugs(true);
     const entries = slugs.map((slug) => {
       const dirty = this.isDirty(slug);
       let game = this.localGame(slug);
-      const earlier = this.json<{ game?: unknown; dirty?: unknown; best?: unknown }>(asideKey(user, slug));
+      const earlier = this.json<AsideCopy>(asideKey(user, slug));
       if (earlier) game = mergeGame(game, sanitizeGame(earlier.game));
       const best = Math.max(this.shellBest(slug), typeof earlier?.best === 'number' ? earlier.best : 0);
-      return { slug, dirty: dirty || earlier?.dirty === true, previous: this.read(asideKey(user, slug)), text: JSON.stringify({ game, dirty: dirty || earlier?.dirty === true, best }) };
+      const device: Record<string, string> = { ...asideDevice(earlier) };
+      for (const name of this.keyNames(slug)) {
+        if (this.isMachineKey(slug, name) || !this.isDeviceKey(slug, name)) continue;
+        const raw = this.read(valueKey(slug, name));
+        if (raw !== null) device[name] = raw;
+      }
+      // (a game with device data is never "held in full by the account": its copy is kept when room is short)
+      const keep = dirty || earlier?.dirty === true || Object.keys(device).length > 0;
+      return { slug, dirty: keep, previous: this.read(asideKey(user, slug)), text: JSON.stringify({ game, dirty: dirty || earlier?.dirty === true, best, device } satisfies AsideCopy) };
     });
     const attempt = (list: typeof entries): boolean => {
       const done: typeof entries = [];
@@ -392,9 +435,17 @@ export class ProgressStore {
       const slug = key.slice(prefix.length);
       if (slug === '~recent') { const raw = this.read(key); if (raw !== null && this.read(RECENT_KEY) === null) this.write(RECENT_KEY, raw); this.del(key); continue; }
       if (!isGameSlug(slug)) { this.del(key); continue; }
-      const aside = this.json<{ game?: unknown; dirty?: unknown; best?: unknown }>(key);
-      const local = this.localGame(slug), hadLocal = !isEmptyGame(local);
-      const ok = this.applyFinal(slug, mergeGame(local, sanitizeGame(aside?.game)), local);
+      const aside = this.json<AsideCopy>(key);
+      const local = this.localGame(slug), hadLocal = !isEmptyGame(local), copy = sanitizeGame(aside?.game);
+      let ok = this.applyFinal(slug, mergeGame(local, copy), local);
+      // The player's device data comes back where nothing took its place meanwhile. (A key that was set aside as
+      // a save key before its adapter was known, and is a device key now, is one of these too.)
+      const device = { ...asideDevice(aside) };
+      for (const [name, entry] of Object.entries(copy.keys)) if (entry.v !== undefined && this.isDeviceKey(slug, name) && !(name in device)) device[name] = entry.v;
+      for (const [name, raw] of Object.entries(device)) {
+        if (this.isMachineKey(slug, name) || this.read(valueKey(slug, name)) !== null) continue;
+        ok = this.write(valueKey(slug, name), raw) && ok;
+      }
       if (typeof aside?.best === 'number' && aside.best > this.shellBest(slug)) this.write(bestKey(slug), JSON.stringify(aside.best));
       const game = this.readGame(slug);
       game.serverAt = 0; // the account may have moved on meanwhile: exchange again
@@ -420,6 +471,15 @@ export class ProgressStore {
     }
     return found;
   }
+}
+
+type AsideCopy = { game?: unknown; dirty?: unknown; best?: unknown; device?: unknown };
+/** The device values of a set-aside copy: key → the stored text. Anything else in there is dropped. */
+function asideDevice(copy: AsideCopy | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  const raw = copy?.device;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const [name, value] of Object.entries(raw as Record<string, unknown>)) if (typeof value === 'string') out[name] = value;
+  return out;
 }
 
 // ============================================================================================== the engine
@@ -696,12 +756,45 @@ export class ProgressSync {
     }
     // (a game nobody has played yet has no "continue" point worth telling the account)
     if (unit !== undefined && isUnit(unit) && unit !== game.resume?.unit && have.size > 0) { game.resume = { unit, t: Math.max(now, (game.resume?.t ?? 0) + (first ? 0 : 1)) }; changed = true; }
-    if (!changed) return;
+    if (!changed) { this.relabel(slug, adapter); return; }
     game.records = [...have.values()].sort((a, b) => (a.unit < b.unit ? -1 : a.unit > b.unit ? 1 : 0));
     game.derived = true;
     this.store.writeGame(slug, game);
     this.store.markDirty(slug);
+    this.relabel(slug, adapter);
     if (cleared) this.clearedForTheFirstTime();
+  }
+  /**
+   * Keep the game's own name for its "continue" unit next to its records ("Hole 3", "第 3 洞"), so the home page
+   * can show it without loading any game code. Asked again whenever the unit changes; a unit the game has no
+   * name for is remembered as nameless. Display only: it is not sent and does not mark the game as changed.
+   */
+  private relabel(slug: string, adapter: ProgressAdapter | undefined | null): boolean {
+    if (!adapter || this.store.frozen()) return false;
+    const game = this.store.readGame(slug), unit = summarize(game).lastUnit;
+    const name = (lang: 'en' | 'zh'): string => { try { const text = unit ? adapter.label?.(unit, lang) : undefined; return typeof text === 'string' ? text.trim() : ''; } catch { return ''; } };
+    const next = { unit, en: name('en'), zh: name('zh') };
+    if (game.label && game.label.unit === next.unit && game.label.en === next.en && game.label.zh === next.zh) return false;
+    game.label = next;
+    return this.store.writeGame(slug, game);
+  }
+  /**
+   * Name the "continue" units of these games (the ones the page is showing without a name: saves and records
+   * that arrived before this device asked the game). Loads each game's small adapter file, not the game. True
+   * when a name was added, so the caller repaints.
+   */
+  async labelGames(slugs: readonly string[]): Promise<boolean> {
+    let named = false;
+    for (const slug of slugs) {
+      let adapter = this.adapters.get(slug);
+      if (adapter === undefined && this.env.adapterFor) {
+        try { adapter = (await this.env.adapterFor(slug)) ?? null; } catch { continue; }
+        this.adapters.set(slug, adapter);
+        this.store.setDeviceKeys(slug, adapter?.deviceKeys);
+      }
+      if (this.relabel(slug, adapter)) named = true;
+    }
+    return named;
   }
   private clearedForTheFirstTime(): void {
     if (this.user || this.store.meta().hint !== 0) return;
@@ -721,6 +814,7 @@ export class ProgressSync {
     this.store.applyFinal(slug, final, local);
     if (final.epoch !== local.epoch) this.store.clearShellBest(slug);
     this.absorb(slug, adapter);
+    this.relabel(slug, adapter);
   }
 
   // ------------------------------------------------------------------------------------------------ pushing
@@ -974,7 +1068,7 @@ export class ProgressSync {
       } catch { return false; }
       if (gen !== this.gen) return false;
     }
-    await Promise.all(this.store.slugs().map((slug) => this.forgetGame(slug)));
+    await Promise.all(this.store.slugs(true).map((slug) => this.forgetGame(slug))); // (a game of which only device data is left, too)
     this.notify();
     return true;
   }
