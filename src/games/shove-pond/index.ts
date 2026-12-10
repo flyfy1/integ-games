@@ -2,7 +2,7 @@ import type { GameController, GameModule, GameServices } from '../../core/game-t
 import { createAudio } from './audio';
 import { botReactions, countRound, emptyStats, titlesFor, type SeatStats } from './banter';
 import { botPlan, type BotLevel } from './bot';
-import { FROG_NAMES, createI18n, defaultLang, isLang, type Key, type Lang } from './i18n';
+import { FROG_NAMES, createI18n, defaultLang, type Key } from './i18n';
 import { LESSONS, PUZZLES, buildScenario, scenarioPlans, scenarioWon, type Scenario } from './levels';
 import { createOnline, type OnlineLink } from './net';
 import { inviteLine, mountLobbyTag } from '../_shared/invite';
@@ -12,13 +12,14 @@ import { PALETTE, createRenderer, type Emote, type Look } from './render';
 import {
   BRACE, DOWN, LEFT, RIGHT, SIT, UP, createMatch, crownOf, moveOrder, normalizePlan, planFromString, resolveRound, stateHash, type Plan, type RoundResult, type State
 } from './sim';
+import progressAdapter from './progress-adapter';
+import { NAME_MAX, SAVE_KEY, migrateSave, readName, readSave, writeName } from './save';
 import { STYLES } from './styles';
 
 /**
  * Shove Pond shell: stage, sizing, frame loop, HUD, menus and input. Rules are in `sim.ts` (pure), bots in
  * `bot.ts`, scenarios in `levels.ts`, drawing in `render.ts`, online rooms in `net.ts` over the shared relay kit.
  */
-type Save = { v: 1; lang?: Lang; school: number; puzzles: string[]; ladder: number; name?: string; matches: number; wins: number; best: number };
 type SeatKind = 'me' | 'bot' | 'pass' | 'remote';
 type SeatCfg = { kind: SeatKind; level: BotLevel; name: string };
 type MatchMode = 'quick' | 'ladder' | 'pass' | 'online';
@@ -34,22 +35,9 @@ type MatchScene = {
 type Scene = ScenarioScene | MatchScene;
 type Phase = 'idle' | 'plan' | 'reveal' | 'card';
 
-const SAVE_KEY = 'save';
 const ARROWS = ['↑', '→', '↓', '←'];
 const PLAN_SECONDS = 8, FIRST_SECONDS = 15;
 const LADDER_LEVELS: BotLevel[] = [1, 2, 3];
-
-function loadSave(services: GameServices): Save {
-  const raw = services.storage.get<Partial<Save> | null>(SAVE_KEY, null);
-  return {
-    v: 1, lang: isLang(raw?.lang) ? raw.lang : undefined,
-    school: Math.max(0, Math.min(5, Number(raw?.school) || 0)),
-    puzzles: Array.isArray(raw?.puzzles) ? raw.puzzles.filter((p): p is string => typeof p === 'string') : [],
-    ladder: Math.max(0, Math.min(3, Number(raw?.ladder) || 0)),
-    name: typeof raw?.name === 'string' ? raw.name.slice(0, 14) : undefined,
-    matches: Number(raw?.matches) || 0, wins: Number(raw?.wins) || 0, best: Number(raw?.best) || 0
-  };
-}
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> | null = null, ...children: (Node | string | null | undefined | false)[]) => {
   const el = document.createElement(tag);
@@ -75,7 +63,9 @@ export const shovePond: GameModule = {
     accent: '#5fd068', mechanic: 'Plan three hops, shove frogs into the pond'
   },
   mount(host: HTMLElement, services: GameServices): GameController {
-    let save = loadSave(services);
+    migrateSave(services.storage); // an old save: progress to `pond`, the frog name to this device's `name`
+    const save = readSave(services.storage);
+    let frogName = readName(services.storage);
     let i18n = createI18n(save.lang ?? defaultLang());
     const t = (k: Key, v?: Record<string, string | number>) => i18n.t(k, v);
     const persist = () => services.storage.set(SAVE_KEY, save);
@@ -135,8 +125,8 @@ export const shovePond: GameModule = {
 
     /** A player without a chosen name gets a random pond name once (so two guests are not both "Lily"). */
     function myName(): string {
-      if (!save.name) { save.name = `${FROG_NAMES[Math.floor(services.random() * FROG_NAMES.length)][i18n.lang]}${Math.floor(services.random() * 90 + 10)}`; persist(); }
-      return save.name;
+      if (!frogName) { frogName = `${FROG_NAMES[Math.floor(services.random() * FROG_NAMES.length)][i18n.lang]}${Math.floor(services.random() * 90 + 10)}`; writeName(services.storage, frogName); }
+      return frogName;
     }
     const say = (text: string, ms = 1400) => {
       toast.textContent = text; toast.style.opacity = '1';
@@ -684,9 +674,9 @@ export const shovePond: GameModule = {
     }
     function openOnline(error?: string) {
       phase = 'card';
-      const name = h('input', { class: 'name', value: myName(), maxlength: '14', 'aria-label': t('menu.name') }) as HTMLInputElement;
+      const name = h('input', { class: 'name', value: myName(), maxlength: String(NAME_MAX), 'aria-label': t('menu.name') }) as HTMLInputElement;
       const code = h('input', { maxlength: '4', placeholder: 'ABCD', 'aria-label': t('menu.code'), autocapitalize: 'characters' }) as HTMLInputElement;
-      const saveName = () => { save.name = name.value.trim().slice(0, 14) || undefined; persist(); };
+      const saveName = () => { frogName = name.value.trim().slice(0, NAME_MAX) || undefined; writeName(services.storage, frogName); };
       const extra = h('div', { class: 'sp-board' },
         h('div', { class: 'sp-inline' }, name),
         h('button', { class: 'sp-small primary', onclick: () => { saveName(); void online.create().then(ok => { if (!ok) openOnline(t('room.error')); else closePanel(); }); } }, `＋ ${t('menu.create')}`),
@@ -797,6 +787,8 @@ export const shovePond: GameModule = {
     /** Stages a lively mid-match moment (used by scripts/capture-game-art.mjs): a crowned leader, a wobbling rim,
      *  my three-hop plan aimed into a line of frogs, and an emote. */
     (root as unknown as { __sp: unknown }).__sp = {
+      /** For tests: the save as the game holds it, and the main menu. */
+      save: () => save, menu: () => openMenu(true),
       stage() {
         closePanel(); online.leave();
         startLocalMatch('quick');
@@ -875,7 +867,8 @@ export const shovePond: GameModule = {
         host.replaceChildren();
       }
     };
-  }
+  },
+  progress: progressAdapter
 };
 
 export default shovePond;
