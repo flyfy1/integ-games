@@ -2,7 +2,8 @@ import type { GameModule, GameServices } from '../../core/game-types';
 import { BUTTON_INDEX, createInput, createSound, startLoop, type ButtonName, type PadState } from '../_shared/gamepad-kit';
 import { defaultLang, isLang, t, type Key, type Lang, type SpokenKey } from './i18n';
 import { dailyKey, dailyRandom, playedToday, readDaily, recordDaily } from '../_shared/daily';
-import { CARRY_LEVEL, COMBO_LEVELS, combosOpen, RACE_LEVEL, shortLevel, bestStars, DIFFICULTIES, DIFFICULTY_ICONS, emptyProgress, isMastered, isOpen, isProgress, levelStars, LEVELS, masteredCount, maxScore, PARTY_LEVEL, recordResult, starCount, STARS_PER_STICKER, starsFor, starsToNextSticker, stickerCount, STICKERS, totalScore, type Difficulty, type Level, type Progress } from './levels';
+import progressAdapter from './progress-adapter';
+import { CARRY_LEVEL, COMBO_LEVELS, combosOpen, RACE_LEVEL, shortLevel, bestStars, DIFFICULTIES, DIFFICULTY_ICONS, isMastered, isOpen, journeyFrontier, levelStars, LEVELS, masteredCount, maxScore, PARTY_LEVEL, parseProgress, recordResult, starCount, STARS_PER_STICKER, starsFor, starsToNextSticker, stickerCount, STICKERS, totalScore, type Difficulty, type Level, type Progress } from './levels';
 import { createMini, type Frame, type Mini, type MiniEnv } from './minis';
 import { createVoice } from './voice';
 import { createTouchPad, drawChip, drawPad, HEIGHT, hitsMenu, PLAY_HEIGHT, WIDTH, type Demo, type GlyphSet, type Highlight } from './pad-view';
@@ -56,7 +57,7 @@ function mount(host: HTMLElement, services: GameServices) {
   const storedProgress = services.storage.get<unknown>('progress', null);
   const storedMaps = services.storage.get<Record<string, number[]>>('button-maps', {});
   let lang: Lang = isLang(stored) ? stored : defaultLang();
-  let progress: Progress = isProgress(storedProgress) ? storedProgress : emptyProgress();
+  let progress: Progress = parseProgress(storedProgress);
   let difficulty = (DIFFICULTIES as readonly number[]).includes(services.storage.get('difficulty', 0)) ? services.storage.get<Difficulty>('difficulty', 0) : 0;
   const tr = (key: Key, params?: Record<string, string | number>) => t(lang, key, params);
 
@@ -166,8 +167,8 @@ function mount(host: HTMLElement, services: GameServices) {
   function go(next: Screen) {
     // Coming back to the map, the cursor waits on the newest level that has no stars yet: one press carries on the journey.
     if (next === 'map' && (screen === 'title' || screen === 'result' || screen === 'master')) {
-      const frontier = LEVELS[Math.max(0, Math.min(Math.floor(progress.open) || 0, LEVELS.length - 1))];
-      cursor = (levelStars(progress, frontier.id) === 0 ? cellOf(frontier) : screen === 'title' ? undefined : cellOf(level)) ?? cursor;
+      const frontier = journeyFrontier(progress);
+      cursor = (frontier ? cellOf(frontier) : screen === 'title' ? undefined : cellOf(level)) ?? cursor;
     }
     // Leaving for the map or title ends a Surprise Remix, whatever caused it (unplugged pad, shell restart, Start).
     if (next === 'map' || next === 'title') remix = null;
@@ -718,6 +719,15 @@ function mount(host: HTMLElement, services: GameServices) {
     if (headroom) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(canvas, 0, headroom, WIDTH, 1, 0, 0, WIDTH, headroom); } // The sky simply continues upward.
   }
 
+  // For tests: what the map shows, worked out by the same rules that draw it.
+  (root as unknown as { __padPals: unknown }).__padPals = {
+    view: () => ({
+      screen, level: level.id, difficulty, stars: starCount(progress), stickers: stickerCount(progress), progress,
+      cursor: cursor.item.kind === 'level' ? cursor.item.level.id : cursor.item.kind,
+      cells: MAP_CELLS.flatMap((cell) => (cell.item.kind === 'level' ? [{ id: cell.item.level.id, open: isOpen(progress, cell.item.level), stars: levelStars(progress, cell.item.level.id) }] : []))
+    })
+  };
+
   renderBar();
   void input.reconnect();
   const stop = startLoop((dt) => { if (paused) return; update(dt); render(); });
@@ -747,6 +757,7 @@ export const game: GameModule = {
     instructions: 'Plug in a controller and press any button; a Twin USB 2-in-1 receiver needs the Connect button in Chrome or Edge. The glowing part of the on-screen pad and a helping hand show what to press. Keyboard: WASD or arrows move, TFGH right stick, I J K L buttons, Q E shoulders, Z C triggers. You can also tap the on-screen pad; on a phone, play in full screen and hold it sideways. Nobody loses: mistakes only cost stars, and every three stars earn a sticker. Three difficulties, plus a two-player Tug of War (second player: a second controller, or the arrow keys).',
     accent: ACCENT, mechanic: 'Learn every button, level by level'
   },
-  mount
+  mount,
+  progress: progressAdapter
 };
 export default game;
