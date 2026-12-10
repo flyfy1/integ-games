@@ -138,7 +138,11 @@ describe('the page in English (the default for a browser that is not Chinese)', 
     await boot({ path: '/play/merge-2048/' });
     expect(text('.play-actions [data-action=fullscreen]')).toBe('Full screen');
     expect(text('.play-actions [data-action=help]')).toBe('How to play');
-    expect(text('[data-overlay]')).toBe('Paused Resume Restart');
+    expect(text('[data-overlay]')).toMatch(/^Paused Resume Restart Music On Low Medium High /);
+    expect(app().querySelector('[data-overlay] [data-action=music-toggle]')?.getAttribute('aria-label')).toBe('Background music');
+    expect(app().querySelector('[data-overlay] .music-volume')?.getAttribute('aria-label')).toBe('Music volume');
+    expect(app().querySelector('[data-music-menu] summary')?.getAttribute('aria-label')).toBe('Music');
+    expect(text('[data-music-menu] [data-music-panel]')).toMatch(/^Music On Low Medium High /);
     expect(text('.game-title h1')).toBe('Merge 2048');
     expect(text('#recommended-heading')).toBe('Recommended next');
     expect(document.title).toBe('Merge 2048 · Integ Games');
@@ -213,7 +217,10 @@ describe('the page in Chinese', () => {
     expect(englishLeftovers(app())).toEqual([]);
     await click('.play-actions [data-action=pause]');
     expect(app().querySelector<HTMLElement>('[data-overlay]')?.hidden).toBe(false);
-    expect(text('[data-overlay]')).toBe('已暂停 继续 重新开始');
+    expect(text('[data-overlay]')).toMatch(/^已暂停 继续 重新开始 音乐 开 小 中 大 /);
+    expect(app().querySelector('[data-overlay] [data-action=music-toggle]')?.getAttribute('aria-label')).toBe('背景音乐');
+    expect(app().querySelector('[data-overlay] .music-volume')?.getAttribute('aria-label')).toBe('音乐音量');
+    expect(app().querySelector('[data-music-menu] summary')?.getAttribute('aria-label')).toBe('音乐');
     expect(englishLeftovers(app())).toEqual([]);
   });
   it('the account menu and My progress, with something to forget', async () => {
@@ -279,7 +286,7 @@ describe('switching in the header', () => {
     expect(text('[data-stage] .cq-mode strong')).toBe('猜首都');
     expect(text('.game-title h1')).toBe('地理问答');
     expect(text('.play-actions [data-action=help]')).toBe('玩法');
-    expect(text('[data-overlay]')).toBe('已暂停 继续 重新开始');
+    expect(text('[data-overlay]')).toMatch(/^已暂停 继续 重新开始 音乐 开 小 中 大 /);
     expect(app().querySelector('[data-site-lang] [data-lang=zh]')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(englishLeftovers(app())).toEqual([]);
@@ -293,6 +300,41 @@ describe('the rest of what the shell can say, in Chinese', () => {
     expect(text('[data-update-notice]')).toBe('新版本准备好了。 立即更新');
     expect(englishLeftovers(app())).toEqual([]);
   });
+  it.each([['zh', englishLeftovers], ['en', chineseLeftovers]] as const)('the music control says everything it can say in %s', async (lang, leftovers) => {
+    const zh = lang === 'zh', note = () => text('[data-music-menu] [data-music-note]');
+    await boot({ lang });
+    expect(note()).toBe(zh ? '玩游戏的时候播放。' : 'Plays while you are in a game.');
+    expect(leftovers(app())).toEqual([]);
+    await boot({ lang, path: '/play/sudoku/' });
+    expect(note()).toMatch(zh ? /^(这个游戏的音乐：安静|音乐没能加载，下一个游戏会再试一次。)$/ : /^(This game’s music: Calm|The music could not be loaded\. It will try again in the next game\.)$/);
+    expect(leftovers(app())).toEqual([]);
+    await click('[data-music-menu] [data-action=music-volume][data-volume=high]');
+    expect(app().querySelector('[data-music-menu] [data-volume=high]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(app().querySelector('[data-overlay] [data-volume=high]')?.getAttribute('aria-pressed')).toBe('true'); // both controls follow
+    expect(localStorage.getItem('integ-games:v1:shell:music-volume')).toBe('"high"');
+    await click('[data-action=mute]');
+    expect(note()).toBe(zh ? '已全部静音，音乐也不会响。' : 'All sound is muted, music included.');
+    expect(leftovers(app())).toEqual([]);
+    await click('[data-action=mute]');
+    await click('[data-music-menu] [data-action=music-toggle]');
+    expect(text('[data-music-menu] [data-action=music-toggle]')).toBe(zh ? '关' : 'Off');
+    expect(app().querySelector('[data-music-menu] [data-action=music-toggle]')?.getAttribute('aria-checked')).toBe('false');
+    expect(app().querySelector<HTMLButtonElement>('[data-overlay] [data-volume=low]')?.disabled).toBe(true);
+    expect(note()).toBe(zh ? '音效和语音照常。' : 'Sound effects and voices stay on.');
+    expect(localStorage.getItem('integ-games:v1:shell:music')).toBe('false');
+    expect(leftovers(app())).toEqual([]);
+    await boot({ lang, path: '/play/ant-raid/' });
+    expect(note()).toBe(zh ? '这个游戏自带音乐。' : 'This game brings its own music.');
+    expect(leftovers(app().querySelector('[data-music-menu]')!)).toEqual([]);
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } });
+    try {
+      await boot({ lang });
+      expect(note()).toBe(zh ? '浏览器开着省流量模式，所以不加载音乐。' : 'Your browser is saving data, so music is not loaded.');
+      expect(app().querySelector<HTMLButtonElement>('[data-music-menu] [data-action=music-toggle]')?.disabled).toBe(true);
+      expect(leftovers(app())).toEqual([]);
+    } finally { delete (navigator as { connection?: unknown }).connection; }
+  });
+
   it('full screen: the × and Share inside the stage, the share toast and the copy-by-hand panel', async () => {
     await boot({ lang: 'zh', path: '/play/merge-2048/' });
     await click('.play-actions [data-action=fullscreen]');
