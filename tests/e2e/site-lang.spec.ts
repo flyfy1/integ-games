@@ -103,7 +103,8 @@ test.describe('an English browser', () => {
     await expect(page.locator('.hero .eyebrow')).toHaveText('Small games, properly made');
     await expect(page.locator('[data-site-lang] [data-lang=en]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-game-card] h3').first()).toHaveText('Shove Pond');
-    await expect(page.locator('main')).not.toContainText(/[一-鿿]/);
+    // One English toy line quotes the two characters written on the fan (莫生); nothing else may be Chinese.
+    expect((await page.locator('main').innerText()).replace('莫生', '')).not.toMatch(/[一-鿿]/);
 
     await page.goto('/play/plus-pals/');
     await expectPage(page, 'en');
