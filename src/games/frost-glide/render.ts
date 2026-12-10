@@ -152,6 +152,16 @@ export function createRenderer(canvas: HTMLCanvasElement, reducedMotion: () => b
     /** A move that goes nowhere: a small nudge towards the wall. */
     nope(dir: Dir) { if (reducedMotion()) return; shake.x = DXY[dir][0] * 3; shake.y = DXY[dir][1] * 3; },
     showHint(d: Dir, now: number) { hint = { d, t0: now }; },
+    /** Bursts all over the board for a finished chapter (`rounds` volleys, about a third of a second apart). */
+    fireworks(now: number, rounds: number) {
+      if (reducedMotion() || !L) return;
+      const cols = ['#ffd66b', '#8fe9ff', '#7df9d0', '#b58cff', '#ff7eb6', '#ffffff'];
+      for (let i = 0; i < rounds; i++) {
+        const x = 1 + Math.random() * Math.max(1, L.w - 2), y = 1 + Math.random() * Math.max(1, L.h - 2), t0 = now + i * 330;
+        burst(x, y, cols[i % cols.length], 30, 5.5, t0); burst(x, y, '#ffffff', 10, 2.5, t0 + 60);
+        rings.push({ x, y, t0, c: '255,214,107' });
+      }
+    },
     /** Centre of a tile in CSS pixels, relative to the canvas. */
     center(x: number, y: number) { return { x: ox + (x + 0.5) * c, y: oy + (y + 0.5) * c }; },
     /** Where the orb is drawn right now (CSS pixels, relative to the canvas). */

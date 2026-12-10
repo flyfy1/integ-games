@@ -1,5 +1,8 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
-import { createAudio } from './audio';
+import { createAudio, type Cheer } from './audio';
+
+/** A first clear that finishes a chapter, or the whole set. */
+type Milestone = 'chapter' | 'all' | null;
 import { createI18n, defaultLang, isLang, type I18n, type Lang } from './i18n';
 import { iconSvg } from './icons';
 import { CHAPTERS, LEVELS, levelById, levelCode, type LevelDef } from './levels';
@@ -269,10 +272,15 @@ export const frostGlide: GameModule = {
       services.reportComplete(clearedCount(save.best) / LEVELS.length);
       services.reportEnd?.({ result: 'win', value: moves });
       const wait = Math.max(0, renderer.busyUntil - performance.now());
-      winTimer = setTimeout(() => { winTimer = null; audio.cue('win'); }, wait);
-      pendingCard = () => showWinCard(lv, moves, hints, prevBest === undefined);
+      // A first clear that finishes its chapter (or the whole set) is a bigger moment: fanfare, fireworks, a badge on the card.
+      const ch = CHAPTERS[lv.chapter], first = lv.index >= 0 && prevBest === undefined;
+      const milestone: Milestone = !first ? null : clearedCount(save.best) === LEVELS.length ? 'all' : ch && clearedCount(save.best, ch.levels) === ch.levels.length ? 'chapter' : null;
+      const cheer: Cheer = milestone === 'all' ? 'finale' : milestone === 'chapter' ? 'chapter' : moves <= lv.par ? 'perfect' : 'clear';
+      winTimer = setTimeout(() => { winTimer = null; audio.cheer(cheer); if (milestone) renderer.fireworks(performance.now(), milestone === 'all' ? 9 : 5); }, wait);
+      pendingCard = () => showWinCard(lv, moves, hints, prevBest === undefined, milestone);
       if (cardTimer) clearTimeout(cardTimer);
-      cardTimer = setTimeout(() => flushCard(), wait + (reduced() ? 150 : 750));
+      // The card waits a little longer on a milestone, so the fireworks get their moment on the board first.
+      cardTimer = setTimeout(() => flushCard(), wait + (reduced() ? 150 : milestone ? 1500 : 750));
     }
 
     // ---------------------------------------------------------------- cards & banners
@@ -310,14 +318,18 @@ export const frostGlide: GameModule = {
       const n = nextLevel(lv, LEVELS);
       return n && !unlockedIds(save.best).has(n.id) ? resumeLevel(save.best, LEVELS) : n;
     }
-    function showWinCard(lv: LevelDef, moves: number, hints: number, firstClear: boolean) {
+    function showWinCard(lv: LevelDef, moves: number, hints: number, firstClear: boolean, milestone: Milestone = null) {
       const stars = starsFor(moves, lv.par), ch = CHAPTERS[lv.chapter];
       const cleared = clearedCount(save.best), left = LEVELS.length - cleared;
       const next = nextTarget(lv);
       // The all-clear message belongs to the clear that finishes the set, and to the final level once all is done.
       const allClear = lv.index >= 0 && left === 0 && (firstClear || !next);
-      const box = h('div', { class: 'fg-panel win' });
-      box.innerHTML = `<p class="fg-kicker"></p><h2>${i18n.t(allClear ? 'allClear' : stars === 3 ? 'perfect' : 'clear')}</h2>`
+      const box = h('div', { class: `fg-panel win${milestone ? ' milestone' : ''}` });
+      const chStars = ch ? starsOf(save.best, ch.levels) : 0, chGold = !!ch && chStars === ch.levels.length * 3;
+      const heading = allClear ? i18n.t('allClear') : milestone === 'chapter' && ch ? i18n.t('chapterClear', { n: ch.index + 1 }) : i18n.t(stars === 3 ? 'perfect' : 'clear');
+      // The badge: the chapter's number in a glowing crest (gold when every level of it is at par), a star for the whole set.
+      const badge = milestone ? `<div class="fg-badge${milestone === 'all' || chGold ? ' gold' : ''}" aria-hidden="true"><b>${milestone === 'all' ? '★' : ch ? ch.index + 1 : ''}</b></div>` : '';
+      box.innerHTML = `<p class="fg-kicker"></p>${badge}<h2>${heading}</h2>`
         + `<div class="fg-stars" role="img" aria-label="${stars} / 3">${[0, 1, 2].map(i => `<span${i < stars ? ' class="lit"' : ''}>★</span>`).join('')}</div>`
         + `<p class="fg-result">${i18n.t('result', { n: moves, par: lv.par })}</p><p class="fg-sub fg-remark"></p>`;
       box.querySelector('.fg-kicker')!.textContent = lv.name && ch ? `${levelCode(lv)} · ${levelTitle(lv)}` : levelTitle(lv);
@@ -325,10 +337,24 @@ export const frostGlide: GameModule = {
       if (hints) remark.push(hints === 1 ? i18n.t('hintsUsed1') : i18n.t('hintsUsed', { n: hints }));
       box.querySelector('.fg-remark')!.textContent = remark.join(' · ');
       const line = (cls: string, text: string) => { const p = h('p', { class: cls }); p.textContent = text; box.append(p); };
-      if (ch && lv.pos === ch.levels.length - 1) {
+      if (ch && (lv.pos === ch.levels.length - 1 || milestone === 'chapter')) {
         // The last level of a chapter: say so, and how the chapter stands.
         const open = ch.levels.length - clearedCount(save.best, ch.levels), vars = { n: ch.index + 1, name: ch.name[i18n.lang], stars: starsOf(save.best, ch.levels), total: ch.levels.length * 3, left: open };
         line('fg-sub fg-chapterdone', i18n.t(open === 0 ? 'chapterDone' : open === 1 ? 'chapterEnd1' : 'chapterEnd', vars));
+      }
+      if (milestone === 'chapter' && ch) {
+        if (chGold) line('fg-sub fg-gold', i18n.t('chapterPerfect'));
+        const nextCh = CHAPTERS[ch.index + 1];
+        if (nextCh) line('fg-sub fg-nextchapter', i18n.t('nextChapter', { n: nextCh.index + 1, name: nextCh.name[i18n.lang] }));
+      }
+      if (milestone && !reduced()) {
+        // Paper confetti falling through the card.
+        const fall = h('div', { class: 'fg-confetti', 'aria-hidden': 'true' }), cols = ['#ffd66b', '#8fe9ff', '#7df9d0', '#b58cff', '#ff7eb6'];
+        for (let i = 0, n = milestone === 'all' ? 44 : 28; i < n; i++) {
+          const bit = h('i'); bit.style.cssText = `left:${(i * 37 + 11) % 100}%;background:${cols[i % cols.length]};animation-delay:${((i * 53) % 24) / 10}s;animation-duration:${2.4 + ((i * 29) % 16) / 10}s`;
+          fall.append(bit);
+        }
+        box.prepend(fall);
       }
       if (allClear) line('fg-sub fg-total', i18n.t('totalStars', { n: totalStars(save.best), total: LEVELS.length * 3 }));
       else if (!next && left > 0) line('fg-sub fg-total', i18n.t(left === 1 ? 'leftToClear1' : 'leftToClear', { n: left }));
@@ -355,7 +381,8 @@ export const frostGlide: GameModule = {
       const scroll = h('div', { class: 'fg-scroll' });
       for (const ch of CHAPTERS) {
         const sec = h('section', { class: 'fg-chapter', 'aria-label': `${i18n.t('chapterN', { n: ch.index + 1 })} · ${ch.name[i18n.lang]}` });
-        const hh = h('h3'); hh.innerHTML = `<span><small>${i18n.t('chapterN', { n: ch.index + 1 })}</small> <b></b></span><i>★ ${starsOf(save.best, ch.levels)}/${ch.levels.length * 3}</i>`;
+        const chDone = clearedCount(save.best, ch.levels) === ch.levels.length, chGold = starsOf(save.best, ch.levels) === ch.levels.length * 3;
+        const hh = h('h3'); hh.innerHTML = `<span><small>${i18n.t('chapterN', { n: ch.index + 1 })}</small> <b></b>${chDone ? `<em class="fg-crest${chGold ? ' gold' : ''}" title="${i18n.t(chGold ? 'chapterPerfect' : 'chapterCleared')}">✦</em>` : ''}</span><i>★ ${starsOf(save.best, ch.levels)}/${ch.levels.length * 3}</i>`;
         hh.querySelector('b')!.textContent = ch.name[i18n.lang];
         sec.append(hh);
         const blurb = ch.blurb?.[i18n.lang];
