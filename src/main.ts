@@ -569,6 +569,9 @@ document.addEventListener('input', (event) => {
   if (input) filterGames(input.value);
 });
 window.addEventListener('popstate', () => void render());
+// Family bar wordmark (integ-ui 0.6.5): a plain click goes to the arcade home in-page instead of a full reload.
+// `il-home` does not bubble, so listen in the capture phase.
+document.addEventListener('il-home', (event) => { event.preventDefault(); navigate('/'); }, true);
 // Leaving native fullscreen (Esc, back gesture) also leaves the CSS immersive layout.
 // A share started from the in-stage button is the exception: the system share sheet may drop native fullscreen, and
 // the player should come back to the same paused, still-immersive game, not to the page behind it. The stage stays in
