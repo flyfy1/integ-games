@@ -7,7 +7,8 @@ import type { GameCatalogEntry, GameCategory, GameController } from './core/game
 import { createGamepadBridge, type BridgeProfile, type GamepadBridge } from './games/_shared/gamepad-bridge';
 import { isVersusGame, wrapVersus } from './games/_shared/versus';
 import { connectGamepadOnce, createGamepadPanel, gamepadSummary, type GamepadPanel } from './games/_shared/gamepad-panel';
-import { isSiteLang, onSiteLangChange, setSiteLang, siteLang, syncDocumentLang, tr } from './core/site-lang';
+import seoData from './core/seo-data.json';
+import { isSiteLang, onSiteLangChange, pathLang, setSiteLang, siteLang, syncDocumentLang, tr } from './core/site-lang';
 import './styles/app.css';
 import '@integ-life/ui/static';
 import '@integ-life/ui/styles.css';
@@ -102,9 +103,11 @@ function armGameStart(slug: string, stage: HTMLElement) {
 const loginError = consumeLoginResult();
 startAnalytics();
 
-function href(path = ''): string { return `${import.meta.env.BASE_URL}${path}`.replace(/(?<!:)\/+/g, '/'); }
+function assetHref(path = ''): string { return `${import.meta.env.BASE_URL}${path}`.replace(/(?<!:)\/+/g, '/'); }
+/** A page of the site; from a Chinese address (/zh/...) links stay on the Chinese addresses. */
+function href(path = ''): string { return assetHref(pathLang() ? `zh/${path}` : path); }
 function route(): string {
-  const path = location.pathname.replace(import.meta.env.BASE_URL.replace(/\/$/, ''), '') || '/';
+  const path = location.pathname.replace(import.meta.env.BASE_URL.replace(/\/$/, ''), '').replace(/^\/zh(?=\/|$)/, '') || '/';
   return path.length > 1 ? path.replace(/\/+$/, '') : path;
 }
 function navigate(path: string) { history.pushState({}, '', href(path.replace(/^\//, ''))); void render(); }
@@ -118,16 +121,28 @@ function setMetaContent(selector: string, value: string): void {
   document.head.querySelector<HTMLMetaElement>(selector)?.setAttribute('content', value);
 }
 
+type GameSeo = { title: string; description: string; zhTitle: string; zhDescription: string };
+const seoOf = (game: GameCatalogEntry): GameSeo => (seoData as Record<string, GameSeo>)[game.slug];
+/** The home page's own search title and description; scripts/generate-share-pages.mjs reads them from the same file as the games'. */
+const homeSeo = (seoData as Record<string, GameSeo>)['/'];
+function pageTitle(zh: boolean, game?: GameCatalogEntry): string {
+  const seo = game ? seoOf(game) : homeSeo;
+  return `${zh ? seo.zhTitle : seo.title} | Integ Games`;
+}
+
 function applyPageMetadata(game?: GameCatalogEntry): void {
-  // The tab title follows the site language; description and social tags stay English (they are for crawlers, as the static pages are).
-  const title = game ? `${game.title} · Integ Games` : 'Integ Games';
-  const description = game ? game.description : `${countText(arcade.length, 'en')} original browser games made for any screen.`;
-  const path = game ? `/play/${game.slug}/` : '/';
+  // Description and social tags follow the address (English, or Chinese under /zh/), exactly as the static page of that
+  // address (scripts/generate-share-pages.mjs); the tab title also follows the site language.
+  const zhPage = pathLang() === 'zh';
+  const title = pageTitle(zhPage, game);
+  const description = game ? (zhPage ? seoOf(game).zhDescription : seoOf(game).description) : zhPage ? homeSeo.zhDescription : homeSeo.description;
+  const plainPath = game ? `/play/${game.slug}/` : '/', path = zhPage ? `/zh${plainPath}` : plainPath;
   const url = new URL(path, siteOrigin).href;
   // a game has its 1200×630 preview (scripts/og-covers.mjs); the home page keeps the plain arcade cover
   const image = new URL(game ? `/game-art/${game.slug}-og.jpg` : `/game-art/${arcade[0].slug}-cover.jpg`, siteOrigin).href;
-  document.title = game ? `${gameTitle(game)} · Integ Games` : 'Integ Games';
+  document.title = pageTitle(siteLang() === 'zh', game);
   document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href', url);
+  for (const link of document.head.querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]')) link.href = new URL(link.hreflang === 'zh' ? `/zh${plainPath}` : plainPath, siteOrigin).href;
   setMetaContent('meta[name="description"]', description);
   setMetaContent('meta[property="og:title"]', title);
   setMetaContent('meta[property="og:description"]', description);
@@ -258,7 +273,7 @@ function coverGlyph(slug: string): string {
   const glyphs: Record<string, string> = { 'merge-2048': '2×2', 'block-drop': '▦', snake: '〰', mines: '✦', solitaire: '♠', sudoku: '9', 'word-grid': 'ABC', memory: '◒', stack: '▤', flap: '◓', breakout: '▰', invaders: '⌁', runner: '↗', platformer: '⌂', drive: '◉', 'fruit-merge': '◍', bubble: '●', 'hex-puzzle': '⬡', knife: '✣', arena: '✹', 'pad-pals': '✚', 'tank-clash': '⌖', 'tank-brawl-opus': '✸', 'pelican-bike': '🚴' };
   return glyphs[slug] ?? '•';
 }
-function gameArt(slug: string, kind: 'cover' | 'icon'): string { return href(`game-art/${slug}-${kind}.jpg`); }
+function gameArt(slug: string, kind: 'cover' | 'icon'): string { return assetHref(`game-art/${slug}-${kind}.jpg`); }
 type WebkitFullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => void | Promise<void> };
 type WebkitFullscreenDocument = Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void | Promise<void> };
 function isMobilePlay(): boolean { return innerWidth < 900 || matchMedia('(hover: none), (pointer: coarse)').matches || navigator.maxTouchPoints > 0; }
@@ -521,7 +536,7 @@ document.addEventListener('click', (event) => {
     event.preventDefault();
     const destination = new URL((target as HTMLAnchorElement).href);
     unlockMusicFor(destination.pathname);
-    navigate(`${destination.pathname.replace(import.meta.env.BASE_URL.replace(/\/$/, ''), '')}${destination.search}`);
+    navigate(`${destination.pathname.replace(import.meta.env.BASE_URL.replace(/\/$/, ''), '').replace(/^\/zh(?=\/|$)/, '')}${destination.search}`);
     return;
   }
   const action = target.dataset.action;

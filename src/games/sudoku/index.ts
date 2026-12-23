@@ -5,7 +5,7 @@ const ANSWER = [5,3,4,6,7,8,9,1,2,6,7,2,1,9,5,3,4,8,1,9,8,3,4,2,5,6,7,8,5,9,7,6,
 const GIVENS = new Set([0,1,4,9,12,13,14,19,20,25,27,30,31,35,36,39,40,41,44,45,49,53,54,58,60,61,66,67,68,71,76,77,80]);
 export const sudokuBox = (index: number) => Math.floor(Math.floor(index / 9) / 3) * 3 + Math.floor((index % 9) / 3);
 export const game: GameModule = {
-  meta: { slug: 'sudoku', title: 'Calm Sudoku', category: 'cards-logic', description: 'A quiet, focused number grid with gentle feedback.', instructions: 'Select a square, then tap a number or use your keyboard.', accent: '#70F0C2', mechanic: 'Fill a valid 9×9 grid' },
+  meta: { slug: 'sudoku', title: 'Calm Sudoku', category: 'cards-logic', description: 'One classic 9×9 grid to solve at your own pace.', instructions: 'Select a square, then tap a number or use your keyboard.', accent: '#70F0C2', mechanic: 'Fill a valid 9×9 grid' },
   mount(host, services) {
     const frame = makeFrame(host, '#70F0C2', 'Calm Sudoku'); const { ctx, canvas } = frame; let values: number[], selected = 2, paused = false, complete = false, errors = 0;
     const conflict = (i: number) => { const v = values[i]; if (!v) return false; const row = Math.floor(i / 9), col = i % 9, box = sudokuBox(i); return values.some((n, j) => j !== i && n === v && (Math.floor(j / 9) === row || j % 9 === col || sudokuBox(j) === box)); };

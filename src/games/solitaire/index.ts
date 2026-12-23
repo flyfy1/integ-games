@@ -4,7 +4,7 @@ import { makeFrame, rr, xy } from '../_shared/game-ui';
 type Card = { suit: number; rank: number; up: boolean }; type Pick = { pile: number; index: number } | { pile: -1; index: 0 };
 const suits = ['♠', '♥', '♦', '♣']; const color = (c: Card) => c.suit === 1 || c.suit === 2;
 export const game: GameModule = {
-  meta: { slug: 'solitaire', title: 'Daily Solitaire', category: 'cards-logic', description: 'A calm original Klondike table with midnight cards.', instructions: 'Tap a face-up card, then a destination column or foundation.', accent: '#FFDA74', mechanic: 'Sort cards into foundations' },
+  meta: { slug: 'solitaire', title: 'Daily Solitaire', category: 'cards-logic', description: 'Klondike solitaire with midnight cards, shuffled fresh every game.', instructions: 'Tap a face-up card, then a destination column or foundation.', accent: '#FFDA74', mechanic: 'Sort cards into foundations' },
   mount(host, services) {
     const frame = makeFrame(host, '#FFDA74', 'Daily Solitaire'); const { ctx, canvas } = frame; let stock: Card[], waste: Card[], tabs: Card[][], foundations: Card[][], selected: Pick | null = null, score = 0, paused = false;
     const deck = () => { const d: Card[] = []; for (let s = 0; s < 4; s++) for (let r = 1; r <= 13; r++) d.push({ suit: s, rank: r, up: false }); for (let i = d.length - 1; i; i--) { const j = rr(services, i + 1); [d[i], d[j]] = [d[j], d[i]]; } return d; };

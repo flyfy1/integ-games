@@ -5,7 +5,8 @@ const measurementId = 'G-FZ76Z2ZFKD';
 export const GA_ROLLUP_ID = 'G-S3SWEL5RC8';
 const sendTo = [measurementId, GA_ROLLUP_ID];
 const productionHost = 'games.integ.life';
-const publicPaths = new Set(['/', ...catalog.map(game => `/play/${game.slug}/`)]);
+const plainPaths = ['/', ...catalog.map(game => `/play/${game.slug}/`)];
+const publicPaths = new Set([...plainPaths, ...plainPaths.map(path => `/zh${path}`)]);
 
 type AnalyticsWindow = Window & {
   dataLayer?: unknown[];

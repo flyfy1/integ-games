@@ -42,7 +42,7 @@ async function expectPage(page: Page, lang: 'en' | 'zh') {
   await expect(page.locator('.play-actions [data-action=share]')).toHaveText(lang === 'zh' ? '分享' : 'Share');
   await expect(page.locator('.game-title h1')).toHaveText(lang === 'zh' ? '加加团' : 'Plus Pals');
   await expect(page.locator('.breadcrumb a').first()).toHaveText(lang === 'zh' ? '全部游戏' : 'All games');
-  await expect(page).toHaveTitle(lang === 'zh' ? '加加团 · Integ Games' : 'Plus Pals · Integ Games');
+  await expect(page).toHaveTitle(lang === 'zh' ? '加加团：捏团子学加法，4–7 岁儿童数学游戏 | Integ Games' : 'Plus Pals: Addition Game for Kids Ages 4–7 | Integ Games');
 }
 /** The game's own words and its voice: the title, the first level's teaching line, and the clips it fetches and plays. */
 async function expectGame(page: Page, lang: 'en' | 'zh', clips: string[]) {

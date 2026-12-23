@@ -31,9 +31,14 @@ export function browserLang(): SiteLang {
   return typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language || '') ? 'zh' : 'en';
 }
 
-export function siteLang(): SiteLang { return stored() ?? browserLang(); }
-/** True once the language has been chosen on this device (the header switch, or a game's own switch). */
-export function siteLangChosen(): boolean { return stored() !== undefined; }
+/** `/zh/` and `/zh/play/<slug>/` are the Chinese pages (their own addresses, so search engines can list them): there the address decides. */
+export function pathLang(): SiteLang | undefined {
+  return typeof location !== 'undefined' && /^\/zh(\/|$)/.test(location.pathname) ? 'zh' : undefined;
+}
+
+export function siteLang(): SiteLang { return pathLang() ?? stored() ?? browserLang(); }
+/** True once the language has been chosen on this device (the header switch, or a game's own switch), or by a Chinese address. */
+export function siteLangChosen(): boolean { return (pathLang() ?? stored()) !== undefined; }
 
 function applyDocumentLang(lang: SiteLang): void {
   if (typeof document !== 'undefined') document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
@@ -45,6 +50,8 @@ export function syncDocumentLang(): void { applyDocumentLang(siteLang()); }
 export function setSiteLang(lang: SiteLang, source: SiteLangSource = 'site'): void {
   const before = siteLang();
   try { globalThis.localStorage?.setItem(SITE_LANG_KEY, JSON.stringify(lang)); } catch { /* storage is optional */ }
+  // English chosen on a Chinese address: go to the same page's plain address, or the address would win again.
+  if (lang === 'en' && pathLang()) history.replaceState(history.state, '', `${location.pathname.replace(/^\/zh(?=\/|$)/, '') || '/'}${location.search}${location.hash}`);
   applyDocumentLang(lang);
   if (before !== lang) for (const listener of [...listeners]) listener(lang, source);
 }
@@ -70,7 +77,7 @@ export function gameLang(saved?: unknown): SiteLang {
 // Another tab chose a language: this tab follows.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key !== SITE_LANG_KEY) return;
+    if (event.key !== SITE_LANG_KEY || pathLang()) return;
     const before = parse(event.oldValue) ?? browserLang(), now = siteLang();
     if (now === before) return;
     applyDocumentLang(now);

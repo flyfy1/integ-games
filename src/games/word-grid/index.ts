@@ -5,7 +5,7 @@ const WORDS = ['MINT', 'NOVA', 'TRAIL', 'PLAY', 'GLOW'];
 const GRID = ['MINTQZLP', 'ANOVAWRE', 'TRAILKAY', 'PGLowZNE'.toUpperCase(), 'EYXQZVOR', 'BPLAYSUN', 'CDHEARTS', 'FROSTICE'].map(row => row.split(''));
 type Cell = [number, number];
 export const game: GameModule = {
-  meta: { slug: 'word-grid', title: 'Word Trail', category: 'puzzle', description: 'Trace hidden words through a glowing letter trail.', instructions: 'Drag through adjacent letters to spell every word.', accent: '#B18CFF', mechanic: 'Connect adjacent letters' },
+  meta: { slug: 'word-grid', title: 'Word Trail', category: 'puzzle', description: 'Find five hidden words in one 8×8 grid of glowing letters.', instructions: 'Drag through adjacent letters to spell every word.', accent: '#B18CFF', mechanic: 'Connect adjacent letters' },
   mount(host, services) {
     const frame = makeFrame(host, '#B18CFF', 'Word Trail'); const { ctx, canvas } = frame; const N = 8, S = 63, O = 48; let path: Cell[] = [], found: string[] = [], dragging = false, paused = false, cursor: Cell = [0, 0];
     const key = ([x, y]: Cell) => `${x},${y}`; const word = () => path.map(([x, y]) => GRID[y][x]).join('');

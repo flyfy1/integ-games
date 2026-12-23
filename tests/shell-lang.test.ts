@@ -131,7 +131,7 @@ describe('the page in English (the default for a browser that is not Chinese)', 
     expect(app().querySelector('[data-action=mute]')?.getAttribute('aria-label')).toBe('Mute sound');
     expect(langSelect()?.value).toBe('en');
     expect([...langSelect()!.options].map((option) => option.textContent)).toEqual(['English', '中文']);
-    expect(document.title).toBe('Integ Games');
+    expect(document.title).toBe('Free Browser Games: Puzzles, Party & Kids Games | Integ Games');
     expect(chineseLeftovers(app())).toEqual([]);
   });
   it('has no Chinese on a category view, a play page, the progress pages or the 404', async () => {
@@ -149,7 +149,7 @@ describe('the page in English (the default for a browser that is not Chinese)', 
     expect(text('[data-music-menu] [data-music-panel]')).toMatch(/^Music On Low Medium High /);
     expect(text('.game-title h1')).toBe('Merge 2048');
     expect(text('#recommended-heading')).toBe('Recommended next');
-    expect(document.title).toBe('Merge 2048 · Integ Games');
+    expect(document.title).toBe('Merge 2048: Free 2048 Puzzle Game with Undo | Integ Games');
     expect(chineseLeftovers(app())).toEqual([]);
     await boot({ path: '/play/merge-2048/', width: 390 });
     expect(text('.start-screen')).toBe('Merge 2048 Play in full screen for the best controls. Start game');
@@ -209,7 +209,7 @@ describe('the page in Chinese', () => {
   it('a play page: the start gate on a phone', async () => {
     await boot({ lang: 'zh', path: '/play/merge-2048/', width: 390 });
     expect(text('.start-screen')).toBe('合成 2048 全屏玩，操作最顺手。 开始游戏');
-    expect(document.title).toBe('合成 2048 · Integ Games');
+    expect(document.title).toBe('合成 2048：在线 2048 数字合并游戏 | Integ Games');
     expect(englishLeftovers(app())).toEqual([]);
   });
   it('a play page: mounted, then paused', async () => {

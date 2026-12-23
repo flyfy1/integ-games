@@ -45,12 +45,12 @@ test('category filters persist in the URL and search stays within the active cat
 test('game navigation updates canonical and social metadata', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'metadata behavior is device-independent');
   await page.goto('/play/arena/');
-  await expect(page).toHaveTitle('Pocket Survivor · Integ Games');
+  await expect(page).toHaveTitle('Pocket Survivor: Auto-Attack Survival Game | Integ Games');
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://games.integ.life/play/arena/');
-  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Pocket Survivor · Integ Games');
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Pocket Survivor: Auto-Attack Survival Game | Integ Games');
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://games.integ.life/game-art/arena-og.jpg');
   await page.getByRole('link', { name: 'All games' }).click();
-  await expect(page).toHaveTitle('Integ Games');
+  await expect(page).toHaveTitle('Free Browser Games: Puzzles, Party & Kids Games | Integ Games');
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://games.integ.life/');
 });
 
