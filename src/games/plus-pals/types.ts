@@ -22,6 +22,8 @@ export type Puzzle = {
   adjacency: boolean;
   /** How many scissor cuts the player has (0 in most levels). */
   scissors: number;
+  /** Drops in the rain cloud: each tap puts one more 1 on the board. Campaign levels only; 0 when left out. */
+  rain?: number;
 };
 
 export type LevelDef = Puzzle & {
@@ -32,12 +34,18 @@ export type LevelDef = Puzzle & {
   par: number;
   /** One short spoken/visible line when the level introduces something. */
   teach?: { en: string; zh: string };
+  /** Show and say another level's teaching line here (its recording exists; nothing new is recorded). */
+  teachFrom?: string;
+  /** A hand shows the way when the child does nothing (level 1-1 always does). */
+  demo?: boolean;
 };
 
 export type State = {
   cols: number; rows: number; cap: number; adjacency: boolean;
   pieces: Piece[]; monsters: Monster[];
   scissors: number; moves: number; nextId: number;
+  /** Drops left in the rain cloud; absent on a board without one. */
+  rain?: number;
 };
 
 export type Move =
@@ -45,9 +53,11 @@ export type Move =
   | { t: 'merge'; a: number; b: number }
   | { t: 'feed'; piece: number; monster: number }
   /** Cut `piece` into `left` (stays put, keeps the id) and value-left (new id, lands on empty `cell`). */
-  | { t: 'split'; piece: number; left: number; cell: number };
+  | { t: 'split'; piece: number; left: number; cell: number }
+  /** One drop from the rain cloud: a new 1 on the empty `cell`. */
+  | { t: 'rain'; cell: number };
 
-export type Refusal = 'too-big' | 'not-adjacent' | 'too-many' | 'too-few' | 'already-fed' | 'no-scissors' | 'bad-split' | 'invalid';
+export type Refusal = 'too-big' | 'not-adjacent' | 'too-many' | 'too-few' | 'already-fed' | 'no-scissors' | 'bad-split' | 'no-rain' | 'no-room' | 'invalid';
 
 export type MoveResult = { ok: true; state: State } | { ok: false; why: Refusal };
 
@@ -65,11 +75,18 @@ export type BoardOptions = {
   monsterSeeds?: readonly number[];
   /** After every applied move (player, applyMove or undo). `move` is null for undo/reset. */
   onChange?(state: State, move: Move | null): void;
+  /** Press and hold a pal (or a monster's sign) to hear its dots counted. Off unless asked for: Versus does not. */
+  count?: boolean;
+  /** The child has just used one of the game's abilities. */
+  onFind?(what: Find): void;
   /** A move the rules refused. `move` is what was tried (for a refused cut: the pal that was tapped). */
   onRefused?(why: Refusal, move: Move): void;
   /** Fired once, after the last monster's eating animation has finished. */
   onWin?(state: State): void;
 };
+
+/** What there is to discover; 'combo' is the drop that lands on a pal that is held up. */
+export type Find = 'rain' | 'count' | 'snip' | 'ten' | 'combo';
 
 export type BoardHandle = {
   getState(): State;
@@ -93,7 +110,7 @@ export type BoardHandle = {
 };
 
 /** audio.ts cues. The board plays its own; the shell plays the ui ones. */
-export type Cue = 'tap' | 'pick' | 'merge' | 'gold' | 'refuse' | 'munch' | 'cut' | 'undo' | 'win' | 'star' | 'sticker' | 'point' | 'countdown' | 'go' | 'stuck';
+export type Cue = 'tap' | 'pick' | 'merge' | 'gold' | 'refuse' | 'munch' | 'cut' | 'undo' | 'win' | 'star' | 'sticker' | 'point' | 'countdown' | 'go' | 'stuck' | 'drop';
 export type MonsterMood = 'hungry' | 'happy' | 'no' | 'sleepy' | 'cheer' | 'worried';
 
 /** The parent-corner difficulty (generate.ts) and the versus bot's strength (bot.ts), for everyone who codes against the contract. */

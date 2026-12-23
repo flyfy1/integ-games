@@ -37,7 +37,17 @@ afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); vi.restor
 /** Long enough for the last monster to finish eating and the win card to come up; far too short for the idle timers. */
 const settle = () => vi.advanceTimersByTime(1500);
 
+/** Most tests start from the home screen. An empty save opens straight on 1-1 (tested on its own), so step back from it first. */
 function mount(store = storage(), muted = true) {
+  const m = mountRaw(store, muted);
+  if (m.pp.screen === 'play') {
+    m.pp.home();
+    const log = (globalThis as { __ppVoice?: VoiceLog }).__ppVoice;
+    if (log) { log.said.length = 0; log.preloaded.length = 0; m.pp.home(); }
+  }
+  return m;
+}
+function mountRaw(store = storage(), muted = true) {
   const host = document.createElement('div'); document.body.append(host);
   const svc = services(store, muted);
   const ctl = plusPals.mount(host, svc);
@@ -200,7 +210,7 @@ describe('plus pals shell: the first minute', () => {
   });
 
   it('two monsters: the first one fed says yum, the last one leaves the word to "well done"; the next clips are fetched after every move', () => {
-    const lv = LEVELS.find(l => l.monsters.length === 2 && !l.teach && l.cap >= 10 && l.scissors === 0)!;
+    const lv = LEVELS.find(l => l.monsters.length === 2 && !l.teach && !l.rain && l.cap >= 10 && l.scissors === 0)!;
     const v = voice();
     const { pp, finish } = mount(storage(), false);
     pp.start(lv.id);
@@ -289,7 +299,7 @@ describe('plus pals shell: stars, hints and being stuck', () => {
   });
 
   it('pulses undo and worries the monsters when no line can win any more, and never shows a losing screen', () => {
-    const lv = LEVELS.find(l => l.monsters.length >= 2 && !l.adjacency) ?? LEVELS.find(l => l.pieces.length > 2);
+    const lv = LEVELS.find(l => l.monsters.length >= 2 && !l.adjacency && !l.scissors && !l.rain) ?? LEVELS.find(l => l.pieces.length > 2);
     if (!lv) throw new Error('no such level');
     const v = voice();
     const { root, pp, click, finish } = mount(storage(), false);

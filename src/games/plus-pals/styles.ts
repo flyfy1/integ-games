@@ -111,6 +111,9 @@ export const STYLES = `
 .pp-level.locked .pp-level-art svg{filter:brightness(0);opacity:.14}
 .pp-level.locked b{background:#c9c0d6;box-shadow:0 2px 0 #b3a8c4}
 .pp-level.current{animation:pp-hop 1.4s ease-in-out infinite;box-shadow:0 4px 0 var(--tint),0 0 0 4px #fff,0 0 0 7px var(--tint)}
+.pp-tile.news::after{left:-8px}.pp-level.news::after{right:-5px}
+.pp-tile.news::after,.pp-level.news::after{content:"";position:absolute;top:-9px;width:26px;height:26px;background:#ffc93c;clip-path:polygon(50% 0,60% 38%,100% 50%,60% 62%,50% 100%,40% 62%,0 50%,40% 38%);animation:pp-twinkle 1.5s ease-in-out infinite}
+.pp-level.news{outline:3px solid #ffe58a;outline-offset:2px}
 .pp-mini-stars{display:inline-flex;gap:1px}
 .pp-mini-stars i{color:#e3dcee;line-height:0}.pp-mini-stars i.on{color:var(--gold)}
 .pp-soon{grid-column:1 / -1;margin:0;padding:14px;border-radius:16px;border:2.5px dashed #ffffffd0;text-align:center;color:var(--soft);font-size:.9rem}
@@ -161,6 +164,10 @@ export const STYLES = `
 .pp-hint.nudge{animation:pp-wave 1.1s ease-in-out infinite;box-shadow:0 4px 0 #ffd43b,0 0 0 4px #ffe58a}
 .pp-btn.pulse{animation:pp-pulse .95s ease-in-out infinite;color:#e8590c;box-shadow:0 4px 0 #ffa94d,0 0 0 4px #ffd8a8}
 .pp-cut{position:relative;color:#e64980}
+.pp-cut.nudge{animation:pp-wave 1.1s ease-in-out infinite;box-shadow:0 4px 0 #f783ac,0 0 0 4px #ffdeeb}
+.pp-cut.hop{animation:pp-hoponce .8s ease-in-out}
+.pp-hand{position:absolute;left:calc(50% - 25px);bottom:58%;width:40px;height:47px;z-index:5;pointer-events:none;transform:rotate(180deg);filter:drop-shadow(0 -3px 3px #4b3a6359);animation:pp-tapit 1.1s ease-in-out infinite}
+.pp-hand svg{width:100%;height:100%}
 .pp-cut em{position:absolute;top:-6px;right:-5px;min-width:22px;height:22px;border-radius:999px;display:grid;place-items:center;background:#e64980;color:#fff;font-style:normal;font-size:.78rem}
 .pp-cut.armed{background:#ffdeeb!important;box-shadow:0 4px 0 #e64980,0 0 0 4px #fcc2d7}
 .pp-btn.nope,.pp-sticker.nope{animation:pp-nope .32s ease-in-out}
@@ -215,6 +222,9 @@ export const STYLES = `
 .pp-versus-art .pp-ico{width:64px;height:64px}
 .pp-versus h2{margin:0;font-size:1.6rem;font-weight:900}.pp-versus p{margin:0 0 6px;color:var(--soft);max-width:300px}
 
+@keyframes pp-hoponce{0%,100%{transform:none}25%{transform:translateY(-14px) rotate(-10deg)}50%{transform:translateY(0) rotate(6deg)}72%{transform:translateY(-6px) rotate(-4deg)}}
+@keyframes pp-tapit{0%,100%{transform:translateY(-9px) rotate(180deg)}50%{transform:rotate(180deg) scale(.94)}}
+@keyframes pp-twinkle{0%,100%{transform:scale(.75) rotate(0)}50%{transform:scale(1.2) rotate(20deg)}}
 @keyframes pp-fade{from{opacity:0}to{opacity:1}}
 @keyframes pp-pop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes pp-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px) scale(1.04,.97)}}

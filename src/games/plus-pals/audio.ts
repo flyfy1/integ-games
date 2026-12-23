@@ -55,7 +55,7 @@ const voiceLog = (): VoiceLog | undefined => {
 };
 
 type Shared = Parameters<GameServices['sound']['play']>[0];
-const FALLBACK: Partial<Record<Cue, Shared>> = { merge: 'merge', gold: 'collect', win: 'success', refuse: 'fail', munch: 'collect', pick: 'tap', tap: 'tap', cut: 'tap', undo: 'tap', star: 'collect', sticker: 'collect', point: 'collect', countdown: 'tap', go: 'success' };
+const FALLBACK: Partial<Record<Cue, Shared>> = { merge: 'merge', gold: 'collect', win: 'success', refuse: 'fail', munch: 'collect', pick: 'tap', tap: 'tap', cut: 'tap', undo: 'tap', drop: 'tap', star: 'collect', sticker: 'collect', point: 'collect', countdown: 'tap', go: 'success' };
 
 export function createAudio(services: GameServices): PalsAudio {
   let ctx: AudioContext | null = null, master: GainNode | null = null, noise: AudioBuffer | null = null;
@@ -115,6 +115,8 @@ export function createAudio(services: GameServices): PalsAudio {
       case 'refuse': bar(55, t, 0.2, 0.22); bar(52, t + 0.14, 0.2, 0.3); break;
       case 'munch': [0, 0.13, 0.26].forEach((d, i) => { hiss(t + d, 0.07, 0.16, 1500 - i * 200, 1.2, 600); tone(190 - i * 14, t + d, 0.08, 0.12, 'sine', { to: 120 }); }); bar(79, t + 0.42, 0.14, 0.5); break;
       case 'cut': hiss(t, 0.035, 0.16, 4200, 3); hiss(t + 0.09, 0.05, 0.18, 3200, 3); bar(84, t + 0.1, 0.1, 0.25); break;
+      // One drop of rain: a short slide down, and the plop.
+      case 'drop': tone(1250, t, 0.16, 0.12, 'sine', { to: 420 }); tone(300, t + 0.17, 0.09, 0.14, 'sine', { to: 520 }); break;
       case 'undo': tone(mtof(76), t, 0.13, 0.11, 'sine', { to: mtof(67) }); break;
       case 'win': [60, 64, 67, 72, 76, 79].forEach((m, i) => bar(m, t + i * 0.085, 0.18 + i * 0.012, 0.8)); [72, 76, 79, 84].forEach(m => bar(m, t + 0.6, 0.15, 1.5)); break;
       case 'star': bar(88, t, 0.2, 0.7); bar(91, t + 0.08, 0.16, 0.9); tone(mtof(100), t + 0.08, 0.5, 0.03); break;

@@ -149,7 +149,7 @@ export function easePuzzle(p: Puzzle): Puzzle {
   const start = initialState(p), line = solve(start);
   if (!line) return p;
   const used = new Set<number>();
-  for (const m of line) { if (m.t === 'merge') { used.add(m.a); used.add(m.b); } else used.add(m.piece); }
+  for (const m of line) { if (m.t === 'merge') { used.add(m.a); used.add(m.b); } else if (m.t !== 'rain') used.add(m.piece); }
   const keep = start.pieces.filter(q => used.has(q.id));
   if (keep.length < start.pieces.length && keep.length >= 2) {
     const q = { ...p, pieces: keep.map(k => ({ value: k.value, cell: k.cell })) };

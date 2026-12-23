@@ -1,9 +1,9 @@
 import type { GameServices } from '../../core/game-types';
-import { GOLD_DOT, dotLayout, monsterSvg, palColor, palSvg, type Dot } from './art';
+import { DROP, GOLD_DOT, cloudSvg, dotLayout, monsterSvg, palColor, palSvg, type Dot } from './art';
 import type { PalsAudio } from './audio';
 import { BOARD_STYLES } from './board-styles';
-import { adjacent, applyMove, emptyCells, initialState, isWon } from './rules';
-import type { BoardHandle, BoardOptions, MonsterMood, Move, Piece, Refusal, State } from './types';
+import { adjacent, applyMove, emptyCells, initialState, isWon, rainCell } from './rules';
+import type { BoardHandle, BoardOptions, Find, MonsterMood, Move, Piece, Refusal, State } from './types';
 import type { ReactionKey } from './voice-clips';
 
 /**
@@ -24,15 +24,23 @@ type PalView = { id: number; el: HTMLButtonElement; body: HTMLElement; shown: nu
 type MonView = { id: number; index: number; seed: number; el: HTMLButtonElement; body: HTMLElement; x: number; y: number; token: number };
 type Target = { kind: 'pal' | 'mon'; id: number };
 type Job = { ids: number[]; mon: number; at(ms: number, fn: () => void): void; end(): void; finish(): void };
-type Press = { pointer: number; pal: number | null; mon: number | null; sx: number; sy: number; ox: number; oy: number; moved: boolean; touch: boolean; lx: number; lt: number; lean: number; target: Target | null };
+type Press = { pointer: number; pal: number | null; mon: number | null; sx: number; sy: number; ox: number; oy: number; moved: boolean; touch: boolean; lx: number; lt: number; lean: number; target: Target | null;
+  /** For counting: down on the cloud, where the pointer is now, whether it ever left its spot, whether a count ran, and when it went down. */
+  cloud: boolean; px: number; py: number; strayed: boolean; counted: boolean; at: number };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const jitter = (cell: number, k: number) => { const s = Math.sin(cell * 12.9898 + k * 78.233 + 4.1) * 43758.5453; return s - Math.floor(s) - 0.5; };
 
-const HAND = `<svg viewBox="0 0 48 56" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M18 4c3 0 5 2.2 5 5v14.5l11.5 2.2c5 1 8 5.3 7 10.3l-2 9.5c-1 5-5 8.5-10 8.5h-7.500c-4 0-7-2-9-5L5.500 35c-2.200-3.400 2.200-7.200 5.200-4.200L13 33V9c0-2.800 2-5 5-5z" fill="#fff" stroke="#43324f" stroke-width="3" stroke-linejoin="round"/></svg>`;
+export const HAND = `<svg viewBox="0 0 48 56" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M18 4c3 0 5 2.2 5 5v14.5l11.5 2.2c5 1 8 5.3 7 10.3l-2 9.5c-1 5-5 8.5-10 8.5h-7.500c-4 0-7-2-9-5L5.500 35c-2.200-3.400 2.200-7.200 5.200-4.200L13 33V9c0-2.800 2-5 5-5z" fill="#fff" stroke="#43324f" stroke-width="3" stroke-linejoin="round"/></svg>`;
 const SCISSORS = `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M17 31L41 9M17 17L41 39" stroke="#8d889c" stroke-width="5" stroke-linecap="round"/><circle cx="11" cy="13" r="6.500" fill="none" stroke="#ff7d9c" stroke-width="5"/><circle cx="11" cy="35" r="6.500" fill="none" stroke="#ff7d9c" stroke-width="5"/><circle cx="27" cy="24" r="2.200" fill="#43324f"/></svg>`;
 const TICK = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M4.500 12.500l5 5 10-11" fill="none" stroke="#fff" stroke-width="4.200" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const CROSS = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="#fff" stroke-width="4.200" stroke-linecap="round"/></svg>`;
+/** Counting a pal's dots: how long the finger rests first, how far it may stray meanwhile (board px), and the beat. */
+export const COUNT_HOLD_MS = 350, COUNT_SLOP = 6, COUNT_STEP_MS = 380;
+/** A finger that is still travelling (this many px in STILL_MS) is a slow drag, not a rest. */
+const STILL_MS = 120, STILL_PX = 1.5;
+/** A pal left alone this long lights up its dots once, silently: "I can be counted". */
+const SHIMMER_MS = 6000;
 /** The pal being poured into another shrinks a little, so the one that grows stays readable. */
 const SHRINK = 0.8;
 /** What the voice says to a refused move. A bad cut and a move that makes no sense get the cue only. */
@@ -51,6 +59,9 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   /** The cut the last hint pointed at: the chooser opens on it, so the hint also answers "where do I cut?". */
   let hintedCut: { piece: number; left: number } | null = null;
   let press: Press | null = null;
+  /** The count that is running (or finished and still lit), and whether a finger is behind it. */
+  let counting: { t: Target; n: number; lit: number; by: 'hold' | 'key' | 'shimmer' } | null = null;
+  let holdTimer: Timer | null = null, countTimer: Timer | null = null, shimmerTimer: Timer | null = null;
   let lastPointer = -1e9;
   let winTimer: Timer | null = null, leanTimer: Timer | null = null;
   let hintOff: (() => void) | null = null;
@@ -92,7 +103,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   }
 
   /* ── layout ── */
-  const L = { w: 360, h: 480, cell: 96, pal: 86, mon: 130, gx: 0, gy: 0, my: 0, stone: 0 };
+  const L = { w: 360, h: 480, cell: 96, pal: 86, mon: 130, gx: 0, gy: 0, my: 0, stone: 0, cloud: 0 };
   const stones = new Map<number, HTMLElement>();
   function layout() {
     root.style.height = '';
@@ -101,13 +112,15 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     const auto = h < 120; // the host has no height of its own: the board decides how tall it is
     const { cols, rows } = state, n = Math.max(1, state.monsters.length);
     const pad = clamp(w * 0.025, 6, 18), availW = w - pad * 2;
+    // The rain cloud hangs in the sky left of the monsters and keeps a strip of that row for itself.
+    const cw = state.rain === undefined ? 0 : clamp(w * 0.24, 72, 132), slot = cw ? cw + 6 : 0, rowW = availW - slot;
     let cell: number, mon: number, gap: number, side = false;
     if (auto) {
-      cell = Math.min(availW / cols, 124); mon = clamp(Math.min(availW / n - 8, cell * 1.45), 64, 190); gap = 10;
+      cell = Math.min(availW / cols, 124); mon = clamp(Math.min(rowW / n - 8, cell * 1.45), 64, 190); gap = 10;
       h = pad * 2 + mon + gap + rows * cell; root.style.height = `${Math.ceil(h)}px`;
     } else {
       gap = clamp(h * 0.025, 4, 22);
-      mon = clamp(Math.min(availW / n - 8, h * 0.36), 56, 210);
+      mon = clamp(Math.min(rowW / n - 8, h * 0.36), 56, 210);
       const fit = () => Math.min(availW / cols, (h - pad * 2 - gap - mon) / rows, 156);
       cell = fit();
       if (cell < 70) { mon = clamp(h - pad * 2 - gap - rows * 70, 56, mon); cell = fit(); }
@@ -116,8 +129,8 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       // the left and the pals get the full height.
       if (cell < 84 && w > h * 1.5) {
         const gapX = clamp(w * 0.03, 8, 28);
-        const sMon = clamp(Math.min((h - 8 - (n - 1) * 2) / n, availW * 0.3, 210), 56, 210);
-        const sCell = Math.min((availW - sMon - gapX) / cols, (h - pad * 2) / rows, 156);
+        const sMon = clamp(Math.min((h - 8 - (n - 1) * 2) / n, rowW * 0.3, 210), 56, 210);
+        const sCell = Math.min((rowW - sMon - gapX) / cols, (h - pad * 2) / rows, 156);
         if (sCell > cell * 1.15) { side = true; cell = sCell; mon = Math.min(sMon, cell * 1.7); gap = gapX; }
       }
     }
@@ -125,8 +138,8 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     L.w = w; L.h = h; L.cell = cell; L.mon = mon;
     L.pal = Math.min(cell - 2, Math.max(cell * (state.adjacency ? 0.8 : 0.9), 64));
     L.stone = cell * 0.87;
-    const contentW = side ? mon + gap + cols * cell : cols * cell;
-    L.gx = (w - contentW) / 2 + (side ? mon + gap : 0); L.my = (h - contentH) / 2 + mon / 2; L.gy = (h - contentH) / 2 + (side ? 0 : mon + gap);
+    const contentW = side ? slot + mon + gap + cols * cell : cols * cell;
+    L.gx = (w - contentW) / 2 + (side ? slot + mon + gap : 0); L.my = (h - contentH) / 2 + mon / 2; L.gy = (h - contentH) / 2 + (side ? 0 : mon + gap);
     root.style.setProperty('--c', `${cell}px`); root.style.setProperty('--p', `${L.pal}px`);
     root.style.setProperty('--m', `${mon}px`); root.style.setProperty('--st', `${L.stone}px`);
     // The ground: stepping stones joined by little bridges when only neighbours can merge, a loose mat otherwise.
@@ -154,10 +167,18 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     }
     if (side) {
       const mgap = clamp((h - n * mon) / (n + 1), 1, 24), total = n * mon + (n - 1) * mgap;
-      for (const mv of mons.values()) { mv.x = (w - contentW) / 2 + mon / 2; mv.y = (h - total) / 2 + mon / 2 + mv.index * (mon + mgap); }
+      for (const mv of mons.values()) { mv.x = (w - contentW) / 2 + slot + mon / 2; mv.y = (h - total) / 2 + mon / 2 + mv.index * (mon + mgap); }
     } else {
-      const mgap = clamp((w - n * mon) / (n + 1), 2, 30), total = n * mon + (n - 1) * mgap;
-      for (const mv of mons.values()) { mv.x = (w - total) / 2 + mon / 2 + mv.index * (mon + mgap); mv.y = L.my; }
+      const free = slot ? w - pad - slot : w, mgap = clamp((free - n * mon) / (n + 1), 2, 30), total = n * mon + (n - 1) * mgap;
+      const left = Math.max((w - total) / 2, slot ? pad + slot : 0); // centred, unless the cloud is in the way
+      for (const mv of mons.values()) { mv.x = left + mon / 2 + mv.index * (mon + mgap); mv.y = L.my; }
+    }
+    if (cloud) {
+      const ch = Math.max(56, cw * 0.68), first = Math.min(...[...mons.values()].map(m => m.x - mon / 2));
+      L.cloud = ch;
+      cloudHome = { x: side ? (w - contentW) / 2 + cw / 2 : Math.max(pad + cw / 2, first - 10 - cw * 0.62), y: side ? h * 0.3 : clamp(L.my - mon * 0.16, ch / 2 + 6, h) };
+      cloud.style.width = `${cw}px`; cloud.style.height = `${ch}px`;
+      cloud.style.transform = `translate3d(${cloudHome.x - cw / 2}px,${cloudHome.y - ch / 2}px,0)`;
     }
     root.classList.toggle('is-side', side);
     root.classList.toggle('is-small-mon', mon < 124); // small monsters hold a bigger sign, so a 13 can still be read
@@ -189,14 +210,15 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   /* ── pals and monsters ── */
   const pals = new Map<number, PalView>();
   const mons = new Map<number, MonView>();
-  function drawPal(v: PalView) { v.body.innerHTML = palSvg(v.shown, { dots: opts.showDots, mood: v.mood }); }
+  const litOf = (kind: Target['kind'], id: number) => (counting && counting.t.kind === kind && counting.t.id === id ? counting.lit : undefined);
+  function drawPal(v: PalView) { const lit = litOf('pal', v.id); v.body.innerHTML = palSvg(v.shown, { dots: opts.showDots || lit !== undefined, mood: v.mood, lit }); }
   function makePal(p: Piece): PalView {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'ppb-pal';
     el.dataset.ppPal = String(p.id); el.dataset.value = String(p.value); el.setAttribute('aria-label', String(p.value));
     el.style.setProperty('--d', `${(-((p.id * 0.83) % 3.4)).toFixed(2)}s`);
     el.innerHTML = '<span class="ppb-pal-sh"></span><span class="ppb-pal-in"><span class="ppb-pal-fx"><span class="ppb-pal-body"></span></span></span>';
     const v: PalView = { id: p.id, el, body: el.querySelector<HTMLElement>('.ppb-pal-body')!, shown: p.value, cell: p.cell, mood: 'idle', x: 0, y: 0, token: 0 };
-    drawPal(v); root.append(el); pals.set(p.id, v);
+    drawPal(v); root.insertBefore(el, cloud); pals.set(p.id, v); // before the cloud, which comes last in the Tab order
     return v;
   }
   /** A pal that has left the rules state (merged away or eaten) and only finishes its animation. */
@@ -215,7 +237,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   function drawMon(mv: MonView, mood: MonsterMood, ms = 0) {
     mv.token += 1; const tok = mv.token;
     const m = state.monsters.find(x => x.id === mv.id)!;
-    mv.body.innerHTML = monsterSvg(mv.seed, mood, m.fed ? undefined : m.want);
+    mv.body.innerHTML = monsterSvg(mv.seed, mood, m.fed ? undefined : m.want, litOf('mon', mv.id));
     mv.el.dataset.mood = mood; mv.el.dataset.fed = m.fed ? '1' : '0';
     mv.el.setAttribute('aria-label', m.fed ? '♥' : (opts.lang === 'zh' ? `想要 ${m.want}` : `wants ${m.want}`));
     if (ms) later(ms, () => { if (mv.token === tok) drawMon(mv, baseMood(mv)); });
@@ -228,8 +250,25 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     root.append(el); mons.set(m.id, mv);
   });
 
+  /* ── the rain cloud: only on boards that have one ── */
+  const cloud = opts.puzzle.rain ? document.createElement('button') : null;
+  let cloudHome = { x: 0, y: 0 };
+  function drawCloud() {
+    if (!cloud) return;
+    const n = state.rain ?? 0;
+    cloud.querySelector('.ppb-cloud-body')!.innerHTML = cloudSvg(n);
+    cloud.dataset.drops = String(n); cloud.classList.toggle('is-empty', n === 0);
+    cloud.setAttribute('aria-label', opts.lang === 'zh' ? (n ? `雨云，还有 ${n} 滴` : '雨云，没有雨滴了') : n ? `Rain cloud, ${n} drop${n === 1 ? '' : 's'} left` : 'Rain cloud, no drops left');
+  }
+  if (cloud) {
+    cloud.type = 'button'; cloud.className = `ppb-cloud${rm ? '' : ' is-enter'}`; cloud.dataset.ppCloud = '';
+    cloud.innerHTML = '<span class="ppb-cloud-in"><span class="ppb-cloud-body"></span></span>';
+    root.append(cloud);
+  }
+
   /** Make the picture match the rules state (after undo, reset, an option change or a resize). */
   function sync(animate: boolean) {
+    stopCount();
     for (const j of [...jobs]) j.finish();
     setTarget(null); showReach(null);
     if (picked !== null && !state.pieces.some(p => p.id === picked)) picked = null;
@@ -251,6 +290,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       if (animate && !rm) { v.el.classList.add('fx-out'); later(210, () => v.el.remove()); } else v.el.remove();
     }
     for (const mv of mons.values()) drawMon(mv, baseMood(mv));
+    drawCloud();
   }
 
   /* ── little effects ── */
@@ -357,6 +397,40 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     audio.cue('cut');
     if (opts.voice) audio.say(opts.lang === 'zh' ? `${move.left + born.value} 分成 ${move.left} 和 ${born.value}` : `${move.left + born.value} is ${move.left} and ${born.value}`, opts.lang);
   }
+  /** A drop leaves the cloud and falls to (x, y); `land` runs when it is there. Settling any of `ids` lands it at once. */
+  function fall(ids: number[], x: number, y: number, land: () => void) {
+    audio.cue('drop');
+    if (cloud) fx(cloud, rm ? 'fx-flash' : 'fx-squeeze', 420);
+    if (rm) { land(); return; }
+    const drop = document.createElement('span'); drop.className = 'ppb-drop'; drop.innerHTML = DROP;
+    const s = clamp(L.pal * 0.34, 20, 40); drop.style.width = `${s}px`; drop.style.height = `${s * 1.25}px`;
+    const at = (px: number, py: number) => { drop.style.transform = `translate(${px - s / 2}px,${py - s * 0.62}px)`; };
+    at(cloudHome.x, cloudHome.y + L.cloud * 0.2); root.append(drop); void drop.offsetWidth; at(x, y);
+    const done = () => { drop.remove(); land(); };
+    const job = newJob(ids, -1, done);
+    job.at(330, () => { job.end(); done(); });
+  }
+  /** The drop becomes a pal: a 1. */
+  function animRain(prev: State) {
+    const born = state.pieces.find(p => p.id === prev.nextId); if (!born) { sync(false); return; }
+    const nv = makePal(born); place(nv, false); drawCloud();
+    nv.el.classList.add('is-wait');
+    fall([born.id], nv.x, nv.y, () => { nv.el.classList.remove('is-wait'); if (pals.get(born.id) === nv) fx(nv.el, rm ? 'fx-flash' : 'fx-pop', 420); });
+    if (opts.voice) audio.sayNumber(1, opts.lang);
+  }
+  /** The drop lands on the pal that was held up: rain and merge in one go. */
+  function animSoak(id: number, before: number) {
+    const v = pals.get(id); drawCloud(); if (!v) { sync(false); return; }
+    const sum = before + 1;
+    v.el.dataset.value = String(sum); v.el.setAttribute('aria-label', String(sum));
+    const h = home(v.cell);
+    if (opts.voice) { audio.sayMerge(before, 1, opts.lang); if (sum === 10 && !tenSaid) { tenSaid = true; audio.react('madeTen', opts.lang, true); } }
+    fall([id], h.x, h.y - L.pal * 0.3, () => {
+      v.shown = sum; if (pals.get(id) !== v) return;
+      drawPal(v); fx(v.el, rm ? 'fx-flash' : 'fx-pop', 420);
+      if (sum === 10) { audio.cue('gold'); burst(v.x, v.y, 'gold'); } else audio.cue('merge', sum);
+    });
+  }
   function celebrate() {
     winTimer = null; celebrated = true;
     audio.cue('win');
@@ -365,21 +439,25 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   }
 
   /* ── moves ── */
+  const found = (what: Find) => opts.onFind?.(what);
   function commit(move: Move, next: State) {
-    stopHint(); hintedCut = null;
+    stopHint(); stopCount(); hintedCut = null;
     const prev = state;
-    if (move.t === 'merge') settle([move.a, move.b]); else if (move.t === 'feed') settle([move.piece], move.monster); else settle([move.piece]);
+    if (move.t === 'merge') settle([move.a, move.b]); else if (move.t === 'feed') settle([move.piece], move.monster); else if (move.t === 'split') settle([move.piece]);
     if (picked !== null) unpick();
     history.push(prev); state = next;
     let wait = 0;
     if (move.t === 'merge') animMerge(move.a, move.b, prev);
     else if (move.t === 'feed') wait = animFeed(move.piece, move.monster);
-    else { animSplit(move, prev); if (armed) setArmed(false); }
+    else if (move.t === 'rain') { animRain(prev); found('rain'); }
+    else { animSplit(move, prev); if (armed) setArmed(false); found('snip'); }
+    if (move.t === 'merge' && state.pieces.find(p => p.id === move.b)?.value === 10) found('ten');
     opts.onChange?.(state, move);
     if (!won && isWon(state)) { won = true; endPress(true); winTimer = later(wait + 90, celebrate); }
   }
   function refuse(why: Refusal, move: Move) {
     audio.cue('refuse');
+    if (move.t === 'rain') { if (cloud) fx(cloud, 'fx-sad', 520); opts.onRefused?.(why, move); return; } // a shake of the head, no words
     const line = REFUSAL_LINE[why];
     if (opts.voice && line) audio.react(line, opts.lang);
     if (move.t === 'merge') {
@@ -418,6 +496,83 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     if (!r.ok) { refuse(r.why, move); return false; }
     commit(move, r.state);
     return true;
+  }
+
+  /**
+   * The cloud was tapped: one drop. With a pal held up (picked) the drop lands on that pal instead: the rain and the
+   * merge are both played, two moves by the rules, and one Undo takes the whole tap back.
+   */
+  function rainNow() {
+    const move: Move = { t: 'rain', cell: rainCell(state) ?? -1 }, r = applyMove(state, move);
+    if (!r.ok) { refuse(r.why, move); return; }
+    const held = picked === null ? undefined : state.pieces.find(p => p.id === picked);
+    const both = held ? applyMove(r.state, { t: 'merge', a: state.nextId, b: held.id }) : null;
+    if (!held || !both?.ok) { commit(move, r.state); return; }
+    stopHint(); stopCount(); hintedCut = null; settle([held.id]); unpick();
+    const merge: Move = { t: 'merge', a: state.nextId, b: held.id };
+    history.push(state); state = both.state;
+    animSoak(held.id, held.value);
+    found('rain'); found('combo'); if (held.value === 9) found('ten');
+    opts.onChange?.(state, merge);
+  }
+
+  /* ── counting: a look, never a move ── */
+  function drawCounted(t: Target) {
+    if (t.kind === 'pal') { const v = pals.get(t.id); if (v) drawPal(v); } else { const mv = mons.get(t.id); if (mv) drawMon(mv, (mv.el.dataset.mood as MonsterMood | undefined) ?? baseMood(mv)); }
+  }
+  function stopCount() {
+    cancel(holdTimer); holdTimer = null; cancel(countTimer); countTimer = null;
+    const c = counting; counting = null;
+    if (c) { const el = c.t.kind === 'pal' ? pals.get(c.t.id)?.el : mons.get(c.t.id)?.el; el?.classList.remove('is-count', 'is-shimmer'); drawCounted(c.t); }
+    armShimmer();
+  }
+  /** Light the dots one after another and say the numbers. Past ten, the full ten comes on at once. */
+  function startCount(t: Target, by: 'hold' | 'key' | 'shimmer') {
+    const n = t.kind === 'pal' ? state.pieces.find(p => p.id === t.id)?.value : state.monsters.find(m => m.id === t.id && !m.fed)?.want;
+    const el = t.kind === 'pal' ? pals.get(t.id)?.el : mons.get(t.id)?.el;
+    if (!n || !el) return;
+    stopCount(); cancel(shimmerTimer); shimmerTimer = null;
+    counting = { t, n, lit: 0, by };
+    el.classList.add(by === 'shimmer' ? 'is-shimmer' : 'is-count');
+    if (t.kind === 'mon') fx(el, rm ? 'fx-flash' : 'fx-turn', 320);
+    const quiet = by === 'shimmer', beat = quiet ? 130 : COUNT_STEP_MS;
+    if (!quiet) found('count');
+    const step = () => {
+      countTimer = null;
+      const c = counting; if (!c) return;
+      c.lit = c.lit === 0 && n > 10 ? 10 : c.lit + 1;
+      if (by === 'hold' && press && c.lit > 1 && c.lit !== 10) press.counted = true;
+      drawCounted(t);
+      if (!quiet) { if (opts.voice) audio.sayNumber(c.lit, opts.lang); else audio.cue('tap', c.lit); }
+      if (c.lit < n) { countTimer = later(beat, step); return; }
+      if (!quiet) fx(el, rm ? 'fx-flash' : 'fx-nod', 420);
+      if (by !== 'hold') countTimer = later(quiet ? 420 : 1200, stopCount);
+    };
+    step();
+  }
+  /** The finger has been down for a while: count, unless it is on its way somewhere (then look again in a moment). */
+  function armHold(pr: Press) {
+    if (!opts.count) return;
+    let x = pr.px, y = pr.py;
+    const look = (ms: number) => { holdTimer = later(ms, () => {
+      holdTimer = null;
+      if (press !== pr || pr.moved || pr.strayed) return;
+      if (Math.hypot(pr.px - x, pr.py - y) > STILL_PX) { x = pr.px; y = pr.py; look(STILL_MS); return; }
+      startCount(pr.pal !== null ? { kind: 'pal', id: pr.pal } : { kind: 'mon', id: pr.mon! }, 'hold');
+    }); };
+    holdTimer = later(COUNT_HOLD_MS - STILL_MS, () => { x = pr.px; y = pr.py; look(STILL_MS); });
+  }
+  let shimmered = 0;
+  function armShimmer() {
+    cancel(shimmerTimer); shimmerTimer = null;
+    if (!opts.count || !opts.showDots || dead || won) return;
+    shimmerTimer = later(SHIMMER_MS, () => {
+      shimmerTimer = null;
+      const list = state.pieces;
+      if (press || cut || armed || locked || picked !== null || jobs.size || !list.length) { armShimmer(); return; }
+      shimmered += 1;
+      startCount({ kind: 'pal', id: list[shimmered % list.length].id }, 'shimmer');
+    });
   }
 
   /* ── selection, targets ── */
@@ -472,6 +627,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     if (picked !== null) unpick();
   }
   const blocked = () => locked || won || dead;
+  const isCloud = (t: Element | null) => !!cloud && !!t && cloud.contains(t);
   const inCut = (t: EventTarget | null) => t instanceof Element && !!t.closest('.ppb-cut-card');
 
   /* ── pointer input: one pointer per board at a time, captured by this board ── */
@@ -480,24 +636,30 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     if (inCut(e.target)) return;
     if (cut) { closeCut(); e.preventDefault(); return; }
     if (blocked() || press || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    stopHint();
+    stopHint(); stopCount();
     const t = e.target instanceof Element ? e.target : null;
     const palEl = t?.closest<HTMLElement>('[data-pp-pal]'), monEl = t?.closest<HTMLElement>('[data-pp-monster]');
     const pal = palEl ? Number(palEl.dataset.ppPal) : null, mon = monEl ? Number(monEl.dataset.ppMonster) : null;
     const p = local(e), v = pal === null ? undefined : pals.get(pal);
     if (v) settle([v.id]);
-    press = { pointer: e.pointerId, pal: v ? v.id : null, mon, sx: p.x, sy: p.y, ox: v ? v.x - p.x : 0, oy: v ? v.y - p.y : 0, moved: false, touch: e.pointerType === 'touch', lx: p.x, lt: e.timeStamp, lean: 0, target: null };
-    v?.el.classList.add('is-press');
+    press = { pointer: e.pointerId, pal: v ? v.id : null, mon, sx: p.x, sy: p.y, ox: v ? v.x - p.x : 0, oy: v ? v.y - p.y : 0, moved: false, touch: e.pointerType === 'touch', lx: p.x, lt: e.timeStamp, lean: 0, target: null, cloud: isCloud(t), px: p.x, py: p.y, strayed: false, counted: false, at: Date.now() };
+    v?.el.classList.add('is-press'); if (press.cloud) cloud!.classList.add('is-press');
+    if ((v || mon !== null) && !armed) armHold(press);
     try { root.setPointerCapture(e.pointerId); } catch { /* not a live pointer (tests, old browsers) */ }
     e.preventDefault();
   }
   function onMove(e: PointerEvent) {
     const pr = press;
-    if (!pr || e.pointerId !== pr.pointer || pr.pal === null) return;
+    if (!pr || e.pointerId !== pr.pointer) return;
+    const p = local(e), gone = Math.hypot(p.x - pr.sx, p.y - pr.sy);
+    pr.px = p.x; pr.py = p.y;
+    // Dragging always wins: a finger that has left its spot does not count, and a count that is running stops.
+    const wasCounting = counting?.by === 'hold';
+    if (gone > COUNT_SLOP && !pr.strayed) { pr.strayed = true; cancel(holdTimer); holdTimer = null; if (wasCounting) stopCount(); }
+    if (pr.pal === null) return;
     const v = pals.get(pr.pal); if (!v) { endPress(true); return; }
-    const p = local(e);
     if (!pr.moved) {
-      if (Math.hypot(p.x - pr.sx, p.y - pr.sy) < (pr.touch ? 10 : 6)) return;
+      if (gone < (pr.touch && !wasCounting ? 10 : 6)) return;
       pr.moved = true;
       if (picked !== null) unpick();
       v.el.classList.remove('is-press'); v.el.classList.add('is-drag'); palMood(v, 'held'); audio.cue('pick');
@@ -523,6 +685,10 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   function endPress(abort: boolean) {
     const pr = press; if (!pr) return;
     press = null;
+    // A press that was counted out (two beats or more) has done its job: letting go is not a tap.
+    const counted = pr.counted || (counting?.by === 'hold' && Date.now() - pr.at > COUNT_HOLD_MS + COUNT_STEP_MS);
+    stopCount();
+    cloud?.classList.remove('is-press');
     try { root.releasePointerCapture(pr.pointer); } catch { /* already gone */ }
     cancel(leanTimer); leanTimer = null;
     setTarget(null); showReach(null); watch(null);
@@ -536,8 +702,9 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       attempt(moveTo(v.id, drop));
       return;
     }
-    if (abort) return;
-    if (v) tapPal(v.id);
+    if (abort || counted) return;
+    if (pr.cloud) rainNow();
+    else if (v) tapPal(v.id);
     else if (pr.mon !== null) tapMonster(pr.mon);
     else if (picked !== null) unpick();
   }
@@ -547,11 +714,20 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     if (e.detail > 0 && Date.now() - lastPointer < 800) return; // the pointer handlers already took this tap
     if (inCut(e.target) || blocked()) return;
     if (cut) { closeCut(); return; }
-    stopHint();
+    stopHint(); stopCount();
     const t = e.target instanceof Element ? e.target : null;
     const palEl = t?.closest<HTMLElement>('[data-pp-pal]'), monEl = t?.closest<HTMLElement>('[data-pp-monster]');
+    if (isCloud(t)) { rainNow(); return; }
     if (palEl) tapPal(Number(palEl.dataset.ppPal)); else if (monEl) tapMonster(Number(monEl.dataset.ppMonster));
   }
+  /** Keyboard: C counts the pal (or the monster's sign) that has the focus. */
+  function onKey(e: KeyboardEvent) {
+    if (!opts.count || e.key.toLowerCase() !== 'c' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || blocked() || cut || press) return;
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-pp-pal],[data-pp-monster]') : null; if (!el) return;
+    e.preventDefault(); stopHint();
+    startCount(el.dataset.ppPal ? { kind: 'pal', id: Number(el.dataset.ppPal) } : { kind: 'mon', id: Number(el.dataset.ppMonster) }, 'key');
+  }
+  root.addEventListener('keydown', onKey);
   const stop = (e: Event) => e.preventDefault();
   root.addEventListener('pointerdown', onDown); root.addEventListener('pointermove', onMove);
   root.addEventListener('pointerup', onUp); root.addEventListener('pointercancel', onCancel);
@@ -559,7 +735,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   root.addEventListener('click', onClick); root.addEventListener('contextmenu', stop); root.addEventListener('dragstart', stop);
 
   /* ── scissors ── */
-  function setArmed(on: boolean) { armed = on; root.classList.toggle('is-cut', on); if (!on) closeCut(); else if (picked !== null) unpick(); }
+  function setArmed(on: boolean) { armed = on; root.classList.toggle('is-cut', on); if (on) stopCount(); if (!on) closeCut(); else if (picked !== null) unpick(); }
   function nearestEmpty(cell: number): number | null {
     const { cols } = state; let best: number | null = null, bd = Infinity;
     for (const c of emptyCells(state)) { const d = Math.hypot((c % cols) - (cell % cols), Math.floor(c / cols) - Math.floor(cell / cols)); if (d < bd) { bd = d; best = c; } }
@@ -593,6 +769,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       + `<div class="ppb-cut-btns"><button type="button" class="ppb-cut-btn ppb-cut-no" data-pp-cut-cancel aria-label="✕">${CROSS}</button><button type="button" class="ppb-cut-btn ppb-cut-ok" data-pp-cut-ok aria-label="✓">${TICK}</button></div></div>`;
     const hinted = hintedCut && hintedCut.piece === p.id && hintedCut.left >= 1 && hintedCut.left < value ? hintedCut.left : 0;
     const me = { el, id: p.id, k: hinted || Math.max(1, Math.floor(value / 2)) };
+    if (hinted) el.querySelector('[data-pp-cut-ok]')!.classList.add('is-hint'); // the hand showed the way here: the tick is what comes next
     const left = el.querySelector<HTMLElement>('[data-side=l]')!, right = el.querySelector<HTMLElement>('[data-side=r]')!;
     const dots = [...el.querySelectorAll<HTMLElement>('[data-pp-cut-dot]')];
     const draw = (bump: boolean) => {
@@ -627,14 +804,16 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
     stopHint();
     if (dead || won) return;
     hintedCut = move.t === 'split' ? { piece: move.piece, left: move.left } : null;
-    const fromV = pals.get(move.t === 'merge' ? move.a : move.piece); if (!fromV) return;
+    stopCount();
+    const raining = move.t === 'rain', fromV = raining ? undefined : pals.get(move.t === 'merge' ? move.a : move.piece);
+    if (raining ? !cloud : !fromV) return;
     const toV = move.t === 'merge' ? pals.get(move.b) : undefined, toM = move.t === 'feed' ? mons.get(move.monster) : undefined;
-    const els = [fromV.el, toV?.el, toM?.el].filter((e): e is HTMLButtonElement => !!e);
+    const els = [raining ? cloud : fromV?.el, toV?.el, toM?.el].filter((e): e is HTMLButtonElement => !!e);
     els.forEach(e => e.classList.add('is-hint'));
     const hand = document.createElement('div'); hand.className = 'ppb-hand no-tr'; hand.innerHTML = HAND;
     const hs = clamp(L.pal * 0.55, 34, 64); hand.style.setProperty('--hs', `${hs}px`);
     root.append(hand);
-    const from = { x: fromV.x, y: fromV.y + L.pal * 0.12 }, to = toV ? { x: toV.x, y: toV.y + L.pal * 0.12 } : toM ? { x: toM.x, y: toM.y + L.mon * 0.12 } : from;
+    const from = fromV ? { x: fromV.x, y: fromV.y + L.pal * 0.12 } : { x: cloudHome.x, y: cloudHome.y + L.cloud * 0.12 }, to = toV ? { x: toV.x, y: toV.y + L.pal * 0.12 } : toM ? { x: toM.x, y: toM.y + L.mon * 0.12 } : from;
     const at = (p: { x: number; y: number }, s = 1) => { hand.style.transform = `translate(${p.x - hs * 0.375}px,${p.y - hs * 0.08}px) scale(${s})`; };
     const mine = new Set<Timer>();
     const h = (ms: number, fn: () => void) => { const t = later(ms, () => { mine.delete(t); fn(); }); mine.add(t); };
@@ -650,7 +829,8 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
   }
 
   /* ── start ── */
-  layout(); sync(false);
+  layout(); sync(false); armShimmer();
+  if (cloud && !rm) later(1500, () => cloud.classList.remove('is-enter'));
   const relayout = () => { if (dead) return; endPress(true); stopHint(); closeCut(); layout(); sync(false); };
   let ro: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
@@ -665,7 +845,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       const r = applyMove(state, move);
       if (!r.ok) return false;
       // If the player is holding the pal the outside move uses, let go of it first.
-      const used = move.t === 'merge' ? [move.a, move.b] : [move.piece];
+      const used = move.t === 'merge' ? [move.a, move.b] : move.t === 'rain' ? [] : [move.piece];
       if (press && press.pal !== null && used.includes(press.pal)) endPress(true);
       if (picked !== null && used.includes(picked)) unpick();
       const keep = picked;
@@ -700,7 +880,7 @@ export function createBoard(host: HTMLElement, services: GameServices, audio: Pa
       // The cue waits for the sound of the move that caused it.
       if (on && !won) stuckTimer = later(650, () => { stuckTimer = null; if (stuck && !won) audio.cue('stuck'); });
     },
-    setLocked(v) { locked = v; if (v) { endPress(true); closeCut(); } },
+    setLocked(v) { locked = v; if (v) { endPress(true); stopCount(); closeCut(); } },
     setOptions(patch) { opts = { ...opts, ...patch }; if (!dead) { closeCut(); sync(false); } },
     destroy() {
       if (dead) return;

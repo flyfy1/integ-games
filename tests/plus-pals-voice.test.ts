@@ -146,13 +146,13 @@ describe('plus pals voice: keysForPuzzle', () => {
     expect(keys.slice(0, 3).every(key => key.startsWith('n.'))).toBe(true);
   });
   it('matches the rules exactly on every campaign level without scissors', () => {
-    for (const level of LEVELS.filter(l => l.scissors === 0)) {
+    for (const level of LEVELS.filter(l => l.scissors === 0 && !l.rain)) {
       expect(new Set(sentences(keysForPuzzle(level, 10_000))), level.id).toEqual(spokenByRules(level));
     }
   });
-  it('never misses a sentence on a level with scissors (random play)', () => {
+  it('never misses a sentence on a level with scissors or rain (random play)', () => {
     const random = rng(20261209);
-    for (const level of LEVELS.filter(l => l.scissors > 0)) {
+    for (const level of LEVELS.filter(l => l.scissors > 0 || l.rain)) {
       const listed = new Set(keysForPuzzle(level, 10_000));
       for (let game = 0; game < 60; game += 1) {
         let s = initialState(level);
@@ -182,7 +182,7 @@ describe('plus pals voice: keysForPuzzle', () => {
     expect(new Set(keys.slice(next.size, next.size + cuts.size))).toEqual(cuts);
   });
   it('keysForState looks ahead from where the game stands', () => {
-    const level = LEVELS.find(l => l.id === '2-3')!;
+    const level = puzzle(3, 2, [[1, 0], [2, 1], [4, 2], [5, 5]], [6], 10);
     let state = initialState(level);
     expect(keysForState(state, 10_000)).toEqual(keysForPuzzle(level, 10_000));
     const merge = legalMoves(state).find(m => m.t === 'merge')!;

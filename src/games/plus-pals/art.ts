@@ -53,10 +53,13 @@ export function dotLayout(value: number): Dot[] {
   return out;
 }
 
+/** While a number is being counted: the dots that are on, and the one (past ten: the whole ten) that has just come on. */
+const litClass = (i: number, value: number, lit: number) => (i >= lit ? '' : i === lit - 1 || (value > 10 && lit === 10) ? ' is-lit is-new' : ' is-lit');
+
 const PAL_BODY = 'M50 9C76 9 94 29 94 56C94 78 86 92 64 92L36 92C14 92 6 78 6 56C6 29 24 9 50 9Z';
 
 /** A pal (number dumpling) as an inline SVG string, square viewBox. 10 is drawn gold. */
-export function palSvg(value: number, opts: { dots?: boolean; mood?: 'idle' | 'held' | 'sad' } = {}): string {
+export function palSvg(value: number, opts: { dots?: boolean; mood?: 'idle' | 'held' | 'sad'; lit?: number } = {}): string {
   const v = Math.max(0, Math.floor(value));
   const c = palColor(v), mood = opts.mood ?? 'idle', dots = !!opts.dots && v > 0;
   const gold = c === GOLD, two = v > 9, teen = v > 10;
@@ -77,7 +80,7 @@ export function palSvg(value: number, opts: { dots?: boolean; mood?: 'idle' | 'h
     const frame = (x: number, y: number, w: number, h: number, ten: boolean) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2.6}" fill="${ten ? '#fff7d6' : '#fff'}" fill-opacity="${ten ? 0.92 : 0.62}"${ten ? ` stroke="${GOLD_DOT}" stroke-width="1.3"` : ''}/>`;
     if (teen) dotSvg += frame(13, 67, 37, 17.4, true) + frame(50.5, 67, 36.5, 17.4, v === 20);
     else dotSvg += frame(23.6, 67.4, 52.8, 21.9, v === 10);
-    for (const d of lay) dotSvg += `<circle class="pp-dot${d.gold ? ' pp-dot-ten' : ''}" cx="${n1(d.x)}" cy="${n1(d.y)}" r="${d.r}" fill="${d.gold ? GOLD_DOT : c.dark}"/>`;
+    lay.forEach((d, i) => { dotSvg += `<circle class="pp-dot${d.gold ? ' pp-dot-ten' : ''}${litClass(i, v, opts.lit ?? 0)}" cx="${n1(d.x)}" cy="${n1(d.y)}" r="${d.r}" fill="${d.gold ? GOLD_DOT : c.dark}"/>`; });
   }
   return `<svg class="pp-pal" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" data-value="${v}" data-mood="${mood}" aria-hidden="true">`
     + `<path d="M42 13Q50 -3 58 13Q50 8 42 13Z" fill="${c.dark}"/>`
@@ -200,17 +203,43 @@ export function monsterTraits(seed: number) {
   return { shape: s % 8, eyes: s % 5, top: (s * 3 + 1) % 7, tone: (s * 4 + 2) % 9, pattern: (s + Math.floor(s / 4)) % 4 };
 }
 
+/** The back of a monster's sign: its number as dots, the first `lit` of them on. The same layout a pal has. */
+function signDots(want: number, lit: number): string {
+  const c = palColor(want).dark, k = want > 10 ? 0.52 : 0.78, ky = want > 10 ? 1.1 : 1.25, my = want > 10 ? 75.7 : 78.35;
+  return dotLayout(want).map((d, i) => `<circle class="pp-dot${litClass(i, want, lit)}" cx="${n1(60 + (d.x - 50) * k)}" cy="${n1(98 + (d.y - my) * ky)}" r="${want > 10 ? 1.7 : 3.5}" fill="${d.gold ? GOLD_DOT : c}"/>`).join('');
+}
+
+/**
+ * The rain cloud: a face, an outline and the drops still in its belly, so it is nothing like the clouds painted on
+ * the sky. Empty, it is a flat white cloud asleep. The board animates `pp-drop`, `pp-yawn` and `pp-eyes`.
+ */
+export function cloudSvg(drops: number): string {
+  const full = drops > 0, edge = full ? '#3f86c4' : '#a9b8c9';
+  const body = full
+    ? 'M27 68A20 20 0 0 1 24 29A27 27 0 0 1 74 19A22 22 0 0 1 100 41A14 14 0 0 1 96 68Z'
+    : 'M25 66A13 13 0 0 1 25 41A22 17 0 0 1 66 35A20 15 0 0 1 97 45A11 11 0 0 1 95 66Z';
+  const drop = (x: number) => `<g class="pp-drop"><path d="M${x} 45C${x + 5} 54 ${x + 10.5} 59 ${x + 10.5} 65A10.5 10.5 0 0 1 ${x - 10.5} 65C${x - 10.5} 59 ${x - 5} 54 ${x} 45Z" fill="#4fb4f2" stroke="#fff" stroke-width="2.4"/><circle cx="${x - 3.6}" cy="65" r="2.4" fill="#fff" fill-opacity=".85"/></g>`;
+  const xs = drops <= 0 ? [] : drops === 1 ? [60] : [47, 73];
+  const face = full
+    ? `<g class="pp-eyes"><circle cx="48" cy="33" r="4.2" fill="${INK}"/><circle cx="72" cy="33" r="4.2" fill="${INK}"/><circle cx="46.700" cy="31.500" r="1.500" fill="#fff"/><circle cx="70.700" cy="31.500" r="1.500" fill="#fff"/></g><ellipse class="pp-yawn" cx="60" cy="40" rx="3.4" ry="2.800" fill="${INK}"/><ellipse cx="38" cy="40" rx="5" ry="3" fill="#ff6f91" fill-opacity=".45"/><ellipse cx="82" cy="40" rx="5" ry="3" fill="#ff6f91" fill-opacity=".45"/>`
+    : `<path d="M43 50q5 4 10 0M67 50q5 4 10 0" fill="none" stroke="#8796a8" stroke-width="2.800" stroke-linecap="round"/><path d="M57 57.500q3 2 6 0" fill="none" stroke="#8796a8" stroke-width="2.400" stroke-linecap="round"/>`;
+  return `<svg class="pp-cloud" viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg" data-drops="${Math.max(0, drops)}" aria-hidden="true"><path d="${body}" fill="${full ? '#e4f3ff' : '#fbfdff'}" stroke="${edge}" stroke-width="3.4" stroke-linejoin="round"/>${face}${xs.map(drop).join('')}</svg>`;
+}
+/** One falling drop. */
+export const DROP = '<svg viewBox="0 0 24 30" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M12 2C16 10 21.500 14 21.500 19.500A9.500 9 0 0 1 2.500 19.500C2.500 14 8 10 12 2Z" fill="#4fb4f2" stroke="#fff" stroke-width="2.400"/><circle cx="8.500" cy="19.500" r="2.200" fill="#fff" fill-opacity=".85"/></svg>';
+
 /**
  * A monster as an inline SVG string. `seed` picks its body, colour and features: same seed, same monster.
  * `want` is drawn on its sign when given; without it the sign shows a heart (it has been fed).
+ * `lit` turns the sign over: the number as dots, that many of them on.
  */
-export function monsterSvg(seed: number, mood: MonsterMood = 'hungry', want?: number): string {
+export function monsterSvg(seed: number, mood: MonsterMood = 'hungry', want?: number, lit?: number): string {
   const tr = monsterTraits(seed), sh = SHAPES[tr.shape], t = TONES[tr.tone], accent = TONES[(tr.tone + 4) % TONES.length].body;
   const sw = `stroke="${t.dark}" stroke-width="2.4"`;
   const cheer = mood === 'cheer';
   const hand = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="6.2" fill="${t.body}" ${sw}/>`;
   const sign = `<g class="pp-sign"><rect x="35" y="80.5" width="50" height="35" rx="9.5" fill="#fffaf0" stroke="#b98a4e" stroke-width="2.6"/>`
-    + (want === undefined
+    + (want !== undefined && lit !== undefined ? signDots(want, lit) : want === undefined
       ? `<path class="pp-heart" d="${HEART}" fill="#ff6b8b"/>`
       : `<text x="60" y="${want > 9 ? 107 : 108.5}" font-size="${want > 9 ? 25.5 : 30}" text-anchor="middle" ${FONT} fill="#4a3320">${Math.floor(want)}</text>`)
     + (cheer ? '' : hand(35.5, 98) + hand(84.5, 98))

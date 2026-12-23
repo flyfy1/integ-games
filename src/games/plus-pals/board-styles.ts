@@ -69,6 +69,34 @@ export const BOARD_STYLES = `
 .ppb-mon.fx-boop .ppb-mon-in{animation:ppb-squish .34s ease-out}
 .ppb-mon.fx-cheer .ppb-mon-in{animation:ppb-cheer .55s ease-in-out 3}
 
+.ppb .pp-dot{transform-box:fill-box;transform-origin:center}
+.ppb .is-count .pp-dot{opacity:.25}
+.ppb .is-count .pp-dot.is-lit{opacity:1}
+.ppb .pp-dot.is-new{animation:ppb-lit .36s ease-out}
+.ppb .is-shimmer .pp-dot.is-new{animation:ppb-lit .5s ease-out}
+.ppb-pal.fx-nod .ppb-pal-fx{animation:ppb-nod .42s ease-in-out}
+.ppb-mon.fx-nod .ppb-mon-in{animation:ppb-nod .42s ease-in-out}
+.ppb-mon.fx-turn .pp-sign{animation:ppb-turn .3s ease-out}
+
+.ppb-cloud{position:absolute;left:0;top:0;z-index:3}
+.ppb-cloud::before{content:"";position:absolute;inset:-4px -2px}
+.ppb-cloud-in,.ppb-cloud-body{position:absolute;inset:0;display:block;transform-origin:50% 60%}
+.ppb-cloud-body{animation:ppb-call 3.4s ease-in-out infinite;filter:drop-shadow(0 4px 0 rgba(60,90,140,.16))}
+.ppb-cloud.is-empty .ppb-cloud-body{animation:ppb-bob 5s ease-in-out infinite;filter:none}
+.ppb-cloud.is-press .ppb-cloud-in{transform:scale(1.08,.88);transition:transform .1s}
+.ppb-cloud.is-enter .ppb-cloud-in{animation:ppb-drift-in .95s cubic-bezier(.2,.8,.3,1)}
+.ppb-cloud.is-hint .ppb-cloud-body{filter:drop-shadow(0 0 4px #fff) drop-shadow(0 0 11px #ffd23f)}
+.ppb-cloud.is-hint .ppb-cloud-in{animation:ppb-wiggle .5s ease-in-out infinite}
+.ppb-cloud.fx-squeeze .ppb-cloud-in{animation:ppb-squish .36s ease-out}
+.ppb-cloud.fx-sad .ppb-cloud-in{animation:ppb-shake .5s ease-in-out}
+.ppb .pp-drop{transform-box:fill-box;transform-origin:50% 0;animation:ppb-dangle 1.7s ease-in-out infinite}
+.ppb .pp-drop+.pp-drop{animation-delay:-.8s}
+.ppb .pp-yawn{transform-box:fill-box;transform-origin:center}
+.ppb-cloud.is-enter .pp-yawn{animation:ppb-yawn 1.1s ease-in-out .35s}
+.ppb-drop{position:absolute;left:0;top:0;z-index:30;pointer-events:none;transition:transform .32s cubic-bezier(.5,0,.9,.6)}
+.ppb-pal.is-wait{visibility:hidden}
+.ppb .ppb-cut-ok.is-hint{animation:ppb-pulse 1.4s ease-in-out infinite}
+
 .ppb-dot{position:absolute;left:0;top:0;border-radius:50%;z-index:30;pointer-events:none;box-shadow:0 0 0 1.5px #fff;transition:transform .18s cubic-bezier(.4,0,.6,1)}
 .ppb-spark{position:absolute;left:0;top:0;z-index:31;pointer-events:none;width:var(--z);height:var(--z);margin:calc(var(--z)/-2) 0 0 calc(var(--z)/-2);background:var(--k);border-radius:50%;animation:ppb-spark var(--t,.7s) ease-out forwards}
 .ppb-spark.star{border-radius:0;clip-path:polygon(50% 0,62% 36%,100% 38%,70% 60%,80% 100%,50% 76%,20% 100%,30% 60%,0 38%,38% 36%)}
@@ -126,15 +154,22 @@ export const BOARD_STYLES = `
 @keyframes ppb-zz{0%,100%{opacity:.35;transform:translateY(2px)}50%{opacity:.9;transform:translateY(-2px)}}
 @keyframes ppb-spark{0%{transform:translate(var(--x),var(--y)) scale(.3);opacity:1}70%{opacity:1}100%{transform:translate(calc(var(--x) + var(--dx)),calc(var(--y) + var(--dy))) scale(1) rotate(140deg);opacity:0}}
 @keyframes ppb-ring{0%{transform:translate(var(--x),var(--y)) scale(.4);opacity:1}100%{transform:translate(var(--x),var(--y)) scale(1.9);opacity:0}}
+@keyframes ppb-lit{0%{transform:scale(1)}40%{transform:scale(1.3)}100%{transform:scale(1)}}
+@keyframes ppb-nod{0%,100%{transform:none}35%{transform:translateY(5%) scale(1.05,.93)}65%{transform:translateY(-3%) scale(.98,1.03)}}
+@keyframes ppb-turn{0%{transform:scaleX(0)}100%{transform:scaleX(1)}}
+@keyframes ppb-call{0%,56%,100%{transform:none}28%{transform:translateY(-5%)}64%{transform:translateY(-9%) rotate(-5deg)}72%{transform:translateY(0) rotate(5deg)}80%{transform:translateY(-6%) rotate(-3deg)}88%{transform:rotate(2deg)}}
+@keyframes ppb-dangle{0%,100%{transform:scale(1)}50%{transform:translateY(9%) scale(1.04,1.14)}}
+@keyframes ppb-drift-in{from{transform:translateX(-220%)}to{transform:none}}
+@keyframes ppb-yawn{0%,100%{transform:none}35%,65%{transform:scale(1.7,2.6)}}
 @keyframes ppb-fade{from{opacity:0}}
 @keyframes ppb-glance{0%,18%,100%{transform:none}30%,52%{transform:translateX(var(--gx,3px))}64%,84%{transform:translateX(calc(var(--gx,3px)*-1))}}
 @keyframes ppb-fret{0%,26%,100%{transform:none}34%{transform:rotate(-3deg)}42%{transform:rotate(3deg)}50%{transform:none}}
 
 .ppb.is-rm .ppb-pal,.ppb.is-rm .ppb-pal-in,.ppb.is-rm .ppb-hand,.ppb.is-rm .ppb-pal-sh{transition-duration:.01s}
-.ppb.is-rm .ppb-pal-body,.ppb.is-rm .ppb-mon-body,.ppb.is-rm .pp-eyes,.ppb.is-rm .pp-munch,.ppb.is-rm .pp-zz,.ppb.is-rm .ppb-cut,.ppb.is-rm .ppb-cut-card,.ppb.is-rm .ppb-pal.is-picked .ppb-pal-in,.ppb.is-rm .ppb-pal .ppb-pal-fx,.ppb.is-rm .ppb-mon .ppb-mon-in,.ppb.is-rm .pp-sign,.ppb.is-rm .ppb-stone,.ppb.is-rm .pp-glance{animation:none}
+.ppb.is-rm .ppb-pal-body,.ppb.is-rm .ppb-mon-body,.ppb.is-rm .pp-eyes,.ppb.is-rm .pp-munch,.ppb.is-rm .pp-zz,.ppb.is-rm .ppb-cut,.ppb.is-rm .ppb-cut-card,.ppb.is-rm .ppb-pal.is-picked .ppb-pal-in,.ppb.is-rm .ppb-pal .ppb-pal-fx,.ppb.is-rm .ppb-mon .ppb-mon-in,.ppb.is-rm .pp-sign,.ppb.is-rm .ppb-stone,.ppb.is-rm .pp-glance,.ppb.is-rm .pp-dot,.ppb.is-rm .ppb-cloud-in,.ppb.is-rm .ppb-cloud-body,.ppb.is-rm .pp-drop,.ppb.is-rm .pp-yawn,.ppb.is-rm .ppb-cut-ok{animation:none!important}
 .ppb.is-rm .pp-glance{transform:translateX(var(--gx,3px))}
 .ppb.is-rm.is-stuck .ppb-mon[data-mood="worried"] .ppb-mon-in{animation:none}
 .ppb.is-rm .ppb-pal.is-picked .ppb-pal-in{transform:translateY(-8%) scale(1.06)}
-.ppb.is-rm .ppb-pal[class*="fx-"] .ppb-pal-fx,.ppb.is-rm .ppb-mon[class*="fx-"] .ppb-mon-in{animation:ppb-flash .35s ease-out}
+.ppb.is-rm .ppb-pal[class*="fx-"] .ppb-pal-fx,.ppb.is-rm .ppb-mon[class*="fx-"] .ppb-mon-in,.ppb.is-rm .ppb-cloud[class*="fx-"] .ppb-cloud-body{animation:ppb-flash .35s ease-out}
 .ppb.is-rm .ppb-pal.fx-out .ppb-pal-fx{opacity:0}
 `;

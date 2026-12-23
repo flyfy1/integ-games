@@ -9,7 +9,7 @@ export function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 
 
 /** A second, deliberately dumb solver (no canonical states, no pruning) to hold the real one to. */
 export function bruteDistance(start: State): number {
-  const key = (s: State) => `${s.pieces.map(p => `${p.cell}:${p.value}`).sort().join(',')}|${s.monsters.map(m => (m.fed ? 'x' : m.want)).join(',')}|${s.scissors}`;
+  const key = (s: State) => `${s.pieces.map(p => `${p.cell}:${p.value}`).sort().join(',')}|${s.monsters.map(m => (m.fed ? 'x' : m.want)).join(',')}|${s.scissors}|${s.rain ?? 0}`;
   let frontier = [start];
   const seen = new Set([key(start)]);
   for (let depth = 0; frontier.length; depth += 1) {

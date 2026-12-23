@@ -6,7 +6,8 @@ export function initialState(p: Puzzle): State {
     cols: p.cols, rows: p.rows, cap: p.cap, adjacency: p.adjacency,
     pieces: p.pieces.map((q, i) => ({ id: i + 1, value: q.value, cell: q.cell })),
     monsters: p.monsters.map((want, i) => ({ id: i + 1, want, fed: false })),
-    scissors: p.scissors, moves: 0, nextId: p.pieces.length + 1
+    scissors: p.scissors, moves: 0, nextId: p.pieces.length + 1,
+    ...(p.rain ? { rain: p.rain } : {})
   };
 }
 
@@ -22,6 +23,16 @@ export function emptyCells(s: State): number[] {
   const out: number[] = [];
   for (let c = 0; c < s.cols * s.rows; c += 1) if (!used.has(c)) out.push(c);
   return out;
+}
+
+/** Where the cloud's next drop lands: the empty cell nearest the middle of the grid, in reading order on a tie; null when full. */
+export function rainCell(s: State): number | null {
+  let best: number | null = null, bd = Infinity;
+  for (const c of emptyCells(s)) {
+    const d = Math.hypot((c % s.cols) - (s.cols - 1) / 2, Math.floor(c / s.cols) - (s.rows - 1) / 2);
+    if (d < bd - 1e-9) { bd = d; best = c; }
+  }
+  return best;
 }
 
 export function applyMove(s: State, m: Move): MoveResult {
@@ -40,6 +51,11 @@ export function applyMove(s: State, m: Move): MoveResult {
     if (p.value !== mon.want) return { ok: false, why: p.value > mon.want ? 'too-many' : 'too-few' };
     return { ok: true, state: { ...s, moves: s.moves + 1, pieces: s.pieces.filter(q => q !== p), monsters: s.monsters.map(x => (x === mon ? { ...mon, fed: true } : x)) } };
   }
+  if (m.t === 'rain') {
+    if (!s.rain) return { ok: false, why: 'no-rain' };
+    if (!emptyCells(s).includes(m.cell)) return { ok: false, why: 'no-room' };
+    return { ok: true, state: { ...s, moves: s.moves + 1, rain: s.rain - 1, nextId: s.nextId + 1, pieces: [...s.pieces, { id: s.nextId, value: 1, cell: m.cell }] } };
+  }
   const p = piece(m.piece);
   if (!p) return { ok: false, why: 'invalid' };
   if (s.scissors <= 0) return { ok: false, why: 'no-scissors' };
@@ -51,7 +67,7 @@ export function applyMove(s: State, m: Move): MoveResult {
 }
 
 /**
- * Every move `applyMove` accepts from here, feeds first, then merges, then cuts. A merge is listed in both
+ * Every move `applyMove` accepts from here, feeds first, then merges, then cuts, then rain. A merge is listed in both
  * directions (a onto b, b onto a): the sum lands on a different cell, which matters when `adjacency` is on.
  */
 export function legalMoves(s: State): Move[] {
@@ -66,5 +82,6 @@ export function legalMoves(s: State): Move[] {
     const empty = emptyCells(s);
     for (const p of s.pieces) for (let left = 1; left < p.value; left += 1) for (const cell of empty) out.push({ t: 'split', piece: p.id, left, cell });
   }
+  if (s.rain) for (const cell of emptyCells(s)) out.push({ t: 'rain', cell });
   return out;
 }

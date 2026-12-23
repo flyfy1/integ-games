@@ -5,19 +5,19 @@ import { dailyKey, dailyRandom, playedToday, readDaily, recordDaily } from '../_
 import { resultLine, shareFeedback, shareResult, type ResultLine } from '../_shared/resultLine';
 import { MONSTER_COUNT, monsterSvg, palSvg } from './art';
 import { createAudio } from './audio';
-import { createBoard } from './board';
+import { HAND, createBoard } from './board';
 import { MAX_STEP, generate } from './generate';
 import { createI18n, type I18n, type Key } from './i18n';
 import { iconSvg, type IconName } from './icons';
-import { LEVELS, WORLDS, levelById } from './levels';
+import { LEVELS, WORLDS, levelById, teachOf } from './levels';
 import {
-  TIERS, clearedCount, emptySave, levelAfter, levelSeed, loadSave, monsterSeeds, nextUnplayed, noteMissed, ordered, settingsOf, starsFor,
+  TIERS, clearedCount, emptySave, isNews, levelAfter, loadFinds, writeFinds, levelSeed, loadSave, monsterSeeds, nextUnplayed, noteMissed, ordered, settingsOf, starsFor,
   topMissed, totalStars, unlockedIds, worldComplete, worldOpen, writeSave, type Save, type Tier
 } from './progress';
 import { hintFrom, isStuck, par as parOf } from './solver';
 import { SCENE_STYLES, sceneHtml, type SceneKind } from './scene';
 import { STYLES } from './styles';
-import type { BoardHandle, LevelDef, Move, Puzzle, Refusal, State } from './types';
+import type { BoardHandle, Find, LevelDef, Move, Puzzle, Refusal, State } from './types';
 import { openVersus, type VersusHandle } from './versus-screen';
 import { keysForPuzzle, keysForState, numberKey, reactionClipKeys, teachKey, type ReactionKey } from './voice-clips';
 
@@ -31,7 +31,7 @@ type Screen = 'home' | 'map' | 'play' | 'stickers' | 'parent' | 'versus';
 type Mode = { kind: 'level'; level: LevelDef } | { kind: 'daily'; key: string } | { kind: 'endless' };
 type Play = {
   mode: Mode; puzzle: Puzzle; par: number; seeds: number[]; board: BoardHandle;
-  /** The very first level, not cleared yet: a hand shows each move by itself, and it costs no stars. */
+  /** The first level, and the ones that bring the cloud and the scissors, while they are new: a hand shows each move by itself, and it costs no stars. */
   demo: boolean;
   hinted: boolean; undos: number; refusals: number; startedAt: number; won: boolean; armed: boolean;
   /** Whether the position was stuck at the last look: the voice speaks only when it turns stuck. */
@@ -49,6 +49,8 @@ const START_STEP = 0, DAILY_STEP = 2;
 export const HOLD_MS = 3000;
 /** First-level demonstration: the hand shows the move this soon after the board appears / after a move / after the child stops touching. */
 const DEMO_FIRST_MS = 900, DEMO_NEXT_MS = 1500, DEMO_IDLE_MS = 4000, DEMO_RUN_MS = 5000;
+/** On a later level that shows something new the child gets this long to find it alone first. */
+const DEMO_WAIT_MS = 3000;
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | boolean | undefined> = {}, html = '') => {
   const el = document.createElement(tag);
@@ -70,12 +72,16 @@ export const plusPals: GameModule = {
   progress: progressAdapter,
   mount(host: HTMLElement, services: GameServices): GameController {
     let save: Save = loadSave(services);
+    const finds = loadFinds(services);
     let i18n: I18n = createI18n(gameLang(save.lang));
     if (siteLangChosen()) save.lang = undefined; // the site language has been chosen: an old in-game choice no longer counts
     const t = (key: Key, vars?: Record<string, string | number>) => i18n.t(key, vars);
     const reduced = () => services.isReducedMotion;
     const persist = () => writeSave(services, save);
     const track = (name: string, params: Record<string, number | string>) => { try { services.track?.(name, params); } catch { /* analytics is optional */ } };
+
+    /** An ability used for the first time on this device: one event, so we can see what children discover. */
+    const find = (what: Find) => { if (finds.did.includes(what)) return; finds.did.push(what); writeFinds(services, finds); track('pp_find', { what }); };
 
     const root = h('div', { class: 'pp', tabindex: '-1', role: 'application', 'aria-label': 'Plus Pals', 'data-plus-pals': '', 'data-screen': 'home' });
     const style = h('style'); style.textContent = STYLES + SCENE_STYLES;
@@ -102,7 +108,7 @@ export const plusPals: GameModule = {
     const timers = new Set<Timer>();
     const later = (fn: () => void, ms: number): Timer => { const id = setTimeout(() => { timers.delete(id); if (!destroyed) fn(); }, ms); timers.add(id); return id; };
     const cancel = (id: Timer | null) => { if (id !== null) { clearTimeout(id); timers.delete(id); } };
-    let idleTimer: Timer | null = null, demoTimer: Timer | null = null;
+    let idleTimer: Timer | null = null, demoTimer: Timer | null = null, handTimer: Timer | null = null;
     const cardTimers: Timer[] = [];
     const clearCardTimers = () => { cardTimers.splice(0).forEach(cancel); };
 
@@ -168,7 +174,7 @@ export const plusPals: GameModule = {
       go.querySelector('b')!.textContent = next ? `${t('play')} ${next.id}` : t('play');
       const menu = h('div', { class: 'pp-menu' });
       const tile = (act: string, icon: IconName, label: string, badge = '') => { const b = btn(act, icon, label, `pp-tile t-${act}`, 34); if (badge) b.append(h('em', {}, badge)); menu.append(b); return b; };
-      tile('map', 'map', t('map'), `${iconSvg('star', 12)}${totalStars(save)}`);
+      tile('map', 'map', t('map'), `${iconSvg('star', 12)}${totalStars(save)}`).classList.toggle('news', LEVELS.some(l => save.stars[l.id] !== undefined && isNews(l.id, finds)));
       tile('stickers', 'book', t('stickers'), `${clearedCount(save)}`);
       const today = playedToday(services.storage), rec = readDaily(services.storage);
       tile('daily', 'sun', t('daily'), today ? iconSvg('check', 12) : rec.streak > 0 ? `${iconSvg('flame', 12)}${rec.streak}` : '').classList.toggle('done', today);
@@ -183,7 +189,7 @@ export const plusPals: GameModule = {
      * A level's teaching line is said the moment the level opens, so it is the one clip fetched before its level:
      * for the level the big play button (or the win card's "next") leads to.
      */
-    function preloadTeach(lv: LevelDef | undefined) { if (lv?.teach) audio.preload([teachKey(lv.id)], i18n.lang); }
+    function preloadTeach(lv: LevelDef | undefined) { const said = lv && teachOf(lv); if (said) audio.preload([teachKey(said.id)], i18n.lang); }
 
     function showMap() {
       const el = h('div', { class: 'pp-page pp-map' });
@@ -200,7 +206,7 @@ export const plusPals: GameModule = {
         own.forEach((lv, i) => {
           const stars = save.stars[lv.id], unlocked = open.has(lv.id);
           const b = h('button', {
-            class: `pp-level${stars !== undefined ? ' done' : ''}${unlocked ? '' : ' locked'}${current?.id === lv.id && stars === undefined ? ' current pp-primary' : ''}`,
+            class: `pp-level${stars !== undefined ? ' done' : ''}${unlocked ? '' : ' locked'}${current?.id === lv.id && stars === undefined ? ' current pp-primary' : ''}${unlocked && isNews(lv.id, finds) ? ' news' : ''}`,
             'data-act': 'level', 'data-id': lv.id, disabled: !unlocked, 'aria-label': unlocked ? t('levelLabel', { id: lv.id }) : t('locked')
           }, `<span class="pp-level-art">${monsterSvg(levelSeed(lv.id), stars !== undefined ? 'happy' : unlocked ? 'hungry' : 'sleepy')}</span><b>${unlocked ? i + 1 : iconSvg('lock', 14)}</b>${starRow(stars ?? 0)}`);
           row.append(b);
@@ -210,7 +216,9 @@ export const plusPals: GameModule = {
       }
       el.append(scroll);
       show('map', el);
-      scroll.querySelector<HTMLElement>('.pp-level.current')?.scrollIntoView?.({ block: 'center' });
+      // A player who has been past the renewed levels would never walk into them again: the map opens on the first one.
+      const news = scroll.querySelector<HTMLElement>('.pp-level.news.done');
+      (news ?? scroll.querySelector<HTMLElement>('.pp-level.current'))?.scrollIntoView?.({ block: 'center' });
     }
 
     function showStickers() {
@@ -344,7 +352,7 @@ export const plusPals: GameModule = {
 
     /** Tear down the board on screen. `runOver` false keeps an Endless run going into its next puzzle. */
     function endPlay(runOver: boolean) {
-      cancel(idleTimer); idleTimer = null; cancel(demoTimer); demoTimer = null;
+      cancel(idleTimer); idleTimer = null; cancel(demoTimer); demoTimer = null; dropHand();
       if (!play) return;
       const p = play; play = null;
       if (runOver && p.mode.kind === 'endless' && endless.streak > 0) {
@@ -371,10 +379,19 @@ export const plusPals: GameModule = {
         demoTimer = null;
         if (!play || play.won || !play.demo) return;
         const move = paused || !over.hidden ? null : hintFrom(play.board.getState());
-        if (move) play.board.hint(move);
+        if (move) showMove(move);
         armDemo(DEMO_RUN_MS + DEMO_IDLE_MS);
       }, ms);
     }
+    /** The demonstration of a move. A cut starts at the scissors button, so the hand goes there until they are picked up. */
+    function showMove(move: Move) {
+      if (!play) return;
+      if (move.t !== 'split' || play.armed || !cutBtn) { play.board.hint(move); return; }
+      const hand = h('span', { class: 'pp-hand', 'aria-hidden': 'true' }, HAND);
+      dropHand(); cutBtn.append(hand); cutBtn.classList.add('nudge');
+      handTimer = later(dropHand, DEMO_RUN_MS);
+    }
+    function dropHand() { cancel(handTimer); handTimer = null; cutBtn?.querySelector('.pp-hand')?.remove(); }
     function refreshBar() {
       if (!play) return;
       const state = play.board.getState(), canUndo = play.board.canUndo();
@@ -395,7 +412,7 @@ export const plusPals: GameModule = {
       }
     }
 
-    function startPlay(mode: Mode, puzzle: Puzzle, par: number, seeds: number[], sameRun = false) {
+    function startPlay(mode: Mode, puzzle: Puzzle, par: number, seeds: number[], sameRun = false, auto = false) {
       endPlay(!sameRun);
       const place: SceneKind = mode.kind === 'level' ? (mode.level.world as SceneKind) : mode.kind;
       const el = h('div', { class: 'pp-playscreen' }, sceneHtml(place));
@@ -406,7 +423,7 @@ export const plusPals: GameModule = {
       else tag.innerHTML = `${iconSvg('loop', 18)}${iconSvg('flame', 16)}<i data-streak>${endless.streak}</i>`;
       tag.setAttribute('aria-label', mode.kind === 'level' ? t('levelLabel', { id: mode.level.id }) : mode.kind === 'daily' ? t('dailyLabel', { day: mode.key }) : `${t('endlessLabel')} · ${t('streak', { n: endless.streak })}`);
       top.append(tag);
-      const teach = mode.kind === 'level' ? mode.level.teach : undefined;
+      const lesson = mode.kind === 'level' ? teachOf(mode.level) : undefined, teach = lesson?.teach;
       if (teach) { const line = h('p', { class: 'pp-teach' }); line.textContent = teach[i18n.lang]; top.append(line); }
       const boardHost = h('div', { class: 'pp-boardhost' });
       const bar = h('div', { class: 'pp-bar' });
@@ -421,13 +438,13 @@ export const plusPals: GameModule = {
       root.classList.add(mode.kind === 'level' ? `w${mode.level.world}` : mode.kind === 'daily' ? 'wd' : 'we');
       const s = settingsOf(save);
       const board = createBoard(boardHost, services, audio, {
-        puzzle, lang: i18n.lang, showDots: s.dots, voice: s.voice, monsterSeeds: seeds,
+        puzzle, lang: i18n.lang, showDots: s.dots, voice: s.voice, monsterSeeds: seeds, count: true, onFind: find,
         // The board lets go of the scissors after a cut; any other change (a move, undo, restart) puts them down too,
         // so the button always shows what the next tap on a pal will do.
         onChange: (state: State) => {
           if (!play) return;
           if (play.armed) { play.armed = false; play.board.armScissors(false); }
-          cutBtn?.classList.remove('nudge'); refreshBar(); armIdle(); armDemo(DEMO_NEXT_MS);
+          dropHand(); cutBtn?.classList.remove('nudge'); refreshBar(); armIdle(); armDemo(DEMO_NEXT_MS);
           audio.preload(keysForState(state), i18n.lang); // stay one move ahead of what the board can say
         },
         onRefused: (why: Refusal, move: Move) => {
@@ -439,26 +456,39 @@ export const plusPals: GameModule = {
             if (want !== undefined) { noteMissed(save, [want]); persist(); }
           }
           refreshBar(); armIdle(); armDemo(DEMO_IDLE_MS);
+          // Too big for this monster, and there are scissors: they give a hop.
+          if (why === 'too-many' && cutBtn && !cutBtn.disabled && !play.armed) { cutBtn.classList.remove('hop'); void cutBtn.offsetWidth; cutBtn.classList.add('hop'); }
         },
         onWin: (state: State) => win(state)
       });
-      const demo = mode.kind === 'level' && mode.level.id === ordered()[0]?.id && save.stars[mode.level.id] === undefined;
-      boardHost.addEventListener('pointerdown', () => armDemo(DEMO_IDLE_MS));
+      const first = mode.kind === 'level' && mode.level.id === ordered()[0]?.id;
+      const demo = mode.kind === 'level' && (first || !!mode.level.demo) && (save.stars[mode.level.id] === undefined || isNews(mode.level.id, finds));
+      if (mode.kind === 'level' && isNews(mode.level.id, finds)) { finds.seen.push(mode.level.id); writeFinds(services, finds); }
+      boardHost.addEventListener('pointerdown', () => { dropHand(); armDemo(DEMO_IDLE_MS); });
       play = { mode, puzzle, par, seeds, board, demo, hinted: false, undos: 0, refusals: 0, startedAt: performance.now(), won: false, armed: false, stuck: false };
       // The clips this puzzle can say, in the order they may be needed: the teach line is said at once.
-      audio.preload([...(teach && mode.kind === 'level' ? [teachKey(mode.level.id)] : []), ...keysForPuzzle(puzzle), ...reactionClipKeys(reactionsFor(puzzle))], i18n.lang);
+      audio.preload([...(lesson ? [teachKey(lesson.id)] : []), ...keysForPuzzle(puzzle), ...reactionClipKeys(reactionsFor(puzzle)), ...countKeys(puzzle)], i18n.lang);
       if (paused) board.setLocked(true);
-      if (mode.kind === 'level') { save.last = mode.level.id; persist(); }
-      layout(); refreshBar(); armIdle(); armDemo(DEMO_FIRST_MS);
-      if (teach) audio.say(teach[i18n.lang], i18n.lang);
+      if (mode.kind === 'level') {
+        save.last = mode.level.id;
+        // Opening the page is not playing: the save (and the account) hears of an automatic start at the first touch.
+        if (auto) boardHost.addEventListener('pointerdown', persist, { once: true }); else persist();
+      }
+      layout(); refreshBar(); armIdle(); armDemo(first ? DEMO_FIRST_MS : DEMO_WAIT_MS);
+      // A page nobody has touched yet may not make a sound: the line waits for the first touch.
+      const untouched = typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive === false;
+      const line = () => { if (teach && play?.board === board) audio.say(teach[i18n.lang], i18n.lang); };
+      if (untouched) boardHost.addEventListener('pointerdown', line, { once: true }); else line();
     }
+    /** What counting the pals on the board can say: 1 up to the biggest one. */
+    const countKeys = (puzzle: Puzzle) => Array.from({ length: Math.min(20, Math.max(...puzzle.pieces.map(p => p.value))) }, (_, i) => numberKey(i + 1)).filter(key => !puzzle.monsters.some(n => numberKey(n) === key));
     /** The reactions a puzzle can bring out: no "too far apart" where everything merges, no "yum" before a single monster's win. */
     function reactionsFor(puzzle: Puzzle): ReactionKey[] {
       return ['tooMany', 'tooFew', 'tooBig', 'wellDone', 'stuck',
         ...(puzzle.monsters.length > 1 ? ['yum', 'full'] as const : []), ...(puzzle.cap >= 10 ? ['madeTen'] as const : []),
         ...(puzzle.adjacency ? ['notNext'] as const : []), ...(puzzle.scissors > 0 ? ['noSnips'] as const : [])];
     }
-    function startLevel(lv: LevelDef) { startPlay({ kind: 'level', level: lv }, lv, lv.par, monsterSeeds(lv.id, lv.monsters.length)); }
+    function startLevel(lv: LevelDef, auto = false) { startPlay({ kind: 'level', level: lv }, lv, lv.par, monsterSeeds(lv.id, lv.monsters.length), false, auto); }
     function generated(rng: () => number, step: number): { puzzle: Puzzle; par: number; seeds: number[] } {
       // The generator promises a solvable puzzle; a second draw covers a bad one rather than showing it.
       for (let i = 0; i < 8; i += 1) {
@@ -514,9 +544,9 @@ export const plusPals: GameModule = {
       if (!play || play.won || paused) return;
       play.armed = !play.armed && play.board.getState().scissors > 0;
       play.board.armScissors(play.armed);
-      cutBtn?.classList.remove('nudge');
+      dropHand(); cutBtn?.classList.remove('nudge', 'hop');
       audio.cue('tap');
-      refreshBar();
+      refreshBar(); armDemo(DEMO_NEXT_MS);
     }
 
     // ---------------------------------------------------------------- winning
@@ -728,7 +758,8 @@ export const plusPals: GameModule = {
     };
 
     layout();
-    showHome();
+    // Nobody has played here yet: straight into the first level. The home screen is one Back away.
+    if (totalStars(save) === 0) startLevel(ordered()[0], true); else showHome();
 
     return {
       pause() { paused = true; holdEnd(false); play?.board.setLocked(true); audio.stop(); closeVersus?.pause(); },

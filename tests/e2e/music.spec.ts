@@ -111,7 +111,8 @@ test('Plus Pals: the gentle track, and it steps back while the voice speaks', as
   const start = page.locator('[data-action="start-game"]');
   if (await start.count()) await start.click();
   const root = page.locator('[data-plus-pals]');
-  await expect(root).toHaveAttribute('data-screen', 'home');
+  await page.locator('[data-plus-pals]').waitFor();
+  await page.evaluate(() => (document.querySelector('[data-plus-pals]') as unknown as { __pp: { home(): void } }).__pp.home()); // an empty save opens straight on level 1-1
   await root.locator('[data-act=play]').click();
   await expect(root).toHaveAttribute('data-screen', 'play');
   // the teaching line of level 1-1 is spoken (window.__ppVoice): while its clip sounds the music is ducked ...

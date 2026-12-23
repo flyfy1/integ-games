@@ -1,7 +1,7 @@
 import type { GameServices } from '../../core/game-types';
 import { isLang } from './i18n';
-import { LEVELS } from './levels';
-import type { Lang, LevelDef, Tier } from './types';
+import { LEVELS, RENEWED } from './levels';
+import type { Find, Lang, LevelDef, Tier } from './types';
 
 /**
  * Plus Pals progress: the save (versioned, tolerant of garbage), stars, unlock order and the parent-corner tiers.
@@ -64,6 +64,22 @@ export function loadSave(services: GameServices): Save {
 export function writeSave(services: GameServices, save: Save): void {
   try { services.storage.set(SAVE_KEY, save); } catch { /* storage full or blocked: play on */ }
 }
+
+/**
+ * What this device has already shown: renewed levels that were opened (`seen`) and abilities already reported
+ * (`did`). It stays on the device; losing it only means one more sparkle and one more report.
+ */
+export type Finds = { seen: string[]; did: Find[] };
+export const FINDS_KEY = 'finds';
+export function loadFinds(services: GameServices): Finds {
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  try { const r = services.storage.get<Partial<Finds> | null>(FINDS_KEY, null); return { seen: list(r?.seen), did: list(r?.did) as Find[] }; } catch { return { seen: [], did: [] }; }
+}
+export function writeFinds(services: GameServices, finds: Finds): void {
+  try { services.storage.set(FINDS_KEY, finds); } catch { /* storage full or blocked: play on */ }
+}
+/** A renewed level this device has not opened yet. */
+export const isNews = (id: string, finds: Finds) => RENEWED.includes(id) && !finds.seen.includes(id);
 
 /** The helpers in force: the tier's defaults unless the parent flipped a switch. */
 export function settingsOf(save: Save): { dots: boolean; voice: boolean; hint: HintMode } {

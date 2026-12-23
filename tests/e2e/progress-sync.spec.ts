@@ -34,6 +34,8 @@ async function openGame(page: Page) {
   const start = page.locator('[data-action="start-game"]');
   if (await start.count()) await start.click();
   const root = page.locator('[data-plus-pals]');
+  await page.locator('[data-plus-pals]').waitFor();
+  await page.evaluate(() => (document.querySelector('[data-plus-pals]') as unknown as { __pp: { home(): void } }).__pp.home()); // an empty save opens straight on level 1-1
   await expect(root).toHaveAttribute('data-screen', 'home');
   return root;
 }

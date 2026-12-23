@@ -23,6 +23,8 @@ async function enterGame(page: Page) {
   await page.waitForSelector('[data-action="start-game"], [data-plus-pals]');
   const start = page.locator('[data-action="start-game"]');
   if (await start.count()) await start.click();
+  await page.locator('[data-plus-pals]').waitFor();
+  await page.evaluate(() => (document.querySelector('[data-plus-pals]') as unknown as { __pp: { home(): void } }).__pp.home()); // an empty save opens straight on level 1-1
   await expect(page.locator('[data-plus-pals]')).toHaveAttribute('data-screen', 'home');
   return page.locator('[data-plus-pals]');
 }
@@ -57,7 +59,7 @@ async function expectGame(page: Page, lang: 'en' | 'zh', clips: string[]) {
   const lines = (await said(page)).slice(before);
   expect(lines.map((line) => line.lang)).toEqual(lines.map(() => lang));
   expect(lines[0].key).toBe('teach.1-1');
-  await expect.poll(() => clips.length).toBeGreaterThan(fetched);
+  await expect.poll(() => clips.some((clip) => clip.startsWith(`${lang}/`))).toBe(true); // (level 1-1 opened by itself first, so its clips may be in already)
   const other = lang === 'zh' ? 'en/' : 'zh/';
   expect(clips.slice(fetched).filter((clip) => clip.startsWith(other))).toEqual([]);
   expect(clips.slice(fetched).every((clip) => clip.startsWith(`${lang}/`))).toBe(true);

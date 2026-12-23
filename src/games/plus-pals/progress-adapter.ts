@@ -3,7 +3,7 @@ import type { ProgressRecord } from '../../core/progress';
 import { absorbDaily, bestOf, clearedUnits, countOf, dailyRecord, unitRecord } from '../_shared/progress-kit';
 import { createI18n } from './i18n';
 import { LEVELS } from './levels';
-import { SAVE_KEY, nextUnplayed, parseSave, type Save } from './progress';
+import { FINDS_KEY, SAVE_KEY, nextUnplayed, parseSave, type Save } from './progress';
 
 /**
  * Plus Pals in the account (docs/PROGRESS_ADAPTERS.md). Units: every cleared level under its own id ('1-1' …
@@ -15,6 +15,7 @@ const read = (storage: GameStorage): Save => { try { return parseSave(storage.ge
 
 const adapter: ProgressAdapter = {
   progressKeys: [SAVE_KEY, 'daily'],
+  deviceKeys: [FINDS_KEY],
 
   toRecords(storage) {
     const save = read(storage), records: ProgressRecord[] = [];

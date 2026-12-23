@@ -16,7 +16,7 @@ export const WORLDS = [
   { id: 5, name: { en: 'Moon', zh: '月亮' } }
 ] as const;
 
-type Extra = { adjacency?: boolean; scissors?: number; teach?: { en: string; zh: string } };
+type Extra = { adjacency?: boolean; scissors?: number; teach?: { en: string; zh: string }; rain?: number; teachFrom?: string; demo?: boolean };
 type Row = [board: string, monsters: number[], extra?: Extra];
 
 /** The biggest number a world may show; also its merge cap. */
@@ -38,10 +38,10 @@ const CAMPAIGN: Row[][] = [
   [
     ['1 . 2', [3], { teach: { en: 'Push two pals together. Then feed the monster!', zh: '把两只团子推到一起，再喂给小怪兽！' } }],
     ['2 . 2', [4]],
-    ['. . 4 / 1 . .', [5]],
+    ['. 2 .', [3], { rain: 1, demo: true }], // the rain cloud: one pal, so the cloud is the only other thing to touch
     ['1 . 2 / . 4 .', [3], { teach: { en: 'Three pals! Which two make 3?', zh: '三只团子！哪两只合起来是 3？' } }],
     ['2 1 . / . . 2', [4]],
-    ['2 . 3 / . 1 .', [4]],
+    ['3 . 1', [5], { rain: 1 }],
     ['2 3 . / . 1 1', [5]],
     ['2 1 2 / . 3 .', [4]]
   ],
@@ -49,11 +49,11 @@ const CAMPAIGN: Row[][] = [
   [
     ['6 . 5 / . 2 .', [7], { teach: { en: 'Bigger numbers now. Count the dots!', zh: '数字变大啦，数一数小圆点！' } }],
     ['3 4 . / . . 5', [9]],
-    ['1 2 4 / . . 5', [6]],
+    ['4 . .', [6], { rain: 2 }], // count on: four, five, six
     ['1 . 3 / . 2 .', [6], { teach: { en: 'This time it takes all three.', zh: '这一次，三只团子要一起来。' } }],
-    ['1 3 . / 2 . 3', [8]],
+    ['4 . 6 / . 3 .', [10], { teachFrom: '4-1' }], // the first golden ten
     ['3 1 3 / . 3 .', [9]],
-    ['5 3 / 6 4', [7]],
+    ['. 8 .', [4, 4], { scissors: 1, teachFrom: '5-1', demo: true }], // the scissors; the chooser opens on 4 and 4
     ['1 5 . / 2 . 2', [9]]
   ],
   // 3 Pond: two monsters. Share the pals so both get fed.
@@ -62,7 +62,7 @@ const CAMPAIGN: Row[][] = [
     ['1 2 / 3 4', [5, 5]],
     ['2 3 . / . 3 2', [4, 6]],
     ['6 2 . / 3 . 1', [5, 7]],
-    ['3 2 . / 5 . 4', [5, 7]],
+    ['6 . .', [4, 3], { scissors: 1, rain: 1 }], // both at once
     ['2 4 5 / 3 1 .', [7, 8]],
     ['5 1 4 / 5 2 .', [8, 9]],
     ['5 3 . / 2 1 5', [6, 8]]
@@ -92,12 +92,20 @@ const CAMPAIGN: Row[][] = [
 ];
 
 export const LEVELS: readonly LevelDef[] = CAMPAIGN.flatMap((rows, w) => rows.map(([text, monsters, extra = {}], i): LevelDef => {
-  const puzzle = { ...board(text), monsters, cap: CAPS[w], adjacency: extra.adjacency ?? false, scissors: extra.scissors ?? 0 };
-  return { ...puzzle, id: `${w + 1}-${i + 1}`, world: w + 1, par: par(puzzle), ...(extra.teach ? { teach: extra.teach } : {}) };
+  const puzzle = { ...board(text), monsters, cap: CAPS[w], adjacency: extra.adjacency ?? false, scissors: extra.scissors ?? 0, ...(extra.rain ? { rain: extra.rain } : {}) };
+  return { ...puzzle, id: `${w + 1}-${i + 1}`, world: w + 1, par: par(puzzle), ...(extra.teach ? { teach: extra.teach } : {}), ...(extra.teachFrom ? { teachFrom: extra.teachFrom } : {}), ...(extra.demo ? { demo: true } : {}) };
 }));
+
+/** The six levels whose puzzle was replaced on 2026-12-23 (same ids, same stars): the map sparkles on them until they have been opened. */
+export const RENEWED: readonly string[] = ['1-3', '1-6', '2-3', '2-5', '2-7', '3-5'];
 
 export const levelById = (id: string) => LEVELS.find(l => l.id === id);
 export const levelsOfWorld = (world: number) => LEVELS.filter(l => l.world === world);
+/** The teaching line of a level and the level whose recording says it: its own, or the one it borrows. */
+export function teachOf(level: LevelDef): { id: string; teach: { en: string; zh: string } } | undefined {
+  const from = level.teach ? level : level.teachFrom ? levelById(level.teachFrom) : undefined;
+  return from?.teach ? { id: from.id, teach: from.teach } : undefined;
+}
 /** The level after this one, across worlds; null after the last. */
 export function nextLevelId(id: string): string | null {
   const i = LEVELS.findIndex(l => l.id === id);

@@ -18,6 +18,7 @@ function describe(s: State, m: Move): string {
   const v = (id: number) => s.pieces.find(p => p.id === id)!.value;
   if (m.t === 'merge') return `${v(m.a)}+${v(m.b)}`;
   if (m.t === 'feed') return `feed ${v(m.piece)}`;
+  if (m.t === 'rain') return 'rain';
   return `cut ${v(m.piece)} into ${m.left}|${v(m.piece) - m.left}`;
 }
 

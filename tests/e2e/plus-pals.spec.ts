@@ -28,11 +28,14 @@ async function dragMove(page: Page) {
 }
 const pp = <T>(page: Page, fn: (handle: Handle) => T) => page.evaluate(`(${fn.toString()})(document.querySelector('[data-plus-pals]').__pp)`) as Promise<T>;
 
-async function open(page: Page) {
+async function open(page: Page, home = true) {
   await page.goto('/play/plus-pals/');
   await page.waitForSelector('[data-action="start-game"], [data-plus-pals]');
   const start = page.locator('[data-action="start-game"]');
   if (await start.count()) await start.click();
+  if (!home) return page.locator('[data-plus-pals]');
+  await page.locator('[data-plus-pals]').waitFor();
+  await page.evaluate(() => (document.querySelector('[data-plus-pals]') as unknown as { __pp: { home(): void } }).__pp.home()); // an empty save opens straight on level 1-1
   await expect(page.locator('[data-plus-pals]')).toHaveAttribute('data-screen', 'home');
   return page.locator('[data-plus-pals]');
 }
@@ -41,10 +44,7 @@ test('Plus Pals: from the play button to a win card and on to the next level, wi
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const clips = clipRequests(page);
-  const root = await open(page);
-  // Before a puzzle opens the game has fetched one clip at most: the line the first level starts with.
-  await expect.poll(() => clips).toEqual(['en/teach.1-1']);
-  await root.locator('[data-act=play]').click();
+  const root = await open(page, false); // nobody has played yet: the first level is simply there
   await expect(root).toHaveAttribute('data-screen', 'play');
   await expect(root.locator('.pp-boardhost')).toBeVisible();
   for (const act of ['leave', 'undo', 'hint', 'restart']) {
@@ -54,13 +54,14 @@ test('Plus Pals: from the play button to a win card and on to the next level, wi
   const first = await pp(page, (h) => h.level);
   // The first level shows its own move: a hand on the board, before the child has done anything.
   await expect(root.locator('.ppb-hand')).toBeVisible();
-  expect(await said(page)).toMatchObject([{ key: 'teach.1-1', lang: 'en', ready: true }]); // the recorded teaching line, already in memory
   // The level's few clips were fetched ahead, in this language only: the teach line first, then what a merge can say.
   await expect.poll(() => clips.length).toBeGreaterThan(8);
   expect(clips[0]).toBe('en/teach.1-1');
   expect(clips).toEqual(expect.arrayContaining(['en/n.3', 'en/sum.1.2', 'en/sum.2.1', 'en/wellDone.1']));
   expect(clips.filter((clip) => !clip.startsWith('en/'))).toEqual([]);
-  expect(clips.length).toBeLessThan(24);
+  expect(clips.length).toBeLessThan(26);
+  await root.locator('.pp-boardhost').click({ position: { x: 4, y: 4 } }); // a first touch anywhere: the page may speak now
+  await expect.poll(async () => (await said(page)).map((line) => line.key)).toContain('teach.1-1');
   // One drag (the two pals), one feed (the sum into the monster), on the real board.
   await dragMove(page);
   await expect(root.locator('[data-act=undo]')).toBeEnabled();
@@ -100,14 +101,16 @@ test('Plus Pals: the arcade mute silences the voice, and the voice follows the l
   // (On a phone the game covers the shell's bar while it is played, so the button is pressed without a pointer.)
   const mute = page.locator('[data-action="mute"]').first();
   await mute.dispatchEvent('click');
+  await page.waitForTimeout(600);
+  const before = [...clips], spoken = (await said(page)).length;
   await expect(mute).toHaveAttribute('aria-pressed', 'true');
   await pp(page, (h) => h.start('1-1'));
   await expect(root).toHaveAttribute('data-screen', 'play');
   await page.waitForTimeout(1100);
   await dragMove(page);
   await expect(root.locator('[data-pp-pal]')).toHaveCount(1);
-  expect(await said(page)).toEqual([]);
-  expect(clips.filter((clip) => clip !== 'en/teach.1-1')).toEqual([]); // (the first level's line was fetched with the home screen, before the mute)
+  expect((await said(page)).slice(spoken)).toEqual([]);
+  expect(clips.filter((clip) => !before.includes(clip))).toEqual([]); // (the first level's line was fetched with the home screen, before the mute)
   // Sound back on, language switched to Chinese: the next lines are the Chinese recordings, and only those are fetched.
   await mute.dispatchEvent('click');
   await expect(mute).toHaveAttribute('aria-pressed', 'false');
@@ -118,11 +121,11 @@ test('Plus Pals: the arcade mute silences the voice, and the voice follows the l
   await page.waitForTimeout(700);
   await dragMove(page);
   await expect(root.locator('[data-pp-pal]')).toHaveCount(1);
-  const lines = await said(page);
+  const lines = (await said(page)).slice(spoken);
   expect(lines.map((line) => `${line.lang}/${line.key}`)).toEqual(['zh/sum.2.2']);
   expect(lines[0].ready).toBe(true);
   expect(clips.length).toBeGreaterThan(4);
-  expect(clips.filter((clip) => !clip.startsWith('zh/') && clip !== 'en/teach.1-1')).toEqual([]);
+  expect(clips.filter((clip) => !clip.startsWith('zh/') && !before.includes(clip))).toEqual([]);
   expect(await robotVoice(page)).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -138,12 +138,12 @@ export function keysForPuzzle(puzzle: Puzzle, limit = 40): string[] {
   const seenKey = new Set<string>();
   const add = (key: string) => { if (!seenKey.has(key)) { seenKey.add(key); keys.push(key); } };
   const cap = Math.min(puzzle.cap, MAX_NUMBER);
-  const positional = puzzle.scissors <= 0;
-  type Pos = { pals: (readonly [value: number, cell: number])[]; cuts: number };
-  const idOf = (p: Pos) => `${p.cuts}|${p.pals.map(q => (positional ? `${q[0]}@${q[1]}` : q[0])).sort().join(',')}`;
+  const positional = puzzle.scissors <= 0 && !puzzle.rain;
+  type Pos = { pals: (readonly [value: number, cell: number])[]; cuts: number; drops: number };
+  const idOf = (p: Pos) => `${p.cuts}|${p.drops}|${p.pals.map(q => (positional ? `${q[0]}@${q[1]}` : q[0])).sort().join(',')}`;
   const near = (a: number, b: number) => Math.abs(a % puzzle.cols - b % puzzle.cols) + Math.abs(Math.floor(a / puzzle.cols) - Math.floor(b / puzzle.cols)) === 1;
 
-  let frontier: Pos[] = [{ pals: puzzle.pieces.map(q => [q.value, q.cell] as const), cuts: Math.max(0, puzzle.scissors) }];
+  let frontier: Pos[] = [{ pals: puzzle.pieces.map(q => [q.value, q.cell] as const), cuts: Math.max(0, puzzle.scissors), drops: puzzle.rain ?? 0 }];
   const seen = new Set(frontier.map(idOf));
   let visited = 0;
   while (frontier.length && visited < 4000 && keys.length < limit * 4) {
@@ -156,14 +156,16 @@ export function keysForPuzzle(puzzle: Puzzle, limit = 40): string[] {
         if (i === j || a[0] + b[0] > cap) return;
         if (positional && puzzle.adjacency && !near(a[1], b[1])) return;
         add(sumKey(b[0], a[0]));
-        push({ pals: pos.pals.filter((_, k) => k !== i).map(q => (q === b ? [a[0] + b[0], b[1]] as const : q)), cuts: pos.cuts });
+        push({ pals: pos.pals.filter((_, k) => k !== i).map(q => (q === b ? [a[0] + b[0], b[1]] as const : q)), cuts: pos.cuts, drops: pos.drops });
       }));
+      // A drop from the cloud says "one" and leaves a 1 that can be merged next.
+      if (pos.drops > 0) { add(numberKey(1)); push({ pals: [...pos.pals, [1, -1] as const], cuts: pos.cuts, drops: pos.drops - 1 }); }
     }
     for (const pos of frontier) {
       if (pos.cuts > 0) pos.pals.forEach((p, i) => {
         for (let left = 1; left < p[0]; left += 1) {
           if (p[0] <= MAX_NUMBER) add(splitKey(p[0], left));
-          push({ pals: [...pos.pals.map((q, k) => (k === i ? [left, q[1]] as const : q)), [p[0] - left, -1] as const], cuts: pos.cuts - 1 });
+          push({ pals: [...pos.pals.map((q, k) => (k === i ? [left, q[1]] as const : q)), [p[0] - left, -1] as const], cuts: pos.cuts - 1, drops: pos.drops });
         }
       });
     }
@@ -176,7 +178,7 @@ export function keysForPuzzle(puzzle: Puzzle, limit = 40): string[] {
 /** The same list from where a game stands now: `voice.preload(keysForState(board.getState()))` after every move. */
 export function keysForState(state: State, limit = 24): string[] {
   return keysForPuzzle({
-    cols: state.cols, rows: state.rows, cap: state.cap, adjacency: state.adjacency, scissors: state.scissors,
+    cols: state.cols, rows: state.rows, cap: state.cap, adjacency: state.adjacency, scissors: state.scissors, rain: state.rain,
     pieces: state.pieces.map(p => ({ value: p.value, cell: p.cell })), monsters: state.monsters.filter(m => !m.fed).map(m => m.want)
   }, limit);
 }

@@ -1,10 +1,10 @@
-import { adjacent, applyMove, emptyCells, initialState, isWon, legalMoves } from './rules';
+import { adjacent, applyMove, emptyCells, initialState, isWon, legalMoves, rainCell } from './rules';
 import type { Move, Puzzle, State } from './types';
 
 /**
- * Plus Pals solver. Every move shrinks (scissors, number of pals) in that order, so the states form a small
+ * Plus Pals solver. Every move shrinks (scissors + rain drops, number of pals) in that order, so the states form a small
  * graph without loops and the distance to a win is a plain memoised recursion. States are canonicalised first:
- * without `adjacency` only the numbers matter (not the cells or ids), and with no scissors left a pal bigger than
+ * without `adjacency` only the numbers matter (not the cells or ids), and with no scissors and no rain left a pal bigger than
  * every hungry monster can never be used again and is dropped. The memo is shared by `solve`, `par`, `isStuck`,
  * `hintFrom` and the grading helpers, so asking after every move costs a map lookup.
  */
@@ -19,14 +19,15 @@ export function stateKey(s: State): string {
   for (const m of s.monsters) if (!m.fed) wants.push(m.want);
   wants.sort((a, b) => a - b);
   const top = wants.length ? wants[wants.length - 1] : 0;
-  const live = s.scissors > 0 ? s.pieces : s.pieces.filter(p => p.value <= top);
+  const rain = s.rain ?? 0, extra = s.scissors + rain, wet = rain ? `r${rain}` : '';
+  const live = extra > 0 ? s.pieces : s.pieces.filter(p => p.value <= top);
   if (s.adjacency) {
     const cells = live.map(p => p.cell * 32 + p.value).sort((a, b) => a - b);
-    return `A${s.cols}x${s.rows}c${s.cap}s${s.scissors}|${cells.join(',')}|${wants.join(',')}`;
+    return `A${s.cols}x${s.rows}c${s.cap}s${s.scissors}${wet}|${cells.join(',')}|${wants.join(',')}`;
   }
   const values = live.map(p => p.value).sort((a, b) => a - b);
-  const free = s.scissors > 0 ? Math.min(s.scissors, s.cols * s.rows - s.pieces.length) : 0;
-  return `F${s.cap}s${s.scissors}e${free}|${values.join(',')}|${wants.join(',')}`;
+  const free = extra > 0 ? Math.min(extra, s.cols * s.rows - s.pieces.length) : 0;
+  return `F${s.cap}s${s.scissors}${wet}e${free}|${values.join(',')}|${wants.join(',')}`;
 }
 
 /**
@@ -62,6 +63,7 @@ function searchMoves(s: State): Move[] {
     const cell = emptyCells(s)[0];
     if (cell !== undefined) for (const v of values) for (let left = 1; left * 2 <= v; left += 1) out.push({ t: 'split', piece: firstOf.get(v)!, left, cell });
   }
+  if (s.rain) { const cell = rainCell(s); if (cell !== null) out.push({ t: 'rain', cell }); }
   return out;
 }
 
@@ -78,7 +80,7 @@ export function distance(s: State): number {
   const known = memo.get(key);
   if (known !== undefined) return known;
   let best = STUCK;
-  let have = 0, need = 0;
+  let have = s.rain ?? 0, need = 0;
   for (const p of s.pieces) have += p.value;
   for (const m of s.monsters) if (!m.fed) need += m.want;
   if (have >= need) {
@@ -106,7 +108,7 @@ export function solve(state: State): Move[] | null {
   return line;
 }
 
-/** Fewest moves (merges + feeds + cuts) that win the puzzle; -1 when it cannot be won. */
+/** Fewest moves (merges + feeds + cuts + drops) that win the puzzle; -1 when it cannot be won. */
 export const par = (p: Puzzle): number => distance(initialState(p));
 
 /** True when the level is not won and no line from here wins: time to pulse the undo button. */
