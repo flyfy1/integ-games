@@ -30,7 +30,7 @@ function mount(storage: MemoryStorage, extra: Partial<GameServices> = {}) {
 
 /** Saves the game itself wrote: some moves on the classic and the 3×3 board, then Move puzzle 1 solved at par and "Next puzzle". */
 function playedKeys(): Record<string, unknown> {
-  const storage = memoryStorage(), g = mount(storage);
+  const storage = memoryStorage({ mode: 'classic' }), g = mount(storage);
   for (let i = 0; i < 12; i++) for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown']) g.press(key);
   g.click('[data-mode="small"]');
   for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) g.press(key);
@@ -44,10 +44,10 @@ const played = playedKeys();
 const daily = { lastKey: '2026-12-09', streak: 3, bestStreak: 5, played: 12, scores: { '2026-12-09': 1840 } };
 const board = { board: [[2, 4, 8, 16], [0, 0, 2, 4], [0, 0, 0, 2], [0, 0, 0, 0]], score: 96, won: false, undos: 1, peak: 16, rec: 5200, prev: null };
 const middle = { mode: 'stones', 'puzzle-index': 6, 'puzzle-stars': starList([3, 2, 1, 0, 2, 1, 1]), best: 5200, 'best-3': 310, 'best-5': 14_000, 'best-stones': 2100, 'best-tile': 512, save: board, daily };
-const everything = { mode: 'puzzle', 'puzzle-index': N - 1, 'puzzle-stars': starList(Array(N).fill(3)), best: 180_000, 'best-3': 2000, 'best-5': 900_000, 'best-stones': 60_000, 'best-tile': 8192, daily: { ...daily, bestStreak: 90, played: 300 } };
+const everything = { mode: 'puzzle', 'puzzle-index': N - 1, 'puzzle-stars': starList(Array(N).fill(3)), best: 180_000, 'best-3': 2000, 'best-5': 900_000, 'best-stones': 60_000, 'best-powers': 70_000, 'best-tile': 8192, 'best-tile-powers': 4096, daily: { ...daily, bestStreak: 90, played: 300 } };
 
 adapterContract('2048 Merge', adapter, {
-  saveKeys: ['puzzle-stars', 'best', 'best-3', 'best-5', 'best-stones', 'best-tile', 'daily'],
+  saveKeys: ['puzzle-stars', 'best', 'best-3', 'best-5', 'best-stones', 'best-powers', 'best-tile', 'best-tile-powers', 'daily'],
   samples: [
     { name: 'a new player', keys: {} },
     { name: 'two boards and Move puzzle 1, played in the game', keys: played },
@@ -62,7 +62,7 @@ describe('2048 Merge adapter', () => {
     expect(merge2048.progress).toBe(adapter);
     expect(hasProgressAdapter('merge-2048')).toBe(true);
     expect(await loadProgressAdapter('merge-2048')).toBe(adapter);
-    expect(adapter.progressKeys).toEqual(['puzzle-stars', 'best', 'best-3', 'best-5', 'best-stones', 'best-tile', 'daily']);
+    expect(adapter.progressKeys).toEqual(['puzzle-stars', 'best', 'best-3', 'best-5', 'best-stones', 'best-powers', 'best-tile', 'best-tile-powers', 'daily']);
     expect(adapter.deviceKeys ?? []).toEqual([]);
   });
 
@@ -135,8 +135,10 @@ describe('2048 Merge adapter', () => {
     expect(adapter.resumeUnit!(storage)).toBe('classic');
   });
 
-  it('resumeUnit: the classic board for a new player, the board last played, the Move puzzle last chosen', () => {
-    expect(adapter.resumeUnit!(memoryStorage())).toBe('classic');
+  it('resumeUnit: the Powers board for a new player, the board last played, the Move puzzle last chosen', () => {
+    expect(adapter.resumeUnit!(memoryStorage())).toBe('powers');
+    expect(adapter.resumeUnit!(memoryStorage({ save: board }))).toBe('classic');
+    expect(adapter.resumeUnit!(memoryStorage({ best: 40 }))).toBe('classic');
     expect(adapter.resumeUnit!(memoryStorage(middle))).toBe('stones');
     expect(adapter.resumeUnit!(memoryStorage(everything))).toBe(`puzzle-${N}`);
   });

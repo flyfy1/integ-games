@@ -204,10 +204,10 @@ describe('Merge 2048 cabinet modes', () => {
   });
 
   it('M cycles the boards, also out of a finished Daily, so arrow-and-button controllers are never stuck', () => {
-    const g = cabinet();
+    const g = cabinet({ mode: 'classic' });
     const order: string[] = [];
-    for (let i = 0; i < 6; i++) { g.press('m'); order.push(String(g.values.get('mode'))); }
-    expect(order).toEqual(['small', 'large', 'stones', 'daily', 'puzzle', 'classic']);
+    for (let i = 0; i < 7; i++) { g.press('m'); order.push(String(g.values.get('mode'))); }
+    expect(order).toEqual(['small', 'large', 'stones', 'daily', 'puzzle', 'powers', 'classic']);
     g.done();
     const d = cabinet({ mode: 'daily', 'save-daily': { board: [[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]], score: 10, moves: 150, key: dailyKey() } });
     expect(d.host.querySelector('[data-panel]')!.textContent).toContain('Daily done');
@@ -233,7 +233,7 @@ describe('Merge 2048 in Chinese', () => {
     try {
       const g = cabinet({ mode: 'stones' });
       const labels = [...g.host.querySelectorAll<HTMLElement>('[data-mode]')].map((b) => b.textContent);
-      expect(labels).toEqual(['4×4', '3×3', '5×5', '石块', '每日', '谜题']);
+      expect(labels).toEqual(['机关', '经典', '3×3', '5×5', '石块', '每日', '谜题']);
       expect(g.host.querySelector('[data-status]')!.textContent).toContain('石块不会移动');
       expect(g.host.querySelector('[data-m48="undo"]')!.textContent).toContain('撤销');
       g.click('[data-mode="daily"]');

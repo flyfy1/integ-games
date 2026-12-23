@@ -7,15 +7,18 @@ import { MOVE_PUZZLES } from './puzzles';
  *
  * - `mode`, `puzzle-index`: the board and Move puzzle the game opens in.
  * - `puzzle-stars`: stars per Move puzzle (0–3), by the puzzle's place in MOVE_PUZZLES.
+ * - `best-powers`, `best-tile-powers`: the best score and largest tile of the Powers board. The tile also says which ability
+ *   cards were seen; `ricochet`: its hidden trick was found.
  * - `best`, `best-3`, `best-5`, `best-stones`: the best score per board; `best-tile`: the largest tile on the classic board.
- * - `save`, `save-3`, `save-5`, `save-stones`, `save-daily`: the board in progress per mode.
+ * - `save`, `save-3`, `save-5`, `save-stones`, `save-daily`, `save-powers`: the board in progress per mode.
  * - `daily`: the shared daily kit.
  */
-export type ModeId = 'classic' | 'small' | 'large' | 'stones' | 'daily' | 'puzzle';
-export const MODE_ORDER: readonly ModeId[] = ['classic', 'small', 'large', 'stones', 'daily', 'puzzle'];
+export type ModeId = 'powers' | 'classic' | 'small' | 'large' | 'stones' | 'daily' | 'puzzle';
+export const MODE_ORDER: readonly ModeId[] = ['powers', 'classic', 'small', 'large', 'stones', 'daily', 'puzzle'];
 export const MODE_KEY = 'mode', PUZZLE_INDEX_KEY = 'puzzle-index', PUZZLE_STARS_KEY = 'puzzle-stars', BEST_TILE_KEY = 'best-tile';
+export const POWERS_SAVE_KEY = 'save-powers', POWERS_TILE_KEY = 'best-tile-powers', RICOCHET_KEY = 'ricochet';
 /** The boards that keep a best score, and the key each keeps it under. */
-export const BEST_KEYS = { classic: 'best', small: 'best-3', large: 'best-5', stones: 'best-stones' } as const;
+export const BEST_KEYS = { classic: 'best', small: 'best-3', large: 'best-5', stones: 'best-stones', powers: 'best-powers' } as const;
 export type ScoredMode = keyof typeof BEST_KEYS;
 export const SCORED_MODES = Object.keys(BEST_KEYS) as ScoredMode[];
 
@@ -23,6 +26,8 @@ const get = (storage: GameStorage, key: string): unknown => { try { return stora
 
 export function readMode(storage: GameStorage): ModeId {
   const saved = get(storage, MODE_KEY);
+  // Someone who has never played a classic board starts on Powers; everyone else stays where they were.
+  if (saved == null && get(storage, 'save') == null && readNumber(storage, BEST_KEYS.classic) === 0) return 'powers';
   return (MODE_ORDER as readonly unknown[]).includes(saved) ? saved as ModeId : 'classic';
 }
 export function readPuzzleIndex(storage: GameStorage): number {

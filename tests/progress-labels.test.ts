@@ -102,8 +102,8 @@ const SPECS: Record<string, Spec> = {
     exact: [['1-1', '1-1 · First Belt', '1-1 · 第一条带子'], ['1-2', '1-2 · Fold', '1-2 · 折一折'], ['1-2:tidy', '1-2 · Tidy', '1-2 · 省料'], ['1-3:swift', '1-3 · Swift', '1-3 · 快手'], ['night', 'Night Shift', '夜班'], ['daily', 'Daily Order', '每日订单']]
   },
   'merge-2048': {
-    levels: numbered('puzzle-', MOVE_PUZZLES.length), others: ['classic', 'small', 'large', 'stones', 'classic-tile', 'daily'], resume: { mode: 'puzzle', 'puzzle-index': 6 },
-    exact: [['puzzle-1', 'Puzzle 1', '第 1 题'], ['puzzle-7', 'Puzzle 7', '第 7 题'], ['classic', '4×4', '4×4'], ['stones', 'Stones', '石块'], ['daily', 'Daily', '每日']]
+    levels: numbered('puzzle-', MOVE_PUZZLES.length), others: ['powers', 'powers-tile', 'classic', 'small', 'large', 'stones', 'classic-tile', 'daily'], resume: { mode: 'puzzle', 'puzzle-index': 6 },
+    exact: [['puzzle-1', 'Puzzle 1', '第 1 题'], ['puzzle-7', 'Puzzle 7', '第 7 题'], ['powers', 'Powers', '机关'], ['classic', 'Classic', '经典'], ['stones', 'Stones', '石块'], ['daily', 'Daily', '每日']]
   },
   'midnight-kitchen': {
     levels: [...KITCHEN_NIGHTS, ...AFTER_HOURS, ...KITCHEN_PUZZLES.map((puzzle) => puzzle.level)].map((level) => level.id),
@@ -260,7 +260,7 @@ describe('the words an adapter repeats are the game\'s own', () => {
     expect(fruit).toContain(`tr('${FRUIT_MODES.daily[0]}', '${FRUIT_MODES.daily[1]}')`);
     expect(fruit).toContain('`${tr(\'Jar\', \'罐子\')} ${puzzleIndex + 1} · ${tr(...JAR_PUZZLES[puzzleIndex].name)}`');
     const boards = source('merge-2048/index.ts');
-    for (const id of ['classic', 'small', 'large', 'stones', 'daily']) expect(boards).toContain(`${id}: { label: ['${BOARD_MODES[id][0]}', '${BOARD_MODES[id][1]}']`);
+    for (const id of ['powers', 'classic', 'small', 'large', 'stones', 'daily']) expect(boards).toContain(`${id}: { label: ['${BOARD_MODES[id][0]}', '${BOARD_MODES[id][1]}']`);
     expect(boards).toContain('tr(`Puzzle ${puzzleIndex + 1} solved`, `第 ${puzzleIndex + 1} 题完成`)');
     expect(source('block-drop/index.ts')).toContain('`${tr(\'Dig\', \'挖掘\')} ${digIndex + 1} · ${tr(...DIG_PUZZLES[digIndex].name)}`');
   });

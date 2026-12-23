@@ -227,6 +227,7 @@ test('2048 Merge: a Move puzzle solved and a best score made on one device are t
   const press = async (page: Page, list: string[]) => { for (const key of list) { await page.evaluate((pressed) => window.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true })), key); await page.waitForTimeout(60); } };
 
   const rootA = await openGame(d.a, 'merge-2048', ROOT);
+  await rootA.locator('[data-modes] [data-mode="classic"]').click(); // a new player opens on Powers
   await press(d.a, ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown']);
   const best = Number((await rootA.locator('[data-best]').textContent())!.replace(/\D/g, ''));
   expect(best).toBeGreaterThan(0);

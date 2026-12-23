@@ -80,7 +80,7 @@ export function seededSpawn(board: Board, seed: number, move: number, stones: re
   const cell = open[h % open.length];
   return { ...cell, value: ((h >>> 20) % 1000) / 1000 < fourChance ? 4 : 2 };
 }
-function lineCells(direction: Direction, line: number, size = SIZE): Array<{ x: number; y: number }> {
+export function lineCells(direction: Direction, line: number, size = SIZE): Array<{ x: number; y: number }> {
   const cells = Array.from({ length: size }, (_, index) => (direction === 'left' || direction === 'right' ? { x: index, y: line } : { x: line, y: index }));
   return direction === 'right' || direction === 'down' ? cells.reverse() : cells;
 }
