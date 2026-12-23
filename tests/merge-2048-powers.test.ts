@@ -62,7 +62,7 @@ function cabinet(seed: Record<string, unknown> = {}, reduced = true) {
   const host = document.createElement('div'); document.body.append(host);
   const controller = game.mount(host, services); done = () => { controller.destroy(); host.remove(); };
   const press = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-  return { values, services, host, press, save: () => values.get('save-powers') as { board: Board; pin: Cell | null; pinCharge: number; score: number }, card: () => host.querySelector<HTMLElement>('[data-find]')! };
+  return { values, services, host, controller, press, save: () => values.get('save-powers') as { board: Board; pin: Cell | null; pinCharge: number; score: number }, card: () => host.querySelector<HTMLElement>('[data-find]')! };
 }
 
 describe('Powers cabinet', () => {
@@ -79,6 +79,29 @@ describe('Powers cabinet', () => {
     expect(g.card().hidden).toBe(true); expect(JSON.stringify(g.save())).toBe(before);
     expect(g.services.reportScore).not.toHaveBeenCalled();
     expect(g.values.has('best')).toBe(false); expect(g.values.has('best-tile')).toBe(false); expect(g.values.get('best-tile-powers')).toBe(16);
+  });
+
+  it('the sweep card never traps the game: Esc closes it without pausing, a pause leaves it closable, and it goes by itself', () => {
+    vi.useFakeTimers();
+    const near = { mode: 'powers', 'best-tile-powers': 128, 'save-powers': { board: [[128, 128, 8, 4], [4, 16, 2, 0], [2, 0, 0, 0], [0, 0, 0, 0]], score: 1500, peak: 128 } };
+    // The shell listens on the window before any game mounts, and pauses on an Esc nobody claimed.
+    const shellPause = vi.fn(), shell = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) shellPause(); };
+    window.addEventListener('keydown', shell);
+    const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    try {
+      let g = cabinet(near); g.press('ArrowLeft');
+      expect(g.card().textContent).toContain('Sweep');
+      const board = JSON.stringify(g.save().board);
+      esc(); expect(g.card().hidden).toBe(false); // too soon to have been seen, but still not a pause
+      vi.advanceTimersByTime(800); esc();
+      expect(g.card().hidden).toBe(true); expect(shellPause).not.toHaveBeenCalled(); expect(JSON.stringify(g.save().board)).toBe(board);
+      done!(); g = cabinet(near); g.press('ArrowLeft'); g.controller.pause();
+      vi.advanceTimersByTime(8000); expect(g.card().hidden).toBe(true);
+      const stuck = Object.fromEntries(g.values); done!(); g = cabinet(stuck);
+      expect(g.card().hidden).toBe(true); g.press('ArrowDown'); expect(JSON.stringify(g.save().board)).not.toBe(board);
+      // The card sits inside the board's own stacking context, below the shell's pause overlay.
+      expect(document.getElementById('merge-2048-style')!.textContent).toMatch(/\.m48-table\{isolation:isolate/);
+    } finally { window.removeEventListener('keydown', shell); }
   });
 
   it('a save from before Powers opens as it was and writes nothing', () => {

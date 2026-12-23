@@ -81,7 +81,8 @@ export function powerDemo(id: PowerId): { element: HTMLElement; stop(): void } {
 }
 
 export const POWER_CSS = `
-.merge-game .m48-table{position:relative;display:grid;justify-items:center;gap:12px;width:min(100%,440px)}
+/* isolate: the board's layers (card, panels, effects) stay among themselves, under the shell's pause overlay and its Resume button. */
+.merge-game .m48-table{isolation:isolate;position:relative;display:grid;justify-items:center;gap:12px;width:min(100%,440px)}
 .game-stage.is-immersive.merge-game .m48-table{width:100%;max-width:440px}
 .merge-game .m48-powers{display:flex;justify-content:center;gap:14px;width:min(100%,440px)}
 .merge-game .m48-powers button{position:relative;display:grid;place-items:center;width:46px;height:46px;padding:0;border:0;border-radius:50%;background:#182039;color:#70F0C2;font-weight:900;font-size:.92rem;touch-action:manipulation}
@@ -98,7 +99,8 @@ export const POWER_CSS = `
 .merge-game .m48-fx .m48-chain{position:absolute;padding:4px 11px;border:2px solid #70F0C2;border-radius:99px;background:#12192A;white-space:nowrap;color:#FFF;font-size:1.05rem;font-weight:900;line-height:1.2}
 .merge-game .m48-fx .m48-broom{position:absolute;top:0;bottom:0;left:0;width:26%;display:grid;place-items:center;color:#FFDA74;background:linear-gradient(90deg,#FFDA7400,#FFDA7466)}.merge-game .m48-fx .m48-broom svg{width:64px;height:64px;filter:drop-shadow(0 2px 4px #000a)}
 .merge-game .m48-find{position:absolute;left:8px;right:8px;top:8px;z-index:5;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:8px;padding:10px 12px 12px;border:2px solid #70F0C2;border-radius:16px;background:#12192A;box-shadow:0 14px 40px #000c;text-align:center;cursor:pointer}
-.merge-game .m48-find p{display:flex;max-width:100%;align-items:center;justify-content:center;gap:8px;margin:0;color:#F7F9FF;font-weight:800;font-size:1rem;line-height:1.25}
+.merge-game .m48-find-x{position:absolute;top:4px;right:10px;color:#A8B1C5;font-size:1.4rem;line-height:1}
+.merge-game .m48-find p{display:flex;max-width:100%;padding:0 16px;align-items:center;justify-content:center;gap:8px;margin:0;color:#F7F9FF;font-weight:800;font-size:1rem;line-height:1.25}
 .merge-game .m48-find p svg{flex:none;width:28px;height:28px;color:#70F0C2}
 .merge-game .m48-demo{--c:clamp(30px,11vw,44px);--d:5px;position:relative;width:calc(4*var(--c) + 3*var(--d));height:calc(var(--rows)*(var(--c) + var(--d)) - var(--d));margin:2px 34px}
 .merge-game .m48-demo i,.merge-game .m48-demo b{position:absolute;width:var(--c);height:var(--c);left:calc(var(--x)*(var(--c) + var(--d)));top:calc(var(--y)*(var(--c) + var(--d)));border-radius:8px}

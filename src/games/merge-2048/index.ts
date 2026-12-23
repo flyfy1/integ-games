@@ -43,6 +43,8 @@ type ModeSave = SavedState & { stones?: Cell[]; moves?: number; key?: string; pi
 const MOTION_MS = 150;
 /** Each further link of a chain. The board is already settled underneath, so any new input skips straight to the end. */
 const CHAIN_MS = 150;
+/** An ability card nobody closes goes by itself: it must never be able to hold the game up. */
+const CARD_MS = 8000;
 const CHAIN_SOUNDS = ['merge', 'collect', 'upgrade'] as const;
 /** A press that travels less than this is a tap (it pins a tile). */
 const TAP_PX = 10;
@@ -171,8 +173,8 @@ const game: GameModule = {
     let pins: PinState = freshPin(), prevPins: PinState = freshPin(), shownPin: Cell | null = null;
     /** Keyboard pinning: the cell the arrows are choosing. */
     let cursor: Cell | null = null;
-    /** The ability card on the board, if any. It waits for the player; the input that closes it does nothing else. */
-    let card: { id: PowerId; at: number; stop(): void } | undefined;
+    /** The ability card on the board, if any. Any key, tap or swipe closes it and does nothing else; left alone it goes after CARD_MS. */
+    let card: { id: PowerId; at: number; stop(): void; timer: number } | undefined;
     /** Set while the later links of a chain play: jumps to the end of the move. */
     let skipChain: (() => void) | undefined;
     const reduced = services.isReducedMotion;
@@ -396,13 +398,15 @@ const game: GameModule = {
     });
     const popSlot = (id: PowerId | 'ricochet') => animate(powersEl.querySelector(`[data-power="${id}"]`), [{ transform: 'scale(1)' }, { transform: 'scale(1.45)', offset: .35 }, { transform: 'scale(1)' }], { duration: 600, easing: 'ease-out' });
     const openCard = (id: PowerId) => {
+      closeCard();
       const demo = powerDemo(id), line = document.createElement('p');
       line.innerHTML = POWER_ICONS[id]; const words = document.createElement('span'); words.textContent = tr(...POWER_TEXT[id]); line.append(words);
-      findEl.replaceChildren(line, demo.element); findEl.hidden = false;
-      card = { id, at: performance.now(), stop: demo.stop }; queued = undefined;
+      const cross = document.createElement('span'); cross.className = 'm48-find-x'; cross.textContent = '×'; cross.setAttribute('aria-hidden', 'true');
+      findEl.replaceChildren(line, demo.element, cross); findEl.hidden = false;
+      card = { id, at: performance.now(), stop: demo.stop, timer: window.setTimeout(closeCard, CARD_MS) }; queued = undefined;
       services.track?.('m48_find', { power: id });
     };
-    function closeCard() { if (!card) return; card.stop(); card = undefined; findEl.hidden = true; findEl.replaceChildren(); }
+    function closeCard() { if (!card) return; const { stop, timer } = card; card = undefined; findEl.hidden = true; window.clearTimeout(timer); stop(); findEl.replaceChildren(); }
     /** Closes the card once it has been up long enough to be seen; a held or mashed key cannot dismiss it unseen. */
     const dismissCard = () => { if (!card || performance.now() - card.at < PANEL_LOCK_MS) return; const id = card.id; closeCard(); services.sound.play('tap'); popSlot(id); };
     const render = (gain = 0, spawnId?: number, merges: number[] = [], starId?: number) => { renderTiles(spawnId, merges, starId); renderHud(gain); };
@@ -625,7 +629,6 @@ const game: GameModule = {
     /** Keyboard pinning: P starts on the biggest tile, arrows choose, P or Enter pins, Esc leaves. */
     const pinKey = (key: string): boolean => {
       if (mode !== 'powers' || inVersus()) return false;
-      if (card && (key === 'Enter' || key === ' ' || key === 'Escape')) { dismissCard(); return true; }
       if (cursor && key === 'Escape') { cursor = null; renderTiles(); return true; }
       if (cursor && (key === 'p' || key === 'Enter')) { const cell = cursor; if (state.board[cell.y][cell.x]) { cursor = null; togglePin(cell); renderTiles(); } return true; }
       if (key !== 'p' || lost || card || panel !== 'none' || !powerOn('pin', state.peak)) return false;
@@ -634,6 +637,16 @@ const game: GameModule = {
       const top = maxTile(state.board), y = state.board.findIndex((row) => row.includes(top));
       cursor = pins.pin ?? { x: state.board[y].indexOf(top), y }; note = tr('Arrows choose, Enter pins, Esc cancels', '方向键选方块，回车钉下，Esc 取消'); render(); return true;
     };
+    /**
+     * With a card up, a key belongs to the card. This listens in the capture phase because the shell's own Esc listener
+     * would otherwise come first and pause the game under a card that a paused game cannot close.
+     */
+    const onCardKey = (event: KeyboardEvent) => {
+      if (!card || paused || event.ctrlKey || event.metaKey || event.altKey || ['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(event.key)) return;
+      event.preventDefault(); event.stopImmediatePropagation(); dismissCard();
+    };
+    /** A click anywhere on the page closes the card too; buttons still do their own job. */
+    const onCardClick = () => { if (card && !paused) dismissCard(); };
     const onKey = (event: KeyboardEvent) => { if (paused) return;
       // Split-screen versus runs two boards on one window: leave the other seat's keys alone.
       const seat = (event.target as Element | null)?.closest?.('[data-versus-seat]'); if (seat && !seat.contains(host)) return;
@@ -664,7 +677,6 @@ const game: GameModule = {
     const onPointerCancel = () => { touchStart = undefined; };
     const onClick = (event: MouseEvent) => {
       const target = (event.target as Element | null)?.closest?.<HTMLElement>('[data-m48],[data-mode],[data-puzzle],[data-power]');
-      if (card && !paused) dismissCard();
       if (!target || paused) return;
       if (target.dataset.power) { const line = powerLine(target.dataset.power as PowerId | 'ricochet'); note = note === line ? '' : line; services.sound.play('tap'); renderHud(); boardEl.focus({ preventScroll: true }); return; }
       if (target.dataset.mode) { switchMode(target.dataset.mode as ModeId); return; }
@@ -681,6 +693,7 @@ const game: GameModule = {
         void shareResult(line, services.track).then((outcome) => { const label = shareFeedback(outcome, line, zh()); if (label) target.textContent = label; });
       }
     };
+    window.addEventListener('keydown', onCardKey, { capture: true }); window.addEventListener('click', onCardClick, true);
     window.addEventListener('keydown', onKey, { passive: false });
     host.addEventListener('pointerdown', onPointerDown); host.addEventListener('pointermove', onPointerMove); host.addEventListener('pointerup', onPointerUp); host.addEventListener('pointercancel', onPointerCancel);
     host.addEventListener('click', onClick);
@@ -692,7 +705,7 @@ const game: GameModule = {
       resume() { paused = false; if (panel === 'none') boardEl.focus({ preventScroll: true }); },
       restart() { newGame(); },
       destroy() {
-        destroyed = true; closeCard(); stopVisuals(); window.removeEventListener('keydown', onKey);
+        destroyed = true; closeCard(); stopVisuals(); window.removeEventListener('keydown', onKey); window.removeEventListener('keydown', onCardKey, true); window.removeEventListener('click', onCardClick, true);
         host.removeEventListener('pointerdown', onPointerDown); host.removeEventListener('pointermove', onPointerMove); host.removeEventListener('pointerup', onPointerUp); host.removeEventListener('pointercancel', onPointerCancel);
         host.removeEventListener('click', onClick); host.classList.remove('merge-game', 'is-motion', 'has-powers'); host.style.removeProperty('--n'); host.replaceChildren();
       }
