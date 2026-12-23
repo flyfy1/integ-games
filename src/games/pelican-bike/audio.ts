@@ -13,6 +13,12 @@ export type PelicanAudio = {
   flap(): void;
   over(): void;
   click(): void;
+  pouch(): void;
+  burst(): void;
+  dive(): void;
+  thud(): void;
+  smash(): void;
+  cannon(): void;
   setTheme(theme: number): void;
   step(state: string): void;
   destroy(): void;
@@ -146,6 +152,12 @@ export function createPelicanAudio(getMuted: () => boolean): PelicanAudio {
     flap() { noise(0.12, 0.05, 2500); },
     over() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.35, 'triangle', 0.12, 1, i * 0.22)); },
     click() { tone(880, 0.05, 'square', 0.05); },
+    pouch() { [150, 190, 165, 240, 320].forEach((f, i) => tone(f, 0.09, 'sine', 0.22, 1.5, i * 0.055)); },
+    burst() { noise(0.22, 0.32, 900); tone(420, 0.4, 'sine', 0.16, 3.6, 0.03); tone(630, 0.34, 'triangle', 0.05, 3.4, 0.05); },
+    dive() { tone(900, 0.24, 'triangle', 0.1, 0.3); noise(0.16, 0.07, 3200); },
+    thud() { tone(120, 0.16, 'sine', 0.26, 0.5); noise(0.12, 0.16, 420); },
+    smash() { tone(170, 0.18, 'square', 0.11, 0.4); noise(0.12, 0.2, 900); },
+    cannon() { tone(180, 0.5, 'sine', 0.32, 5); tone(360, 0.45, 'triangle', 0.14, 5); noise(0.14, 0.2, 700); },
     setTheme(th: number) { curTheme = Math.max(0, Math.min(SONGS.length - 1, th)); mstep = 0; },
     step(state: string) {
       if (getMuted() || !actx || !musicGain || !(state === 'playing' || state === 'title')) return;

@@ -26,5 +26,5 @@ export type Gust = { x0: number; x1: number; dir: number; ph: number };
 export type Spring = { x: number; y: number; w: number; h: number; comp: number };
 export type Checkpoint = { x: number; y: number; w: number; h: number; active: boolean };
 export type Goal = { x: number; y: number };
-export type Particle = { x: number; y: number; vx: number; vy: number; g: number; sz: number; col: string; t: number; d: number };
+export type Particle = { x: number; y: number; vx: number; vy: number; g: number; sz: number; col: string; t: number; d: number; fish?: boolean };
 export type Popup = { x: number; y: number; vy: number; txt: string; col: string; sz: number; t: number; d: number };

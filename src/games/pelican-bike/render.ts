@@ -3,6 +3,8 @@ import { COASTS, LEVELS, stageLabel } from './levels';
 import { gustPower, gustWarning, poolLevel } from './sim';
 import { COSMETICS, item, SLOTS } from './cosmetics';
 import type { Cosmetic, Look } from './cosmetics';
+import { drawButton } from './cues';
+import type { Via } from './cues';
 import type { Sim, StageBest } from './sim';
 import type { Theme } from './theme';
 import type { Item, Enemy, Mover, Crumble, Spring, Checkpoint, Goal } from './types';
@@ -286,7 +288,8 @@ export function drawPelican(ctx: CanvasRenderingContext2D, P: any, gtime: number
   if (P.inv > 0 && !P.dead && Math.floor(P.inv * 16) % 2 === 1) ctx.globalAlpha = 0.35; // mercy blink: faded, never invisible
   ctx.translate(P.x + PW / 2, P.y + PH);
   ctx.scale(P.dir * P.sx, P.sy);
-  ctx.rotate(P.tilt * P.dir);
+  if (P.diving) { ctx.translate(0, -PH / 2); ctx.rotate(P.tilt * P.dir); ctx.translate(0, PH / 2); } // nose down, about its middle
+  else ctx.rotate(P.tilt * P.dir);
 
   const drawWheel = (wx: number, wy: number) => {
     ctx.save();
@@ -336,11 +339,24 @@ export function drawPelican(ctx: CanvasRenderingContext2D, P: any, gtime: number
   ctx.beginPath(); ctx.moveTo(1, -34); ctx.quadraticCurveTo(0, -43, 5, -48); ctx.stroke();
   ctx.fillStyle = '#f8f9fa'; circle(ctx, 6, -50, 7.2); ctx.fill();
 
-  const pouchBulge = 7.5 + P.pouch * 6.5 + Math.sin(gtime * 8) * 0.4;
-  ctx.fillStyle = '#ff9f1c';
-  ctx.beginPath(); ctx.moveTo(9, -50);
-  ctx.quadraticCurveTo(18, -48 + pouchBulge, 28, -48);
-  ctx.lineTo(9, -48); ctx.closePath(); ctx.fill();
+  if (P.burst) {
+    // A full pouch: big, gold and glowing. This is the only sign that the extra jump is ready.
+    const br = 1 + Math.sin(gtime * 7) * 0.05;
+    const glow = ctx.createRadialGradient(20, -40, 3, 20, -40, 30 * br);
+    glow.addColorStop(0, 'rgba(255,222,89,0.85)'); glow.addColorStop(1, 'rgba(255,222,89,0)');
+    ctx.fillStyle = glow; circle(ctx, 20, -40, 30 * br); ctx.fill();
+    ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#e08a00'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(8, -50); ctx.bezierCurveTo(5, -50 + 32 * br, 33, -50 + 32 * br, 29, -48); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff6c9'; ellipse(ctx, 14, -40, 2.4, 4.4, 0.3); ctx.fill();
+    ctx.fillStyle = 'rgba(232,93,4,0.75)'; ellipse(ctx, 20.5, -36, 4.6, 2.7, 0.2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(16.5, -36.6); ctx.lineTo(12.6, -39); ctx.lineTo(13, -33.8); ctx.closePath(); ctx.fill();
+  } else {
+    const pouchBulge = 7.5 + P.pouch * 6.5 + Math.sin(gtime * 8) * 0.4;
+    ctx.fillStyle = '#ff9f1c';
+    ctx.beginPath(); ctx.moveTo(9, -50);
+    ctx.quadraticCurveTo(18, -48 + pouchBulge, 28, -48);
+    ctx.lineTo(9, -48); ctx.closePath(); ctx.fill();
+  }
   ctx.fillStyle = '#ffb703';
   ctx.beginPath(); ctx.moveTo(9, -53); ctx.lineTo(30, -50); ctx.lineTo(29, -47); ctx.lineTo(9, -49); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#e85d04'; circle(ctx, 29.5, -48.5, 1.6); ctx.fill();
@@ -569,7 +585,7 @@ export function drawWater(ctx: CanvasRenderingContext2D, th: Theme, camX: number
 
 /* ---------- HUD and menus: drawn in UI space (CSS-pixel sized), independent of the world zoom ---------- */
 
-export type UiResult = { medals: number; newBest: boolean; timeBonus: number; ghostDelta?: number | null };
+export type UiResult = { medals: number; newBest: boolean; timeBonus: number; ghostDelta?: number | null; learned?: boolean };
 export type Ui = {
   uw: number; uh: number; padL: number; touch: boolean; isZh: boolean; gtime: number;
   state: 'title' | 'playing' | 'paused' | 'levelclear' | 'victory' | 'wardrobe';
@@ -581,6 +597,8 @@ export type Ui = {
   sel: number; open: boolean[]; bests: (StageBest | null)[]; stormBests: (StageBest | null)[]; result: UiResult | null;
   /** Storm remix: chosen (title) or being ridden; whether this coast's remixes are open; a locked toggle was pressed. */
   storm: boolean; stormOpen: boolean; stormHint: boolean;
+  /** How the player is steering, seconds since the state began, and whether the energy bar is being pointed out. */
+  via: Via; stateT: number; flashEnergy: boolean;
   /** Distance from the chase pursuer to the rider (Infinity outside a chase). */
   chaseGap: number; coast: number; coastOpen: boolean[];
 };
@@ -669,6 +687,7 @@ export function drawHUD(ctx: CanvasRenderingContext2D, u: Ui) {
   const st = Math.min(1, Math.max(0, u.P.stamina / MAXST));
   ctx.fillStyle = u.P.turbo ? '#ff9f1c' : st < 0.2 ? '#ff6b6b' : '#4cc9f0';
   if (st > 0.04) { rrect(ctx, lx + 8, 38, 76 * st, 9, 4.5); ctx.fill(); }
+  if (u.flashEnergy && Math.floor(u.gtime * 5) % 2 === 0) { ctx.strokeStyle = '#ffe66d'; ctx.lineWidth = 3; rrect(ctx, lx + 5, 35, 82, 15, 7); ctx.stroke(); }
 
   // Right: fish, stars, time, score
   const rw = 158, rx = uw - rw - 8;
@@ -737,6 +756,31 @@ function stormMedalRow(ctx: CanvasRenderingContext2D, medals: number, cx: number
     else if (i === 1) starIcon(ctx, x, y, r * 0.62, true, ink);
     else fishIcon(ctx, x + r * 0.12, y, r / 17, ink);
   }
+}
+
+/** Two seconds, over and over: hop above a crate, press down, smash through it. */
+function drawDiveDemo(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, u: Ui) {
+  const t = u.stateT % 2, s = h / 165, ground = 158, cx = w / s * 0.36;
+  ctx.save();
+  rrect(ctx, x, y, w, h, 10); ctx.fillStyle = '#7cc4ee'; ctx.fill(); ctx.clip();
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = '#e5bb7b'; ctx.fillRect(0, ground, w / s, 20); ctx.fillStyle = '#73cc45'; ctx.fillRect(0, ground, w / s, 5);
+  const smash = 1.02, diving = t >= 0.8 && t < 1.12;
+  if (t < smash) drawTile(ctx, [['B']], 0, 0, cx - T / 2, ground - T, THEMES[0], u.gtime);
+  else for (let i = 0; i < 6; i++) {
+    const k = t - smash, a = -Math.PI * (0.12 + i * 0.152);
+    if (k > 0.6) break;
+    ctx.fillStyle = i % 2 ? '#c98847' : '#7c4c21';
+    ctx.fillRect(cx + Math.cos(a) * k * 150 - 5, ground - 22 + Math.sin(a) * k * 150 + k * k * 260, 10, 10);
+  }
+  const up = Math.min(1, t / 0.7), feet = t < 0.8 ? ground - T - Math.sin(up * Math.PI / 2) * 52 : diving ? ground - T - 52 + (t - 0.8) / 0.32 * (T + 52) : ground;
+  if (diving) { ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3; ctx.lineCap = 'round'; for (const dx of [-12, 10]) { ctx.beginPath(); ctx.moveTo(cx + dx, feet - 66); ctx.lineTo(cx + dx, feet - 96); ctx.stroke(); } }
+  const land = t >= 1.12 && t < 1.3;
+  drawPelican(ctx, { x: cx - PW / 2, y: feet - PH, dir: 1, sx: land ? 1.2 : 1, sy: land ? 0.8 : 1, tilt: diving ? 1.05 : 0, diving, wheel: t, pedal: t, pouch: 0, flap: t < 0.7 ? t * 6 : 0, gliding: false, inv: 0, dead: false, vx: 0 }, u.gtime, { hat: u.look.hat, paint: u.paintCol });
+  // The button, pressed as the dive starts.
+  ctx.translate(w / s - 40, 56); ctx.scale(1.25, 1.25);
+  drawButton(ctx, 'dive', u.via, false, t > 0.72 && t < 1.1);
+  ctx.restore();
 }
 
 export function drawOverlay(ctx: CanvasRenderingContext2D, u: Ui): Hit[] {
@@ -824,11 +868,10 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, u: Ui): Hit[] {
     const kind = L.chase ? (isZh ? ' · 追逐' : ' · chase') : '';
     drawText(ctx, `${stageLabel(u.sel)} ${sname}${kind} · ${isZh ? '标准' : 'par'} ${fmtTime(u.par)}`, cx, y, compact ? 14 : 16, '#ffffff', 'center');
     y += compact ? 18 : 22;
-    const tip = u.touch
-      ? (isZh ? '◀ ▶ 骑行 · ⤒ 跳跃，空中再按二段跳，按住滑翔 · ⚡ 冲刺' : '◀ ▶ ride · ⤒ hop, tap again to flap, hold to glide · ⚡ sprint')
-      : (isZh ? '方向键/A D 骑行 · 空格跳跃，空中再按二段跳，按住滑翔 · Shift 冲刺 · ◀ ▶ 选关 · 1-4 选海岸 · T 风暴' : 'Arrows/A D ride · Space hops, again to flap, hold to glide · Shift sprints · ◀ ▶ pick a stage · 1-4 coast · T storm');
+    // Only what drives this panel: the moves are shown on the road (cues.ts).
+    const tip = u.touch ? '' : (isZh ? '◀ ▶ 选关 · 1-4 选海岸 · T 风暴' : '◀ ▶ pick a stage · 1-4 coast · T storm');
     const btnY = py + ph - (compact ? 26 : 34);
-    const lines = wrapLines(ctx, tip, 13, pw - 28);
+    const lines = tip ? wrapLines(ctx, tip, 13, pw - 28) : [];
     const room = Math.floor((btnY - 24 - y) / 17) + 1;
     lines.slice(0, Math.max(0, room)).forEach((t, i) => drawText(ctx, t, cx, y + i * 17, 13, 'rgba(255,255,255,0.8)', 'center', undefined, 600));
     button(ctx, hits, 'start', u.touch ? (isZh ? '点击出发 ▶' : 'Tap to ride ▶') : (isZh ? '按 Enter / 空格出发 ▶' : 'Enter / Space to ride ▶'), cx, btnY, Math.min(280, pw - 40), compact ? 36 : 40, true, pulse);
@@ -905,7 +948,15 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, u: Ui): Hit[] {
       : !(res.medals & 4) ? (isZh ? `再多吃 ${need} 条小鱼就能拿到鱼奖章` : `${need} more fish earns the fish medal`)
       : (isZh ? '多用冲刺和滑翔，挑战标准用时' : 'Sprint and glide more to beat the par time');
     const hy = y + (compact ? 30 : 42);
-    if (hy < py + ph - (compact ? 60 : 74)) {
+    if (res.learned) {
+      // The first lighthouse ever: the pelican shows its new move in the card instead of the usual advice.
+      const top = y + 28, bottom = py + ph - (compact ? 56 : 70), dh = Math.min(120, bottom - top), dw = Math.min(150, pw * 0.42);
+      const small = u.via === 'touch' ? (isZh ? '空中点 ⤓' : 'Tap ⤓ in the air') : (isZh ? '空中按 ↓' : 'Press ↓ in the air');
+      const x0 = cx - (dw + 170) / 2;
+      drawDiveDemo(ctx, x0, top, dw, dh, u);
+      drawText(ctx, isZh ? '学会了：俯冲' : 'New move: Dive', x0 + dw + 14, top + dh / 2 - 11, compact ? 17 : 20, '#ffe66d', 'left');
+      drawText(ctx, small, x0 + dw + 14, top + dh / 2 + 13, 14, '#ffffff', 'left', undefined, 600);
+    } else if (hy < py + ph - (compact ? 60 : 74)) {
       drawText(ctx, hint, cx, hy, 14, '#9fe6ff', 'center', undefined, 600);
       if (best && !compact) drawText(ctx, `${isZh ? '最佳用时' : 'Best time'} ${fmtTime(best.time)}`, cx, hy + 22, 14, 'rgba(255,255,255,0.7)', 'center', undefined, 600);
     }

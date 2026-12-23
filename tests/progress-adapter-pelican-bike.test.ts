@@ -95,7 +95,7 @@ describe('Pelican Pedal: the saves the game writes', () => {
   it('the captured saves are what the game\'s own finish line stores', () => {
     expect(FIRST).toMatchObject({ legacyChain: false, stages: [{ time: 71.3, fish: 12, stars: 1, medals: 0 }, ...Array(11).fill(null)] });
     expect(typeof FIRST.hiscore).toBe('number');
-    expect(Object.keys(FIRST).sort()).toEqual(['ghost:0', 'hiscore', 'legacyChain', 'stages']);
+    expect(Object.keys(FIRST).sort()).toEqual(['cues', 'ghost:0', 'hiscore', 'legacyChain', 'stages']);
     const stages = MIDDLE.stages as (StageBest | null)[], storm = MIDDLE.storm as (StageBest | null)[];
     expect(stages[0]).toEqual({ time: par(0) - 2.5, fish: stageTotals(0).fish, stars: 3, medals: 7 });
     expect(stages[4]).toEqual({ time: par(4) + 9, fish: 31, stars: 2, medals: 0 }); // two rides: the best of each
@@ -131,7 +131,7 @@ describe('Pelican Pedal adapter', () => {
       unitRecord('score', { kind: 'mode', status: 1, best: 5120, better: 'high' }), unitRecord('old-chain', { kind: 'mode' }) // decided: yes
     ]);
     expect(adapter.progressKeys).toEqual(['stages', 'storm', 'hiscore']);
-    expect(adapter.deviceKeys).toEqual(['legacyChain', ...LEVELS.flatMap((_, id) => [`ghost:${id}`, `ghost:s${id}`])]);
+    expect(adapter.deviceKeys).toEqual(['legacyChain', 'cues', ...LEVELS.flatMap((_, id) => [`ghost:${id}`, `ghost:s${id}`])]);
     expect(adapter.toRecords(memoryStorage({ ...BEFORE_MEDALS }))).toEqual([
       unitRecord('dawn-beach', { stars: 0, best: 44.4, better: 'low' }), flagRecord('dawn-beach:fish', { status: 1, best: 21, better: 'high' }), unitRecord('score', { kind: 'mode', status: 1, best: 900, better: 'high' })
     ]);

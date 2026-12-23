@@ -1,6 +1,7 @@
 import type { GameStorage, ProgressAdapter } from '../../core/game-types';
 import type { ProgressRecord } from '../../core/progress';
 import { bestOf, clearedFlags, clearedUnits, countOf, flagRecord, unitRecord } from '../_shared/progress-kit';
+import { CUES_KEY } from './cues';
 import { ghostKey } from './ghost';
 import { buildRows, LEVELS, ORDER, stageLabel, stormPar } from './levels';
 import { HISCORE_KEY, LEGACY_KEY, legacyFrom, readBook, readHiScore, readLegacy, resumeStage, STAGES_KEY, STORM_KEY, stormOpen, type Book } from './save';
@@ -109,7 +110,8 @@ const adapter: ProgressAdapter = {
   progressKeys: [STAGES_KEY, STORM_KEY, HISCORE_KEY],
   // Decided once per device from the save it found there: a device that had nothing must not tell one with an
   // old save "no" just by being newer. What was decided travels as the 'old-chain' record instead.
-  deviceKeys: [LEGACY_KEY, ...LEVELS.flatMap((_, id) => [ghostKey(id, false), ghostKey(id, true)])],
+  // `cues` (which button pictures have done their job) only saves this device showing one again.
+  deviceKeys: [LEGACY_KEY, CUES_KEY, ...LEVELS.flatMap((_, id) => [ghostKey(id, false), ghostKey(id, true)])],
 
   toRecords(storage) {
     const save = read(storage), records: ProgressRecord[] = [];

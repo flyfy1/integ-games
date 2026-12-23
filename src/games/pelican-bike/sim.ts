@@ -19,10 +19,17 @@ const GUST_DRIFT = [130, 200, 285];
 export const CHASE_GAP = 420;
 export const CHASE_GRACE = 1.2;
 
-export type Input = { left: boolean; right: boolean; down: boolean; jump: boolean; turbo: boolean; jumpPressed: boolean };
+/** Fish in a row (each within 2.2 s of the last) that fill the pouch. */
+export const POUCH_FISH = 4;
+const BURST_VY = -600, DIVE_VY = 900, DIVE_STOMP_VY = -620, CANNON_VY = -1050;
+/** After a dive hits the ground, this long before the next hop (a press in between is kept, not lost). */
+const DIVE_LOCK = 0.12;
+
+/** `dive`: a press of a dive button of its own (touch), set for one step. Keyboards and pads dive with a fresh `down` in the air. */
+export type Input = { left: boolean; right: boolean; down: boolean; jump: boolean; turbo: boolean; jumpPressed: boolean; dive?: boolean };
 export const noInput = (): Input => ({ left: false, right: false, down: false, jump: false, turbo: false, jumpPressed: false });
 
-export type SimEventKind = 'jump' | 'flap' | 'land' | 'fish' | 'star' | 'stomp' | 'crate' | 'spring' | 'hurt' | 'die' | 'check' | 'oneup' | 'crumble' | 'jelly' | 'clear' | 'respawn' | 'creak';
+export type SimEventKind = 'jump' | 'flap' | 'land' | 'fish' | 'star' | 'stomp' | 'crate' | 'spring' | 'hurt' | 'die' | 'check' | 'oneup' | 'crumble' | 'jelly' | 'clear' | 'respawn' | 'creak' | 'pouch' | 'burst' | 'dive' | 'thud';
 export type SimEvent = { k: SimEventKind; x: number; y: number; n?: number; s?: string };
 
 export type Player = {
@@ -32,10 +39,17 @@ export type Player = {
   hp: number; maxHp: number; inv: number; hurtT: number; dead: boolean; deadT: number;
   wheel: number; pedal: number; tilt: number; pouch: number; flap: number; sx: number; sy: number;
   streak: number; streakT: number; riding: number;
+  /** The pouch is full: one more jump, after the flap, is waiting. */
+  burst: boolean;
+  diving: boolean; diveLock: number;
+  /** `down` as it was last step, to tell a fresh press. */
+  wasDown: boolean;
 };
 
 export type Sim = {
   lv: number; storm: boolean; par: number;
+  /** Which of the two later moves work on this ride. */
+  canDive: boolean; canBurst: boolean;
   grid: string[][]; cols: number; worldW: number;
   items: Item[]; itemBuckets: number[][]; enemies: Enemy[]; enemySpawn: Enemy[]; movers: Mover[]; crumbles: Crumble[]; springs: Spring[]; checks: Checkpoint[]; goal: Goal;
   vents: Vent[]; pools: Pool[]; gusts: Gust[];
@@ -58,11 +72,13 @@ function newPlayer(): Player {
   return {
     x: 80, y: 300, vx: 0, vy: 0, dir: 1, ground: false, coyote: 0, jbuf: 0, jumps: 0, cut: false,
     stamina: MAXST, gliding: false, turbo: false, hp: 3, maxHp: 3, inv: 0, hurtT: 0, dead: false, deadT: 0,
-    wheel: 0, pedal: 0, tilt: 0, pouch: 0, flap: 0, sx: 1, sy: 1, streak: 0, streakT: 0, riding: -1
+    wheel: 0, pedal: 0, tilt: 0, pouch: 0, flap: 0, sx: 1, sy: 1, streak: 0, streakT: 0, riding: -1,
+    burst: false, diving: false, diveLock: 0, wasDown: true
   };
 }
 
-export type SimOptions = { storm?: boolean };
+/** `dive`: the rider has learned it (off unless asked for). `burst: false` rides without the pouch, to prove no stage needs it. */
+export type SimOptions = { storm?: boolean; dive?: boolean; burst?: boolean };
 /** Storm remixes: faster enemies, platforms and pursuers, stronger gusts, quicker jellyfish. */
 const STORM = { enemy: 1.3, mover: 1.2, jellyWait: 1.0, chase: 1.08, gust: 1.15 };
 
@@ -99,7 +115,7 @@ export function createSim(lv: number, baseScore = 0, opts: SimOptions = {}): Sim
   const L = LEVELS[lv];
   const es = storm ? STORM.enemy : 1;
   const s: Sim = {
-    lv, storm, par: storm ? stormPar(lv) : L.par, grid: Array.from({ length: ROWS }, () => new Array<string>(cols).fill('.')), cols, worldW: cols * T,
+    lv, storm, canDive: !!opts.dive, canBurst: opts.burst !== false, par: storm ? stormPar(lv) : L.par, grid: Array.from({ length: ROWS }, () => new Array<string>(cols).fill('.')), cols, worldW: cols * T,
     items: [], itemBuckets: [], enemies: [], enemySpawn: [], movers: [], crumbles: [], springs: [], checks: [], goal: { x: cols * T - 200, y: 440 },
     vents: [], pools: [], gusts: [],
     chaseSpeed: L.chase ? Math.round(L.chase.speed * (storm ? STORM.chase : 1)) : 0, chaseX0: 0, chaseT0: 0, chaseKind: L.chase?.kind ?? '',
@@ -224,11 +240,44 @@ export const isSolidAt = (s: Sim, r: number, c: number) => {
 const isOneWay = (s: Sim, r: number, c: number) => r >= 0 && r < ROWS && c >= 0 && c < s.cols && (s.grid[r][c] === '=' || s.grid[r][c] === 'k');
 const isSpike = (s: Sim, r: number, c: number) => r >= 0 && r < ROWS && c >= 0 && c < s.cols && s.grid[r][c] === '^';
 
+/**
+ * What is under the rider, looking down `reach` pixels from the feet: the first thing to land on. `ahead` looks at the
+ * columns the rider will be over that many seconds from now.
+ */
+export function below(s: Sim, reach: number, ahead = 0): 'solid' | 'plank' | 'crate' | null {
+  const x = s.P.x + s.P.vx * ahead, bottom = s.P.y + PH;
+  const c0 = Math.floor((x + 5) / T), c1 = Math.floor((x + PW - 5) / T);
+  for (let r = Math.max(0, Math.ceil((bottom - 10) / T)); r < ROWS && r * T <= bottom + reach; r++) {
+    let plank = false, crate = false;
+    for (let c = c0; c <= c1; c++) {
+      if (s.grid[r]?.[c] === 'B') crate = true;
+      else if (isSolidAt(s, r, c)) return 'solid';
+      else if (isOneWay(s, r, c)) plank = true;
+    }
+    if (crate) return 'crate';
+    if (plank) return 'plank';
+  }
+  return null;
+}
+/** Falling, and about to touch down soon enough that a press now is the next hop (the jump buffer), not a third jump. */
+function landsSoon(s: Sim): boolean {
+  const vy = s.P.vy, t = 0.12;
+  if (vy <= 0) return false;
+  // The button is down, so with any energy left the wings are out and the fall is slow.
+  const reach = s.P.stamina > 0 ? Math.min(vy, 125) * t : vy * t + 690 * t * t;
+  const bottom = s.P.y + PH, x = s.P.x;
+  if (s.movers.some((m) => x + PW - 4 > m.x && x + 4 < m.x + m.w && bottom <= m.y + 12 && bottom + reach >= m.y)) return true;
+  return !!below(s, reach) && !!below(s, reach, t);
+}
+/** Can this press of jump still be a flap? */
+export const canFlap = (P: Player) => P.jumps < 2 && P.stamina >= 0.22;
+
 function addScore(s: Sim, pts: number) { s.score += pts; }
 
 function kill(s: Sim, reason: string) {
   const P = s.P;
   if (P.dead) return;
+  P.burst = false; P.diving = false;
   P.dead = true; P.deadT = DEAD_TIME; P.vy = -440; P.vx = 0; P.hp = 0;
   s.deaths++;
   s.events.push({ k: 'die', x: P.x + PW / 2, y: reason === 'water' ? WATER_Y : P.y + PH / 2, s: reason });
@@ -237,7 +286,7 @@ function kill(s: Sim, reason: string) {
 function hurt(s: Sim, reason: string) {
   const P = s.P;
   if (P.inv > 0 || P.dead) return;
-  P.hp--; P.streak = 0; P.pouch = 0.4; s.hits++;
+  P.hp--; P.streak = 0; P.pouch = 0.4; P.burst = false; P.diving = false; s.hits++;
   if (P.hp <= 0) { kill(s, reason); return; }
   s.events.push({ k: 'hurt', x: P.x + PW / 2, y: P.y + 18, s: reason });
   P.inv = 1.5; P.hurtT = 0.25; P.cut = false;
@@ -329,8 +378,9 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
 
   if (inp.jumpPressed) P.jbuf = 0.13;
   else P.jbuf = Math.max(0, P.jbuf - dt);
+  if (P.diveLock > 0) P.diveLock = Math.max(0, P.diveLock - dt);
 
-  if (P.jbuf > 0) {
+  if (P.jbuf > 0 && P.diveLock <= 0) {
     if (inp.down && P.ground) {
       const br = Math.floor((P.y + PH + 2) / T);
       const c0 = Math.floor((P.x + 4) / T), c1 = Math.floor((P.x + PW - 4) / T);
@@ -340,18 +390,34 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
       P.vy = -515; P.ground = false; P.coyote = 0; P.jbuf = 0; P.jumps = 1; P.riding = -1; P.cut = true;
       P.sx = 0.8; P.sy = 1.24;
       s.events.push({ k: 'jump', x: P.x + PW / 2, y: P.y + PH });
-    } else if (P.jbuf > 0 && P.jumps < 2 && P.stamina >= 0.22) {
+    } else if (P.jbuf > 0 && canFlap(P)) {
+      P.diving = false;
       P.vy = -455; P.jumps = 2; P.jbuf = 0; P.stamina = Math.max(0, P.stamina - 0.28); P.cut = true;
       P.sx = 1.22; P.sy = 0.82; P.flap = 1;
       s.events.push({ k: 'flap', x: P.x + PW / 2, y: P.y + PH - 10 });
+    } else if (P.jbuf > 0 && inp.jumpPressed && P.burst && !P.ground && !landsSoon(s)) {
+      // The full pouch only ever takes a press that would have done nothing, so every older ride stays exactly the same.
+      P.vy = BURST_VY; P.burst = false; P.diving = false; P.jbuf = 0; P.cut = false; P.riding = -1;
+      P.sx = 0.72; P.sy = 1.36; P.flap = 1; P.pouch = 0.2;
+      s.events.push({ k: 'burst', x: P.x + PW / 2, y: P.y + PH - 6 });
     }
+  }
+
+  // Dive: a press of down made after leaving the ground (one carried up from the ground never counts). Down with jump
+  // held is how a rider slips through planks, so above planks it stays just that.
+  const freshDown = inp.down && !P.wasDown;
+  P.wasDown = inp.down;
+  if (s.canDive && !P.ground && P.coyote <= 0 && !P.diving && P.hurtT <= 0 && (inp.dive || (freshDown && (!inp.jump || below(s, 600) !== 'plank')))) {
+    P.diving = true; P.vx *= 0.5; P.cut = false; P.jbuf = 0; P.sx = 0.82; P.sy = 1.2;
+    s.events.push({ k: 'dive', x: P.x + PW / 2, y: P.y + PH / 2 });
   }
   // Variable jump height: letting go early trims a hop, but never a spring launch, a stomp bounce or a knock-back.
   if (P.cut && !inp.jump && P.vy < -200) { P.vy *= 0.45; P.cut = false; }
   if (P.vy >= 0) P.cut = false;
 
-  P.gliding = !P.ground && P.vy > 0 && inp.jump && P.stamina > 0;
-  if (P.gliding) {
+  P.gliding = !P.diving && !P.ground && P.vy > 0 && inp.jump && P.stamina > 0;
+  if (P.diving) { P.vy = DIVE_VY; P.flap = 0; }
+  else if (P.gliding) {
     P.stamina = Math.max(0, P.stamina - dt * 0.42);
     P.vy = Math.min(P.vy + 420 * dt, 125);
     P.flap += dt * 16;
@@ -361,7 +427,7 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
   }
 
   // Rising air: holding the button rides it up (and rests the wings); letting go only softens the fall.
-  if (!P.ground) {
+  if (!P.ground && !P.diving) {
     const cx = P.x + PW / 2, cy = P.y + PH / 2;
     for (const v of s.vents) {
       if (cx < v.x - 6 || cx > v.x + v.w + 6 || cy > v.y || cy < v.top - 30) continue;
@@ -406,8 +472,12 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
   const cL = Math.floor((P.x + 5) / T), cR = Math.floor((P.x + PW - 5) / T);
   if (P.vy >= 0) {
     const rB = Math.floor((P.y + PH) / T);
+    if (P.diving) for (let c = cL; c <= cR; c++) if (s.grid[rB]?.[c] === 'B') {
+      setCell(s, rB, c, '.'); addScore(s, 50);
+      s.events.push({ k: 'crate', x: c * T + 20, y: rB * T + 20, n: 50, s: 'dive' });
+    }
     for (let c = cL; c <= cR; c++) {
-      if (isSolidAt(s, rB, c) || (isOneWay(s, rB, c) && prevBottom <= rB * T + 10 && !(inp.down && inp.jump))) {
+      if (isSolidAt(s, rB, c) || (isOneWay(s, rB, c) && prevBottom <= rB * T + 10 && (P.diving || !(inp.down && inp.jump)))) {
         P.y = rB * T - PH; P.vy = 0; P.ground = true;
         const tile = s.grid[rB]?.[c];
         if (tile === 'x') for (let i = 0; i < s.crumbles.length; i++) { const cr = s.crumbles[i]; if (cr.r === rB && cr.c === c && cr.state === 0) s.crumbles[i] = { ...cr, state: 1, t: 0.42 }; }
@@ -421,7 +491,10 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
         break;
       }
     }
-    if (P.ground && !wasGround && fallV > 160) {
+    if (P.ground && P.diving) {
+      P.diving = false; P.diveLock = DIVE_LOCK; P.sx = 1.34; P.sy = 0.66; P.tilt = 0;
+      s.events.push({ k: 'thud', x: P.x + PW / 2, y: P.y + PH });
+    } else if (P.ground && !wasGround && fallV > 160) {
       P.sx = 1.18; P.sy = 0.84;
       s.events.push({ k: 'land', x: P.x + PW / 2, y: P.y + PH });
     }
@@ -441,8 +514,8 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
 
   P.wheel += P.vx * dt * 0.095;
   P.pedal += P.vx * dt * 0.055;
-  const targetTilt = P.ground ? (P.turbo ? P.dir * 0.14 : 0) : clamp(P.vy * 0.0007 * P.dir, -0.38, 0.38);
-  P.tilt = lerp(P.tilt, targetTilt, dt * 10);
+  const targetTilt = P.diving ? P.dir * 1.05 : P.ground ? (P.turbo ? P.dir * 0.14 : 0) : clamp(P.vy * 0.0007 * P.dir, -0.38, 0.38);
+  P.tilt = lerp(P.tilt, targetTilt, dt * (P.diving ? 26 : 10));
 
   if (P.y + PH > WATER_Y + 14) { kill(s, 'water'); return; }
   {
@@ -462,9 +535,10 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
     let sp = s.springs[i];
     if (overlap(P.x, P.y, PW, PH, sp.x, sp.y, sp.w, sp.h) && P.vy >= -50) {
       sp = s.springs[i] = { ...sp };
-      P.vy = -790; P.ground = false; P.coyote = 0; P.jumps = 1; P.stamina = MAXST; P.cut = false; P.riding = -1;
-      P.sx = 0.72; P.sy = 1.35; sp.comp = 1;
-      s.events.push({ k: 'spring', x: sp.x + 16, y: sp.y + 8 });
+      const cannon = P.diving;
+      P.vy = cannon ? CANNON_VY : -790; P.diving = false; P.ground = false; P.coyote = 0; P.jumps = 1; P.stamina = MAXST; P.cut = false; P.riding = -1;
+      P.sx = cannon ? 0.62 : 0.72; P.sy = cannon ? 1.5 : 1.35; sp.comp = cannon ? 1.6 : 1;
+      s.events.push({ k: 'spring', x: sp.x + 16, y: sp.y + 8, s: cannon ? 'cannon' : '' });
     }
   }
 
@@ -490,6 +564,7 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
         const mult = Math.min(4, 1 + Math.floor(P.streak / 5));
         addScore(s, 100 * mult);
         s.events.push({ k: 'fish', x: it.x, y: it.y, n: 100 * mult, s: mult > 1 ? `x${mult}` : '' });
+        if (s.canBurst && P.streak % POUCH_FISH === 0 && !P.burst) { P.burst = true; s.events.push({ k: 'pouch', x: P.x + PW / 2, y: P.y + 10 }); }
         if (s.fishGot % 25 === 0 && P.hp < P.maxHp) { P.hp++; s.events.push({ k: 'oneup', x: P.x + PW / 2, y: P.y - 16 }); }
       } else {
         s.starGot++; P.stamina = MAXST;
@@ -527,7 +602,7 @@ export function stepSim(s: Sim, inp: Input, dt: number = STEP) {
       const stomp = P.vy > 40 && (P.y + PH - P.vy * dt) <= e.y + 20 && e.type !== 'jelly';
       if (stomp) {
         e.dead = true; e.vy = -220;
-        P.vy = inp.jump ? -510 : -390; P.jumps = 1; P.cut = false; P.stamina = Math.min(MAXST, P.stamina + 0.35);
+        P.vy = P.diving ? DIVE_STOMP_VY : inp.jump ? -510 : -390; P.diving = false; P.jumps = 1; P.cut = false; P.stamina = Math.min(MAXST, P.stamina + 0.35);
         P.sx = 1.2; P.sy = 0.8;
         addScore(s, 200);
         s.events.push({ k: 'stomp', x: e.x + e.w / 2, y: e.y + e.h / 2, n: 200 });

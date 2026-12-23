@@ -76,13 +76,20 @@ export function actionsFor(slug: string): GameAction[] {
 
 export const codeForKey = (key: string) => (key === ' ' ? 'Space' : /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : key);
 
+/**
+ * Games where a stray "down" costs something. Their stick has to be pushed well down, and clearly more down than
+ * sideways, before it counts; the d-pad (and a versus seat's keyboard, an exact diagonal) always does.
+ */
+const FIRM_DOWN = new Set(['pelican-bike']);
+const firmDown = (pad: PadState) => pad.hy > 0.5 || (pad.y > 0.8 && pad.y > Math.abs(pad.x) * 1.5) || (pad.y > 0.5 && Math.abs(pad.y - Math.abs(pad.x)) < 1e-6);
+
 /** Which of a profile's keys the pad is holding now. A key shared by two controls stays held until both let go. */
-export function heldKeys(profile: BridgeProfile, pad: PadState, singleAxis = false) {
+export function heldKeys(profile: BridgeProfile, pad: PadState, singleAxis = false, firm = false) {
   const keys = new Set<string>();
   const add = (control: BridgeControl, on: boolean) => { const key = profile[control]; if (on && key) keys.add(key); };
   // A thumb is rarely straight: games that step on each event should only hear the stronger axis.
   const useX = !singleAxis || Math.abs(pad.x) >= Math.abs(pad.y), useY = !singleAxis || !useX;
-  add('left', useX && pad.x < -0.5); add('right', useX && pad.x > 0.5); add('up', useY && pad.y < -0.5); add('down', useY && pad.y > 0.5);
+  add('left', useX && pad.x < -0.5); add('right', useX && pad.x > 0.5); add('up', useY && pad.y < -0.5); add('down', useY && (firm ? firmDown(pad) : pad.y > 0.5));
   (Object.keys(BUTTON_INDEX) as ButtonName[]).forEach((name) => { if (name !== 'start') add(name, pad.buttons[BUTTON_INDEX[name]]); });
   return keys;
 }
@@ -97,7 +104,7 @@ export function pressedControl(pad: PadState): BridgeControl | null {
 /** Turns one player's pad into key events on one target, with the game's repeat rules. Versus runs one per seat. */
 export function createKeySender(slug: string, target: () => HTMLElement | null, initial?: BridgeProfile) {
   const repeat = gamepadRepeat[slug] ?? {};
-  const singleAxis = slug in gamepadRepeat;
+  const singleAxis = slug in gamepadRepeat, firm = FIRM_DOWN.has(slug);
   let profile: BridgeProfile = initial ?? gamepadProfiles[slug] ?? ACTION;
   let held = new Set<string>(), clock = 0;
   const due = new Map<string, number>();
@@ -116,7 +123,7 @@ export function createKeySender(slug: string, target: () => HTMLElement | null, 
     held = next;
   }
   return {
-    step(dt: number, pad: PadState) { clock += dt; sync(heldKeys(profile, pad, singleAxis)); },
+    step(dt: number, pad: PadState) { clock += dt; sync(heldKeys(profile, pad, singleAxis, firm)); },
     release() { sync(new Set()); },
     tap(key: string) { send('keydown', key); send('keyup', key); },
     setProfile(next: BridgeProfile) { profile = next; }

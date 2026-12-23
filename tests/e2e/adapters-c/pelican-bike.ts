@@ -19,7 +19,8 @@ const view = (page: Page) => page.evaluate(() => {
 
 async function open(page: Page) {
   await openGame(page, SLUG, ROOT);
-  await expect(page.locator(ROOT)).toHaveAttribute('data-state', 'title');
+  // A save with nothing ridden goes straight out onto the first stage; any other opens the stage panel.
+  await expect(page.locator(ROOT)).toHaveAttribute('data-state', /^(title|playing)$/);
 }
 /** Start the stage the title screen shows and finish it with `stars` stars after `seconds` on the clock. */
 async function clearShown(page: Page, seconds: number, stars: number) {

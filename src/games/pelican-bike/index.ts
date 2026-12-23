@@ -1,6 +1,9 @@
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { siteLang } from '../../core/site-lang';
+import { syntheticKeys } from '../_shared/gamepad-kit';
 import { createPelicanAudio } from './audio';
+import { cueFor, CUES_KEY, drawCue, hasRidden, readCues } from './cues';
+import type { Cue, Move, Via } from './cues';
 import progressAdapter from './progress-adapter';
 import { HISCORE_KEY, LEGACY_KEY, legacyFrom, readBook, readHiScore, readLegacy, resumeStage, stageOpen, STAGES_KEY, STORM_KEY, stormOpen as stormOpenIn } from './save';
 import { cycle, item, nextUnlock, sanitizeLook, SLOTS, starTotal } from './cosmetics';
@@ -10,7 +13,7 @@ import type { GhostTrack } from './ghost';
 import { COASTS, coastOf, LEVELS, ORDER, ROWS, stageLabel } from './levels';
 import { drawBackground, drawEntities, drawHazards, drawHUD, drawOverlay, drawPelican, drawPursuer, drawStorm, drawTile, drawWater, setView } from './render';
 import type { Hit, UiResult } from './render';
-import { chaseX, createSim, medalsFor, mergeBest, noInput, respawn, STEP, stepSim } from './sim';
+import { below, chaseX, createSim, medalsFor, mergeBest, noInput, respawn, STEP, stepSim } from './sim';
 import type { Sim, SimEvent, StageBest } from './sim';
 import { H, PH, PW, T, THEMES, W } from './theme';
 import type { Particle, Popup } from './types';
@@ -31,7 +34,7 @@ function lerp(a: number, b: number, t: number) { return a + (b - a) * t; }
 // Cosmetic only (particles, shake): gameplay itself is deterministic and lives in sim.ts.
 function rand(a: number, b: number) { return a + Math.random() * (b - a); }
 
-type EmitOpt = { ang?: number; sp?: number; v0?: number; v1?: number; vx?: number; vy?: number; g?: number; s0?: number; s1?: number; d0?: number; d1?: number; col?: string | string[] };
+type EmitOpt = { ang?: number; sp?: number; v0?: number; v1?: number; vx?: number; vy?: number; g?: number; s0?: number; s1?: number; d0?: number; d1?: number; col?: string | string[]; fish?: boolean };
 type State = 'title' | 'playing' | 'levelclear' | 'victory' | 'wardrobe';
 
 export const pelicanBike: GameModule = {
@@ -63,8 +66,10 @@ export const pelicanBike: GameModule = {
 
     // Input state
     const keys = noInput();
-    let jumpQueued = false;
-    const releaseAll = () => { keys.left = keys.right = keys.down = keys.jump = keys.turbo = false; jumpQueued = false; };
+    let jumpQueued = false, diveQueued = false;
+    /** Keyboard, touch or controller, whichever spoke last: the button pictures follow it. */
+    let via: Via = isTouchDevice && !inVersus ? 'touch' : 'key';
+    const releaseAll = () => { keys.left = keys.right = keys.down = keys.jump = keys.turbo = false; jumpQueued = diveQueued = false; };
 
     // On-screen controls: a slide pad for left/right, sprint and hop buttons, and a pause button.
     let touchControls: HTMLDivElement | null = null;
@@ -80,7 +85,8 @@ export const pelicanBike: GameModule = {
           <span data-half="right" style="flex:1;display:flex;align-items:center;justify-content:center;color:#fff;font-size:30px;">▶</span>
         </div>
         <button type="button" data-btn="pause" aria-label="${isZh ? '暂停' : 'Pause'}" style="${round}pointer-events:auto;flex:none;width:40px;height:40px;background:rgba(255,255,255,0.12);font-size:16px;">Ⅱ</button>
-        <div style="display:flex;gap:8px;align-items:center;pointer-events:auto;flex:none;">
+        <div style="position:relative;display:flex;gap:8px;align-items:center;pointer-events:auto;flex:none;">
+          <button type="button" data-btn="dive" aria-label="${isZh ? '俯冲' : 'Dive'}" style="${round}position:absolute;left:1px;bottom:83px;width:56px;height:56px;background:rgba(29,53,87,0.72);font-size:26px;visibility:hidden;">⤓</button>
           <button type="button" data-btn="turbo" aria-label="${isZh ? '冲刺' : 'Sprint'}" style="${round}width:58px;height:58px;background:rgba(255,255,255,0.16);color:#ffe66d;font-size:24px;">⚡</button>
           <button type="button" data-btn="jump" aria-label="${isZh ? '跳跃' : 'Hop'}" style="${round}width:80px;height:80px;background:rgba(255,159,28,0.5);font-size:32px;">⤒</button>
         </div>`;
@@ -154,6 +160,9 @@ export const pelicanBike: GameModule = {
     let legacy = readLegacy(services.storage);
     if (legacy === null) { legacy = legacyFrom(bests); services.storage.set(LEGACY_KEY, legacy); }
     const legacyChain = legacy;
+    /** Reaching any lighthouse teaches the dive; it is read off the save, never stored. */
+    const learned = () => hasRidden(bests, stormBests);
+    const done = readCues(services.storage, learned());
     const isOpen = (id: number) => stageOpen(id, bests, legacyChain);
     const coastOpen = (ci: number) => isOpen(COASTS[ci].stages[0]);
     const firstFresh = () => resumeStage(bests, legacyChain);
@@ -182,13 +191,18 @@ export const pelicanBike: GameModule = {
     let particles: Particle[] = [], popups: Popup[] = [];
     let camX = 0, lookDir = 1, shakeT = 0, shakeM = 0, bannerT = 0, gtime = 0, acc = 0;
     let hits: Hit[] = [];
-    let stormHintT = 0;
+    // A brand-new player starts out on the first stage; the clock waits for the first press.
+    let waiting = false;
+    let cue: Cue | null = null, cueT = 0, freezeT = 0, airT = 0, fallT = 0, glideT = 0, turboT = 0, bubbleT = 0;
+    let rings: { x: number; y: number; t: number }[] = [];
+    let stormHintT = 0, cannonSeen = false;
     // Ghost of the best ride on this stage (and mode), and the recorder for the current ride.
     let ghost: GhostTrack | null = null, rec = newRecorder(), ghostHash = '', splitIdx = 0, ghostDelta: number | null = null;
     let reported = 0;
     // Read-only view for tests: the same objects the title screen is drawn from.
     (root as unknown as { __pelican: unknown }).__pelican = {
       get state() { return state; }, get sel() { return sel; }, get sim() { return sim; }, get storm() { return storm; },
+      get cue() { return cue; }, get waiting() { return waiting; }, get done() { return [...done]; },
       get stars() { return stars(); }, get hiScore() { return hiScore; }, bests, stormBests, legacyChain,
       open: (id: number) => isOpen(id), stormOpen: (id: number) => stormOpen(id)
     };
@@ -197,6 +211,7 @@ export const pelicanBike: GameModule = {
     function addPopup(x: number, y: number, txt: string, col = '#fff', sz = 18) { popups.push({ x, y, vy: -55, txt, col, sz, t: 0, d: 0.9 }); }
     function emit(x: number, y: number, n: number, opt: EmitOpt) {
       if (particles.length > 260) return;
+      if (services.isReducedMotion && n > 1) n = Math.ceil(n / 2);
       for (let i = 0; i < n; i++) {
         const a = (opt.ang ?? 0) + rand(-(opt.sp ?? Math.PI), opt.sp ?? Math.PI);
         const v = rand(opt.v0 ?? 40, opt.v1 ?? 160);
@@ -205,7 +220,7 @@ export const pelicanBike: GameModule = {
           vx: Math.cos(a) * v + (opt.vx || 0), vy: Math.sin(a) * v + (opt.vy || 0),
           g: opt.g ?? 420, sz: rand(opt.s0 ?? 3, opt.s1 ?? 7),
           col: Array.isArray(opt.col) ? opt.col[i % opt.col.length] : (opt.col || '#fff'),
-          t: 0, d: rand(opt.d0 ?? 0.3, opt.d1 ?? 0.65)
+          t: 0, d: rand(opt.d0 ?? 0.3, opt.d1 ?? 0.65), fish: opt.fish
         });
       }
     }
@@ -213,9 +228,10 @@ export const pelicanBike: GameModule = {
     const camTarget = () => clamp(sim.P.x + PW / 2 - VW * 0.4 + lookDir * VW * 0.1 + sim.P.vx * 0.16, 0, Math.max(0, sim.worldW - VW));
     function snapCamera() { lookDir = 1; camX = camTarget(); }
 
-    function startStage(idx: number, carry: number) {
+    function startStage(idx: number, carry: number, report = true) {
       baseScore = carry;
-      sim = createSim(idx, carry, { storm });
+      sim = createSim(idx, carry, { storm, dive: learned() });
+      waiting = false; cue = null; cueT = freezeT = airT = fallT = glideT = turboT = 0; rings = [];
       audio.setTheme(LEVELS[idx].theme);
       ghostHash = stageHash(idx, storm);
       ghost = decode(services.storage.get<unknown>(ghostKey(idx, storm), null), ghostHash);
@@ -225,9 +241,19 @@ export const pelicanBike: GameModule = {
       snapCamera();
       bannerT = 2.4; state = 'playing'; stateT = 0; userPaused = false;
       reported = sim.score;
-      services.reportScore(sim.score);
+      if (report) services.reportScore(sim.score);
     }
-    function releaseHeldJump() { jumpQueued = false; }
+    function releaseHeldJump() { jumpQueued = diveQueued = false; }
+    /** The first press of a brand-new player's first ride starts the clock. */
+    function wake() { if (waiting && !paused) { waiting = false; services.reportScore(sim.score); } }
+    /** A move has been done: its picture never comes back. */
+    function did(move: Move) {
+      if (done.has(move)) return;
+      done.add(move);
+      services.storage.set(CUES_KEY, [...done]);
+      if (cue?.move === move) cue = null;
+      if (move === 'burst' || move === 'dive') services.track?.('pelican_find', { what: move });
+    }
     function toTitle() {
       state = 'title'; stateT = 0; userPaused = false;
       if (storm && !stormOpen(sel)) storm = false;
@@ -244,6 +270,7 @@ export const pelicanBike: GameModule = {
       audio.win();
       addPopup(e.x, e.y, isZh ? `过关! +${e.n}` : `CLEAR! +${e.n}`, '#ffe66d', 20);
       emit(e.x, e.y - 60, 30, { col: ['#ffe66d', '#fff', '#ff9f1c', '#7ae582'], v0: 90, v1: 280, d0: 0.5, d1: 1 });
+      const firstEver = !learned();
       const medals = medalsFor(sim);
       const run: StageBest = { time: Math.round(sim.time * 10) / 10, fish: sim.fishGot, stars: sim.starGot, medals };
       const book = sim.storm ? stormBests : bests;
@@ -255,7 +282,7 @@ export const pelicanBike: GameModule = {
       record(rec, sim.time, { ...sim.P, ground: sim.P.ground });
       if (!prev || sim.time < prev.time) services.storage.set(ghostKey(sim.lv, sim.storm), encode(rec, ghostHash, sim.time));
       ghostDelta = ghost ? Math.round((sim.time - ghost.time) * 10) / 10 : null;
-      result = { medals, newBest, timeBonus: sim.timeBonus, ghostDelta };
+      result = { medals, newBest, timeBonus: sim.timeBonus, ghostDelta, learned: firstEver };
       state = 'levelclear'; stateT = 0;
       releaseAll();
       // How much of the game is cleared; exactly 1 (the shell's "whole game complete") only when every stage is.
@@ -265,10 +292,12 @@ export const pelicanBike: GameModule = {
     function onEvent(e: SimEvent) {
       switch (e.k) {
         case 'jump':
+          did('jump');
           audio.jump();
           emit(e.x, e.y, 7, { col: ['#fff', '#f2d49b'], ang: -Math.PI / 2, sp: 1.1, v0: 40, v1: 110, g: 260, d0: 0.2, d1: 0.4 });
           break;
         case 'flap':
+          did('flap');
           audio.jump(); audio.flap();
           emit(e.x, e.y, 9, { col: ['#fff', '#cde8ff'], ang: Math.PI / 2, sp: 0.9, v0: 60, v1: 150, g: 120, d0: 0.25, d1: 0.45 });
           break;
@@ -290,13 +319,38 @@ export const pelicanBike: GameModule = {
           addPopup(e.x, e.y - 14, isZh ? '踩扁! +200' : 'STOMP! +200', '#ffe66d', 18);
           emit(e.x, e.y, 14, { col: ['#ff6b6b', '#ffd166', '#fff'], v0: 70, v1: 200 });
           break;
+        case 'pouch':
+          audio.pouch(); bubbleT = 0;
+          // The very first time, the world holds its breath for a moment so the pouch is seen filling.
+          if (!done.has('burst') && !services.isReducedMotion) freezeT = 0.15;
+          emit(e.x + sim.P.dir * 14, e.y, 12, { col: ['#ffd23f', '#fff6c9', '#ffb703'], v0: 40, v1: 130, g: -60, d0: 0.35, d1: 0.7 });
+          break;
+        case 'burst':
+          did('burst');
+          audio.burst(); shake(3, 0.1);
+          emit(e.x, e.y, 26, { col: ['#9fe6ff', '#ffffff', '#4cc9f0'], ang: Math.PI / 2, sp: 0.3, v0: 180, v1: 460, g: 500, s0: 4, s1: 9, d0: 0.35, d1: 0.7 });
+          emit(e.x, e.y, 4, { col: ['#ff9f1c', '#ffbf69'], ang: Math.PI / 2, sp: 0.6, v0: 160, v1: 320, g: 500, s0: 8, s1: 10, d0: 0.6, d1: 0.9, fish: true });
+          break;
+        case 'dive':
+          did('dive');
+          audio.dive();
+          break;
+        case 'thud':
+          audio.thud(); shake(4, 0.12);
+          rings.push({ x: e.x, y: e.y, t: 0 });
+          emit(e.x - 10, e.y - 3, 6, { col: ['#fff', '#e5bb7b'], ang: Math.PI, sp: 0.45, v0: 90, v1: 220, g: 120, d0: 0.2, d1: 0.42 });
+          emit(e.x + 10, e.y - 3, 6, { col: ['#fff', '#e5bb7b'], ang: 0, sp: 0.45, v0: 90, v1: 220, g: 120, d0: 0.2, d1: 0.42 });
+          break;
         case 'crate':
-          audio.stomp();
+          if (e.s === 'dive') audio.smash(); else audio.stomp();
           addPopup(e.x, e.y - 20, '+50', '#ffe66d', 17);
           emit(e.x, e.y, 14, { col: ['#d99b52', '#a46830', '#ffe1a8'], v0: 60, v1: 200 });
           break;
         case 'spring':
-          audio.spring(); shake(4, 0.12);
+          if (e.s === 'cannon') {
+            audio.cannon(); shake(7, 0.2); rings.push({ x: e.x, y: e.y + 12, t: 0 });
+            if (!cannonSeen) { cannonSeen = true; addPopup(e.x, e.y - 60, isZh ? '弹簧炮！' : 'Spring cannon!', '#ffe66d', 24); services.track?.('pelican_find', { what: 'cannon' }); }
+          } else { audio.spring(); shake(4, 0.12); }
           emit(e.x, e.y, 12, { col: ['#ff6b6b', '#ffd166', '#fff'], ang: -Math.PI / 2, sp: 0.8, v0: 80, v1: 220 });
           break;
         case 'hurt':
@@ -408,6 +462,7 @@ export const pelicanBike: GameModule = {
       const isDown = c === 'ArrowDown' || c === 'KeyS' || k === 'ArrowDown';
       const isTurbo = c === 'ShiftLeft' || c === 'ShiftRight' || k === 'Shift' || c === 'KeyX' || c === 'KeyJ';
       const isJump = c === 'Space' || k === ' ' || c === 'ArrowUp' || k === 'ArrowUp' || c === 'KeyW' || c === 'KeyZ' || c === 'KeyK';
+      if (down && (isLeft || isRight || isDown || isTurbo || isJump)) { via = syntheticKeys.has(e) ? 'pad' : 'key'; wake(); }
       const isEnter = c === 'Enter' || c === 'NumpadEnter' || k === 'Enter';
       if (isLeft) keys.left = down;
       if (isRight) keys.right = down;
@@ -444,6 +499,7 @@ export const pelicanBike: GameModule = {
     window.addEventListener('keyup', keyupHandler);
     window.addEventListener('blur', releaseAll);
 
+    let diveShown = false;
     // Touch controls binding
     if (touchControls && padEl) {
       const pad = padEl;
@@ -460,7 +516,7 @@ export const pelicanBike: GameModule = {
         keys.left = dir < 0; keys.right = dir > 0; paintPad();
       };
       const padDown = (e: PointerEvent) => {
-        e.preventDefault();
+        e.preventDefault(); via = 'touch'; wake();
         padPointer = e.pointerId;
         try { pad.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
         if ((state === 'title' || state === 'wardrobe') && !paused) {
@@ -484,7 +540,8 @@ export const pelicanBike: GameModule = {
         const base = b.style.background;
         let id = -1;
         b.addEventListener('pointerdown', (e) => {
-          e.preventDefault(); id = e.pointerId;
+          e.preventDefault(); id = e.pointerId; via = 'touch';
+          if (name !== 'pause') wake();
           try { b.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
           b.style.background = 'rgba(255,255,255,0.5)'; onDown();
         });
@@ -499,6 +556,7 @@ export const pelicanBike: GameModule = {
         if (!keys.jump) jumpQueued = true;
         keys.jump = true;
       }, () => { keys.jump = false; });
+      bindBtn('dive', () => { if (state === 'playing' && !userPaused && diveShown) diveQueued = true; }, () => undefined);
       bindBtn('pause', () => {
         if (state === 'playing' && !paused) host.dispatchEvent(new CustomEvent('integ:pause-request', { bubbles: true }));
       }, () => undefined);
@@ -537,6 +595,25 @@ export const pelicanBike: GameModule = {
         p.t += dt; if (p.t >= p.d) { popups.splice(i, 1); continue; }
         p.y += p.vy * dt; p.vy *= Math.pow(0.94, dt * 60);
       }
+      for (const r of rings) r.t += dt;
+      rings = rings.filter((r) => r.t < 0.35);
+    }
+
+    /** Which button picture to show, and which moves have just been done. */
+    function updateCue(dt: number) {
+      const P = sim.P, air = !P.ground && P.coyote <= 0 && !P.dead;
+      airT = air ? airT + dt : 0;
+      fallT = air && P.vy > 0 ? fallT + dt : 0;
+      glideT = P.gliding ? glideT + dt : 0;
+      turboT = P.turbo ? turboT + dt : 0;
+      if (glideT > 0.3) did('glide');
+      if (turboT > 0.2) did('sprint');
+      if (!done.has('ride') && keys.right && P.x > sim.spawnX + 60) did('ride');
+      const next = cueFor(sim, done, fallT);
+      cueT += dt;
+      if (next) { if (next.move !== cue?.move || next.press !== cue.press) cueT = 0; cue = next; }
+      // A crate goes by in a blink: the dive picture stays a moment longer while there is still ground to dive at.
+      else if (cue && (cue.move !== 'dive' || !air || P.diving || cueT > 0.6 || !below(sim, 600))) cue = null;
     }
 
     function update(dt: number) {
@@ -548,22 +625,26 @@ export const pelicanBike: GameModule = {
       if (stormHintT > 0) stormHintT = Math.max(0, stormHintT - dt);
       if (state === 'title' || state === 'wardrobe') {
         camX = (gtime * 45) % Math.max(1, sim.worldW - VW);
-        jumpQueued = false;
+        jumpQueued = diveQueued = false;
         return;
       }
-      if (state !== 'playing' || userPaused) { jumpQueued = false; return; }
+      if (state !== 'playing' || userPaused) { jumpQueued = diveQueued = false; return; }
+      if (waiting) { cue = { move: 'ride', press: 0 }; return; }
+      if (freezeT > 0) { freezeT -= dt; return; }
       if (bannerT > 0) bannerT = Math.max(0, bannerT - dt);
 
       acc = Math.min(acc + dt, 0.1);
       while (acc >= STEP && state === 'playing') {
         acc -= STEP;
         keys.jumpPressed = jumpQueued; jumpQueued = false;
+        keys.dive = diveQueued; diveQueued = false;
         stepSim(sim, keys, STEP);
-        keys.jumpPressed = false;
+        keys.jumpPressed = keys.dive = false;
         if (!sim.cleared) record(rec, sim.time, sim.P);
         if (sim.events.length) {
           const evs = sim.events; sim.events = [];
           evs.forEach(onEvent);
+          if (freezeT > 0) acc = 0;
         }
         if (sim.score !== reported) {
           reported = sim.score;
@@ -572,8 +653,10 @@ export const pelicanBike: GameModule = {
         }
       }
 
+      if (state === 'playing') updateCue(dt);
       const P = sim.P;
       if (!P.dead) {
+        if (P.burst && (bubbleT -= dt) <= 0) { bubbleT = 0.4; emit(P.x + PW / 2 + P.dir * 20, P.y + 8, 1, { col: ['#ffe27a'], s0: 4, s1: 6, v0: 8, v1: 20, vx: P.vx * 0.5, g: -130, d0: 0.6, d1: 0.9 }); }
         if (P.turbo && Math.random() < dt * 34) emit(P.x + (P.dir > 0 ? 0 : PW), P.y + PH - 6, 1, { col: ['#ffd166', '#ff8c42', '#fff'], s0: 3, s1: 6, v0: 20, v1: 60, g: -40, d0: 0.18, d1: 0.32 });
         if (P.gliding && Math.random() < dt * 18) emit(P.x + PW / 2, P.y + 20, 1, { col: '#fff', s0: 2, s1: 4, v0: 10, v1: 35, g: 30, d0: 0.25, d1: 0.45 });
         const trail = item(look.trail)?.col ?? [];
@@ -625,6 +708,15 @@ export const pelicanBike: GameModule = {
           ctx.globalAlpha = 1;
         }
       }
+      for (const r of rings) {
+        ctx.globalAlpha = 1 - r.t / 0.35; ctx.strokeStyle = '#fff'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.ellipse(r.x, r.y - 2, 14 + r.t * 170, 4 + r.t * 26, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      if (sim.P.diving && !sim.P.dead) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+        for (const dx of [-13, 12]) { ctx.beginPath(); ctx.moveTo(sim.P.x + PW / 2 + dx, sim.P.y - 10); ctx.lineTo(sim.P.x + PW / 2 + dx, sim.P.y - 58); ctx.stroke(); }
+      }
       if (state !== 'title' && state !== 'wardrobe') drawPelican(ctx, sim.P, gtime, { hat: look.hat, paint: paint() });
       if (sim.chaseSpeed && state !== 'title') drawPursuer(ctx, sim.chaseKind, chaseX(sim), sim.P.y, camX, gtime);
 
@@ -632,10 +724,17 @@ export const pelicanBike: GameModule = {
         ctx.globalAlpha = 1 - p.t / p.d;
         ctx.fillStyle = p.col;
         ctx.beginPath();
+        if (p.fish) { ctx.ellipse(p.x, p.y, p.sz, p.sz * 0.55, 0, 0, Math.PI * 2); ctx.moveTo(p.x - p.sz * 0.7, p.y); ctx.lineTo(p.x - p.sz * 1.6, p.y - p.sz * 0.6); ctx.lineTo(p.x - p.sz * 1.6, p.y + p.sz * 0.6); ctx.fill(); continue; }
         ctx.arc(p.x, p.y, p.sz * (1 - p.t / p.d * 0.5), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+      const showCue = state === 'playing' && !userPaused ? cue : null;
+      if (showCue) {
+        const k = clamp(UI / SC, 1, 1.7);
+        drawCue(ctx, showCue, via, clamp(sim.P.x + PW / 2, camX + 50 * k, camX + VW - 50 * k), Math.max(100 * k, sim.P.y - 22 - 34 * k), k, gtime, services.isReducedMotion);
+      }
+      paintButtons(showCue);
       const popScale = Math.max(1, UI / SC * 0.82); // keep score pop-ups readable when the world is zoomed out
       for (const p of popups) {
         ctx.globalAlpha = Math.min(1, (1 - p.t / p.d) * 2);
@@ -662,7 +761,7 @@ export const pelicanBike: GameModule = {
         state: (state === 'playing' && userPaused ? 'paused' : state) as 'title' | 'playing' | 'paused' | 'levelclear' | 'victory' | 'wardrobe',
         stars: stars(), look, wRow, paintCol: paint(), nextLook: nextUnlock(stars()) ?? null,
         P: sim.P, lv: state === 'title' ? sel : sim.lv, label: stageLabel(state === 'title' ? sel : sim.lv), par: sim.par,
-        stormHint: stormHintT > 0,
+        stormHint: stormHintT > 0, via, stateT, flashEnergy: state === 'playing' && cue?.move === 'sprint',
         chaseGap: sim.chaseSpeed ? sim.P.x - chaseX(sim) : Infinity, coast: coastOf(state === 'title' ? sel : sim.lv), coastOpen: COASTS.map((_c, i) => coastOpen(i)),
         progress: sim.P.x / Math.max(1, sim.goal.x), time: sim.time, deaths: sim.deaths, bannerT,
         fishGot: sim.fishGot, fishTot: sim.fishTot, starGot: sim.starGot, starTot: sim.starTot,
@@ -677,6 +776,22 @@ export const pelicanBike: GameModule = {
         if (pauseBtn) pauseBtn.style.visibility = ui.state === 'playing' ? 'visible' : 'hidden';
       }
       root.dataset.pelicanStage = String(sim.lv + 1);
+    }
+
+    /** Touch: the dive button is there only while there is air to dive through, and the button a picture asks for glows. */
+    const btnEls = touchControls ? {
+      ride: touchControls.querySelector<HTMLElement>('[data-half="right"]'), jump: touchControls.querySelector<HTMLElement>('[data-btn="jump"]'),
+      sprint: touchControls.querySelector<HTMLElement>('[data-btn="turbo"]'), dive: touchControls.querySelector<HTMLElement>('[data-btn="dive"]')
+    } : null;
+    let glowing: HTMLElement | null = null;
+    function paintButtons(c: Cue | null) {
+      if (!btnEls) return;
+      const show = state === 'playing' && !userPaused && !paused && sim.canDive && !sim.P.dead && airT > 0.1;
+      if (show !== diveShown && btnEls.dive) { diveShown = show; btnEls.dive.style.visibility = show ? 'visible' : 'hidden'; if (!show) diveQueued = false; }
+      const el = !c ? null : c.move === 'ride' ? btnEls.ride : c.move === 'sprint' ? btnEls.sprint : c.move === 'dive' ? btnEls.dive : btnEls.jump;
+      if (glowing && glowing !== el) glowing.style.boxShadow = '';
+      glowing = el;
+      if (el) { const g = Math.round(8 + Math.sin(gtime * 9) * 6), col = c?.move === 'burst' ? '#ffd23f' : '#ffffff'; el.style.boxShadow = `${c?.move === 'ride' ? 'inset ' : ''}0 0 ${g}px ${Math.round(g / 2)}px ${col}`; }
     }
 
     function stepStage(d: number) {
@@ -701,6 +816,9 @@ export const pelicanBike: GameModule = {
 
     // Read-only handle for automated play-tests.
     Object.defineProperty(root, '__sim', { get: () => sim, configurable: true });
+
+    // Nothing ridden yet: no panel to read first, straight out onto the first stage (which waits for the first press).
+    if (!learned()) { startStage(ORDER[0], 0, false); waiting = true; }
 
     let raf = 0;
     let lastT = performance.now();
