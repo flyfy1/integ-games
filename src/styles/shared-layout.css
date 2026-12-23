@@ -133,6 +133,12 @@ body { background:var(--il-bg); }
 .progress-item .secondary-button { background:transparent; }
 
 /* The music control: a small menu in the header, and the same rows on the pause panel. */
+/* Feedback on the home page's bar: words, not an icon, on phones too. */
+.il-family-bar .header-feedback { flex:none; min-height:36px; margin-inline-end:4px; padding:0 12px; border:1px solid var(--il-text); border-radius:10px; background:transparent; color:var(--il-text); font:600 14px/1.2 system-ui,-apple-system,sans-serif; white-space:nowrap; }
+.header-sound { display:flex; align-items:center; gap:4px; }
+/* On a narrow phone the words need the room: off a play page nothing plays, and every play page keeps both sound controls. */
+@media (max-width:430px) { .il-family-bar .header-feedback { padding:0 10px; } .header-feedback + .header-sound [data-action="mute"] { display:none; } }
+@media (max-width:350px) { .il-family-bar .header-feedback { margin:0; padding:0 6px; } .header-feedback + .header-sound { display:none; } }
 .game-music-menu { position:relative; flex:none; }
 .game-music-menu summary { display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0; list-style:none; cursor:pointer; }
 .game-music-menu summary::-webkit-details-marker { display:none; }

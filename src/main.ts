@@ -160,12 +160,14 @@ function applyPageMetadata(game?: GameCatalogEntry): void {
 }
 
 /**
- * The shared @integ-life/ui family bar. The sound and music buttons are the bar's two host actions (DOM children of
- * data-il-actions, so their click handlers and the music panel stay as they are); language and the account (avatar
- * menu when signed in, Sign in otherwise) are the bar's own controls, set as properties by wireFamilyBar().
+ * The shared @integ-life/ui family bar. Its two host actions are DOM children of data-il-actions, so their click
+ * handlers and the music panel stay as they are: Feedback (a play page has it in its own tool bar instead), and the
+ * sound and music buttons, which share one slot because the bar moves a third into a phone menu, where the music
+ * panel cannot open. Language and the account (avatar menu when signed in, Sign in otherwise) are the bar's own
+ * controls, set as properties by wireFamilyBar().
  */
 function layout(content: string): string {
-  return `<integ-family-bar product="games" locale="${siteLang()}" home-href="${href()}" default-theme="dark"><div data-il-actions><button class="il-control" data-action="mute" aria-pressed="${shell.getMuted()}" aria-label="${muteLabel()}" title="${muteLabel()}">${shell.getMuted() ? '◌' : '♪'}</button><details class="game-music-menu" data-music-menu><summary class="il-control" aria-label="${tr('Music', '音乐')}" title="${tr('Music', '音乐')}">♫</summary><div data-music-panel>${musicPanelHTML()}</div></details></div></integ-family-bar><main class="app-shell">${loginError ? `<p class="auth-notice" role="alert">${escapeHTML(loginErrorText(loginError))}</p>` : ''}${content}</main>`;
+  return `<integ-family-bar product="games" locale="${siteLang()}" home-href="${href()}" default-theme="dark"><div data-il-actions>${activeSlug ? '' : `<button class="il-control header-feedback" data-action="feedback">${feedbackLabel(siteLang() === 'zh')}</button>`}<div class="header-sound"><button class="il-control" data-action="mute" aria-pressed="${shell.getMuted()}" aria-label="${muteLabel()}" title="${muteLabel()}">${shell.getMuted() ? '◌' : '♪'}</button><details class="game-music-menu" data-music-menu><summary class="il-control" aria-label="${tr('Music', '音乐')}" title="${tr('Music', '音乐')}">♫</summary><div data-music-panel>${musicPanelHTML()}</div></details></div></div></integ-family-bar><main class="app-shell">${loginError ? `<p class="auth-notice" role="alert">${escapeHTML(loginErrorText(loginError))}</p>` : ''}${content}</main>`;
 }
 type FamilyBarElement = HTMLElement & { language: unknown; account: unknown; signIn: unknown };
 /** Give the family bar its language, account and sign-in. Called after every render that puts a new bar in the page. */
@@ -656,9 +658,14 @@ function giveFeedback(): void {
   const running = paused ? undefined : controller;
   pauseActiveGame();
   setShareStatus('');
-  openFeedback(game?.title ?? '', siteLang(), (failed) => {
+  // Off a play page the report names the page: its address alone does not tell the home page from the progress page.
+  const page = new URLSearchParams(location.search).get('view') === 'progress' ? 'Progress page' : selectedCategory() ? `Home page, ${selectedCategory()}` : 'Home page';
+  openFeedback(game?.title ?? page, siteLang(), (failed) => {
     if (running && running === controller && !document.hidden) { running.resume(); togglePause(false); }
-    if (failed) setShareStatus(tr('Feedback could not open. Please try again in a moment.', '反馈没能打开，请稍后再试。'));
+    if (!failed) return;
+    setShareStatus(tr('Feedback could not open. Please try again in a moment.', '反馈没能打开，请稍后再试。'));
+    const inHeader = appRoot.querySelector<HTMLElement>('.header-feedback');
+    if (inHeader) inHeader.textContent = tr('Try again', '再试一次');
   });
 }
 window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !event.defaultPrevented) pauseActiveGame(); });
