@@ -14,7 +14,7 @@ Build a static browser arcade at `https://games.integ.life` containing 21 comple
 | 02 | `block-drop` | Block Drop | Tetris | Rotate and clear rows | Touch controls / keys |
 | 03 | `snake` | Neon Snake | Snake | Eat, grow, avoid collision | Swipe / arrows |
 | 04 | `mines` | Pocket Mines | Minesweeper | Reveal safe cells, flag mines | Tap/hold / mouse |
-| 05 | `solitaire` | Daily Solitaire | Klondike | Sort cards into foundations | Drag / tap |
+| 05 | `solitaire` | Midnight Solitaire | Klondike | Sort cards into foundations | Drag / tap |
 | 06 | `sudoku` | Calm Sudoku | Sudoku | Complete a valid number grid | Tap keypad / keys |
 | 07 | `word-grid` | Word Trail | Word search | Connect adjacent letters | Drag pointer |
 | 08 | `memory` | Memory Flip | Concentration | Match card pairs | Tap / click |

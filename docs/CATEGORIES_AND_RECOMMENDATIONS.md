@@ -27,8 +27,8 @@ Recommendations are ordered. Show the first four, excluding the current game. Th
 | --- | --- | --- | --- |
 | Merge 2048 | Puzzle & Strategy | `Merge`, `Endless` | Fruit Orbit, Hexa Fit, Block Drop, Calm Sudoku |
 | Pocket Mines | Puzzle & Strategy | `Logic`, `Calm` | Calm Sudoku, Memory Flip, Word Trail, Hexa Fit |
-| Daily Solitaire | Puzzle & Strategy | `Cards`, `Calm` | Calm Sudoku, Pocket Mines, Merge 2048, Memory Flip |
-| Calm Sudoku | Puzzle & Strategy | `Numbers`, `Calm` | Pocket Mines, Daily Solitaire, Word Trail, Merge 2048 |
+| Midnight Solitaire | Puzzle & Strategy | `Cards`, `Calm` | Calm Sudoku, Pocket Mines, Merge 2048, Memory Flip |
+| Calm Sudoku | Puzzle & Strategy | `Numbers`, `Calm` | Pocket Mines, Midnight Solitaire, Word Trail, Merge 2048 |
 | Word Trail | Puzzle & Strategy | `Words`, `Calm` | Memory Flip, Calm Sudoku, Pocket Mines, Bubble Pop |
 | Memory Flip | Puzzle & Strategy | `Memory`, `Calm` | Word Trail, Pocket Mines, Calm Sudoku, Perfect Stack |
 | Hexa Fit | Puzzle & Strategy | `Spatial`, `Lines` | Merge 2048, Block Drop, Bubble Pop, Fruit Orbit |

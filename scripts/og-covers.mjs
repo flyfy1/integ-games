@@ -1,10 +1,11 @@
 // 1200×630 link-preview covers (og:image) from the 640×360 game art: the cover over a blurred copy of itself,
 // with the title and the site underneath. Run after capture-game-art when a cover changes:
 //   node scripts/og-covers.mjs            → public/game-art/<slug>-og.jpg for every game
+//   node scripts/og-covers.mjs solitaire  → only the games named
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
-const rows = JSON.parse(readFileSync(new URL('../src/core/catalog-data.json', import.meta.url), 'utf8'));
+const rows = JSON.parse(readFileSync(new URL('../src/core/catalog-data.json', import.meta.url), 'utf8')).filter(([slug]) => process.argv.length < 3 || process.argv.slice(2).includes(slug));
 const art = new URL('../public/game-art/', import.meta.url);
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 

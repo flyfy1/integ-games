@@ -39,7 +39,7 @@ The library must expose pressed/held state and callbacks, support simultaneous p
 | Block Drop | D-pad plus Rotate and Drop |
 | Neon Snake | D-pad; retain swipe |
 | Pocket Mines | Native tap/hold |
-| Daily Solitaire | Native tap |
+| Midnight Solitaire | Native tap |
 | Calm Sudoku | Existing number pad/native tap |
 | Word Trail | Native drag |
 | Memory Flip | Native tap |

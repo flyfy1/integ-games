@@ -6,7 +6,7 @@ A touch-friendly browser arcade at [games.integ.life](https://games.integ.life).
 
 Listed (in arcade order, `featuredSlugs` in `src/core/catalog.ts`): Shove Pond, Tide Bell, Frost Glide, Pebble Putt, Midnight Kitchen, Lantern Works, Crumb Raiders, Ashfall, Pelican Pedal, Tank Brawl, Pocket Survivor, Block Drop, Fruit Orbit, Merge 2048, Geo Quiz, Tank Clash, and Pad Pals.
 
-Hidden since 2026-11-10: Neon Snake, Pocket Mines, Daily Solitaire, Calm Sudoku, Word Trail, Memory Flip, Perfect Stack, Sky Flap, Brick Pulse, Pixel Defense, Metro Dash, Trap Trail, Tiny Wheels, Bubble Pop, Hexa Fit, and Orbit Knife. They were early prototypes that did not reach the quality of the listed games. Their modules, tests, share pages and direct links (`/play/<slug>/`) still work, but they do not appear in the home grid, search, category counts, "Continue playing" or recommendations. To list one again, add its slug to `featuredSlugs`.
+Hidden since 2026-11-10: Neon Snake, Pocket Mines, Midnight Solitaire, Calm Sudoku, Word Trail, Memory Flip, Perfect Stack, Sky Flap, Brick Pulse, Pixel Defense, Metro Dash, Trap Trail, Tiny Wheels, Bubble Pop, Hexa Fit, and Orbit Knife. They were early prototypes that did not reach the quality of the listed games. Their modules, tests, share pages and direct links (`/play/<slug>/`) still work, but they do not appear in the home grid, search, category counts, "Continue playing" or recommendations. To list one again, add its slug to `featuredSlugs`.
 
 ## Development
 
