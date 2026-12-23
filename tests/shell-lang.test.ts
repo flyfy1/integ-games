@@ -142,7 +142,7 @@ describe('the page in English (the default for a browser that is not Chinese)', 
     await boot({ path: '/play/merge-2048/' });
     expect(text('.play-actions [data-action=fullscreen]')).toBe('Full screen');
     expect(text('.play-actions [data-action=help]')).toBe('How to play');
-    expect(text('[data-overlay]')).toMatch(/^Paused Resume Restart Music On Low Medium High /);
+    expect(text('[data-overlay]')).toMatch(/^Paused Resume Restart Feedback Music On Low Medium High /);
     expect(app().querySelector('[data-overlay] [data-action=music-toggle]')?.getAttribute('aria-label')).toBe('Background music');
     expect(app().querySelector('[data-overlay] .music-volume')?.getAttribute('aria-label')).toBe('Music volume');
     expect(app().querySelector('[data-music-menu] summary')?.getAttribute('aria-label')).toBe('Music');
@@ -216,12 +216,12 @@ describe('the page in Chinese', () => {
     await boot({ lang: 'zh', path: '/play/merge-2048/' });
     expect(app().querySelector('[data-stage]')?.hasAttribute('aria-busy')).toBe(false); // the game is mounted
     expect(text('.breadcrumb')).toBe('全部游戏 / 解谜与策略 / 合成 2048');
-    expect([...app().querySelectorAll('.play-actions > button:not([hidden])')].map((b) => b.textContent?.trim()).filter((label) => !/^[🎮👥]/u.test(label ?? ''))).toEqual(['全屏', '分享', '玩法', '重新开始', '暂停']);
+    expect([...app().querySelectorAll('.play-actions > button:not([hidden])')].map((b) => b.textContent?.trim()).filter((label) => !/^[🎮👥]/u.test(label ?? ''))).toEqual(['全屏', '分享', '玩法', '反馈', '重新开始', '暂停']);
     expect(text('[data-help] p:last-child')).toContain('滑动棋盘或按方向键');
     expect(englishLeftovers(app())).toEqual([]);
     await click('.play-actions [data-action=pause]');
     expect(app().querySelector<HTMLElement>('[data-overlay]')?.hidden).toBe(false);
-    expect(text('[data-overlay]')).toMatch(/^已暂停 继续 重新开始 音乐 开 小 中 大 /);
+    expect(text('[data-overlay]')).toMatch(/^已暂停 继续 重新开始 反馈 音乐 开 小 中 大 /);
     expect(app().querySelector('[data-overlay] [data-action=music-toggle]')?.getAttribute('aria-label')).toBe('背景音乐');
     expect(app().querySelector('[data-overlay] .music-volume')?.getAttribute('aria-label')).toBe('音乐音量');
     expect(app().querySelector('[data-music-menu] summary')?.getAttribute('aria-label')).toBe('音乐');
@@ -293,7 +293,7 @@ describe('switching in the header', () => {
     expect(text('[data-stage] .cq-mode strong')).toBe('猜首都');
     expect(text('.game-title h1')).toBe('地理问答');
     expect(text('.play-actions [data-action=help]')).toBe('玩法');
-    expect(text('[data-overlay]')).toMatch(/^已暂停 继续 重新开始 音乐 开 小 中 大 /);
+    expect(text('[data-overlay]')).toMatch(/^已暂停 继续 重新开始 反馈 音乐 开 小 中 大 /);
     expect(langSelect()?.value).toBe('zh');
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(englishLeftovers(app())).toEqual([]);

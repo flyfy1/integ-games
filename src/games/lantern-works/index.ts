@@ -1,3 +1,4 @@
+import { FEEDBACK_ATTRIBUTE, feedbackLabel } from '../_shared/feedback';
 import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { dailyKey, dailySeed, dailyStorageKey, readDaily, recordDaily } from '../_shared/daily';
@@ -292,7 +293,8 @@ export const lanternWorks: GameModule = {
         h('div', { class: 'row' },
           h('button', { class: 'lw-btn primary', onclick: () => { audio.ui(); openNight(play!.mode as 'night' | 'daily'); } }, t('night.again')),
           share ? h('button', { class: 'lw-btn brass', onclick: (e: Event) => { const button = e.currentTarget as HTMLElement; void shareResult(share, services.track).then((outcome) => { if (outcome === 'failed') say(share.copy, 4000); else { const label = shareFeedback(outcome, share, zh); if (label) button.textContent = label; } }); } }, t('daily.share')) : null,
-          h('button', { class: 'lw-btn ghost', onclick: () => { audio.ui(); titleScreen(); } }, t('common.back')))));
+          h('button', { class: 'lw-btn ghost', onclick: () => { audio.ui(); titleScreen(); } }, t('common.back')),
+          h('button', { class: 'lw-btn ghost', [FEEDBACK_ATTRIBUTE]: '' }, feedbackLabel(zh)))));
     }
 
     // ------------------------------------------------------------ a level

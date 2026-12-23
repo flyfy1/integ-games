@@ -1,3 +1,4 @@
+import { FEEDBACK_ATTRIBUTE, feedbackLabel } from '../../_shared/feedback';
 import { AFTER_HOURS_BY_ID, CHAPTERS, DEFENDERS, ENDLESS_LEVEL, LEVEL_LIST, modeOf, PUZZLES, RECIPES } from '../data';
 import { clock, type Key } from '../i18n';
 import { resultLine, shareFeedback } from '../../_shared/resultLine';
@@ -136,7 +137,8 @@ export const resultsScreen: Screen = (ui, params) => {
     // A won night offers its Chef's Challenge (a replay with a restricted kit for a fourth star) until that star is won.
     won && !data.challenge && mode === 'campaign' && challengeOpen(ui.save, level.id) && !ui.save.challenges.includes(level.id)
       ? h('button', { class: 'mk-btn', 'data-action': 'challenge', onclick: () => ui.afterResults(data, 'challenge') }, `♛ ${t('ch.title')}`) : null,
-    h('button', { class: 'mk-btn', 'data-action': 'map', onclick: () => ui.afterResults(data, 'map') }, t('results.map'))));
+    h('button', { class: 'mk-btn', 'data-action': 'map', onclick: () => ui.afterResults(data, 'map') }, t('results.map')),
+    h('button', { class: 'mk-btn', [FEEDBACK_ATTRIBUTE]: '' }, feedbackLabel(ui.i18n.lang === 'zh'))));
   return element;
 };
 

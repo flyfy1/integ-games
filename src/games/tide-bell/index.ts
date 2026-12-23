@@ -1,3 +1,4 @@
+import { FEEDBACK_ATTRIBUTE, feedbackLabel } from '../_shared/feedback';
 import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { dailyKey, dailySeed, playedToday, readDaily, recordDaily } from '../_shared/daily';
@@ -319,6 +320,7 @@ export const tideBell: GameModule = {
         shareText = resultLine('tide-bell', { score: zh ? `${moves} 步（最短 ${lv.par}）` : `${moves} moves (shortest ${lv.par})`, day: dailyKey(), streak: streak ?? 1, zh, good: moves <= lv.par });
       }
       else { const done = h('p', { class: 'tb-sub' }); done.textContent = i18n.t('allDone'); box.append(done); }
+      const feedback = h('button', { class: 'tb-btn2', [FEEDBACK_ATTRIBUTE]: '' }); feedback.textContent = feedbackLabel(i18n.lang === 'zh'); row.append(feedback);
       box.append(row);
       openCard(box, 'win');
     }

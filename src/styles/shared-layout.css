@@ -18,6 +18,8 @@ body { background:var(--il-bg); }
 .card-info span,.game-title>div>p:not(.eyebrow),.back-link { color:var(--il-muted); }
 /* Gameplay overlays keep their dark canvas palette in either shell theme. */
 .pause-overlay,.help-sheet { color:#F7F9FF; color-scheme:dark; }
+/* Restart and Feedback share a row, so the pause panel is as tall as before on a phone held sideways. */
+.pause-overlay .pause-more { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
 .game-stage:not(.is-immersive) .immersive-exit { display:none; }
 
 .il-family-bar [data-action="mute"] { width:44px; height:44px; padding:8px; border:0; background:transparent; }

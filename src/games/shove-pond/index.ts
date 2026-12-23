@@ -1,3 +1,4 @@
+import { feedbackLabel, requestFeedback } from '../_shared/feedback';
 import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { createAudio } from './audio';
@@ -500,6 +501,7 @@ export const shovePond: GameModule = {
       }
       buttons.push({ label: `↗ ${t('end.share')}`, fn: () => void shareResult(s, titles) });
       buttons.push({ label: t('end.menu'), fn: () => openMenu() });
+      buttons.push({ label: feedbackLabel(i18n.lang === 'zh'), fn: () => requestFeedback(root) });
       persist();
       showCard(title, t('end.splashes', { n: s.dealt[s.me] ?? 0 }), buttons, board);
       winnerFaces = st.winners.slice();

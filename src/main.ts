@@ -19,8 +19,11 @@ import { toys } from './core/toys';
 import { createMusic, MUSIC_VOLUMES, type MusicVolume } from './core/music';
 import { MUSIC_TRACKS } from './core/music-tracks';
 import { musicFor } from './core/game-music';
+import { feedbackOpen, guardKeys, openFeedback, showsStageFeedback } from './feedback';
+import { feedbackLabel } from './games/_shared/feedback';
 import { attemptShare, copyLink, reportShare, sharePayload, showsStageShare, siteOrigin, stageSharePlace } from './share';
 
+guardKeys(); // before anything else listens for keys
 const root = document.querySelector<HTMLElement>('#app');
 if (!root) throw new Error('Missing application root');
 const appRoot: HTMLElement = root;
@@ -85,7 +88,7 @@ let roundStarted = false;
 function armGameStart(slug: string, stage: HTMLElement) {
   disarmGameStart?.();
   roundStarted = false;
-  const shellControl = (target: EventTarget | null) => target instanceof Element && !!target.closest('[data-overlay], .immersive-exit, [data-stage-share], .stage-pause');
+  const shellControl = (target: EventTarget | null) => target instanceof Element && !!target.closest('[data-overlay], .immersive-exit, [data-stage-share], [data-stage-feedback], .stage-pause');
   const onStage = (event: Event) => { if (!shellControl(event.target)) fire(); };
   const onWindowKey = (event: KeyboardEvent) => { if (event.isTrusted && (event.target === document.body || event.target === document.documentElement) && !['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape'].includes(event.key)) fire(); };
   const fire = () => { disarm(); roundStarted = true; sync.noteStarted(slug); gameStart(slug); };
@@ -336,14 +339,14 @@ async function gamePage(slug: string, token: number): Promise<void> {
   await startGame(game, stage, token);
 }
 
-const pauseOverlayHTML = () => `<p>${tr('Paused', '已暂停')}</p><button class="primary-button" data-action="resume">${tr('Resume', '继续')}</button><button class="secondary-button" data-action="restart">${tr('Restart', '重新开始')}</button><div class="pause-music" data-music-panel>${musicPanelHTML()}</div>`;
+const pauseOverlayHTML = () => `<p>${tr('Paused', '已暂停')}</p><button class="primary-button" data-action="resume">${tr('Resume', '继续')}</button><div class="pause-more"><button class="secondary-button" data-action="restart">${tr('Restart', '重新开始')}</button>${showsStageFeedback(activeSlug) ? `<button class="secondary-button" data-action="feedback">${feedbackLabel(siteLang() === 'zh')}</button>` : ''}</div><div class="pause-music" data-music-panel>${musicPanelHTML()}</div>`;
 const shareFallbackHTML = (inStage: boolean) => `<p>${tr('Copy this game link manually:', '请手动复制这个游戏链接：')}</p><div class="share-link-row"><input data-share-link aria-label="${tr('Game link', '游戏链接')}" readonly /><button type="button" class="primary-button" data-action="copy-share-link">${tr('Copy link', '复制链接')}</button></div>${inStage ? '<p class="stage-share-note" data-share-note role="status" aria-live="polite"></p>' : ''}<button type="button" class="share-fallback-close" data-action="close-share-fallback">${tr('Close', '关闭')}</button>`;
 const startScreenHTML = (game: GameCatalogEntry) => `<div class="start-screen"><img src="${gameArt(game.slug, 'icon')}" width="96" height="96" alt="" /><h2>${gameTitle(game)}</h2><p>${tr('Play in full screen for the best controls.', '全屏玩，操作最顺手。')}</p><button class="primary-button" data-action="start-game">${tr('Start game', '开始游戏')}</button></div>`;
 
 /** The play page around the stage, in the site language. */
 function playPageHTML(game: GameCatalogEntry): string {
   const recommended = recommendationsFor(game), text = gameText(game), category = categoryText(game.primaryCategory).label;
-  return `<section class="play-page"><div class="play-bar"><nav class="breadcrumb" aria-label="${tr('Breadcrumb', '当前位置')}"><a href="${href()}" data-route>${allGamesLabel()}</a><span aria-hidden="true">/</span><a href="${categoryHref(game.primaryCategory)}" data-route>${category}</a><span aria-hidden="true">/</span><span aria-current="page">${text.title}</span></nav><div class="play-actions"><button class="pad-pill" data-action="gamepad" hidden>🎮 <span data-pad-pill></span></button><button class="pad-pill" data-action="versus" hidden>👥 <span data-versus-label></span></button><button class="primary-button" data-action="fullscreen" aria-label="${tr('Play in full screen', '全屏玩')}">${tr('Full screen', '全屏')}</button><button class="secondary-button" data-action="share">${tr('Share', '分享')}</button><button class="secondary-button" data-action="help">${tr('How to play', '玩法')}</button><button class="secondary-button" data-action="restart">${tr('Restart', '重新开始')}</button><button class="secondary-button" data-action="pause">${tr('Pause', '暂停')}</button></div></div><div class="stage-wrap"><div class="game-stage" data-stage aria-busy="true"><span class="stage-loading">${tr('Loading game…', '游戏加载中…')}</span></div><div class="pause-overlay" data-overlay hidden>${pauseOverlayHTML()}</div></div><div class="game-title"><div><div class="game-kicker"><p class="eyebrow">${category}</p><div class="trait-chips">${traitChips(game)}</div></div><div class="game-heading"><img class="game-logo" src="${gameArt(game.slug, 'icon')}" width="96" height="96" decoding="async" alt="" /><h1>${text.title}</h1></div><p>${text.description}</p></div></div><p class="share-status" data-share-status role="status" aria-live="polite"></p><div class="share-fallback" data-share-fallback hidden>${shareFallbackHTML(false)}</div><aside class="help-sheet" data-help hidden><button class="close-button" data-action="help" aria-label="${tr('Close help', '关闭玩法说明')}" title="${tr('Close help', '关闭玩法说明')}">×</button><p class="eyebrow">${tr('How to play', '玩法')}</p><h2>${text.title}</h2><p>${text.instructions}</p></aside><section class="related" aria-labelledby="recommended-heading"><p class="eyebrow">${tr('Curated for this cabinet', '为这台机子挑的')}</p><h2 id="recommended-heading">${tr('Recommended next', '接下来试试')}</h2><p class="recommended-copy">${tr('Try a close mechanical cousin first, then branch into a useful new challenge.', '先试一个玩法相近的，再换个新花样。')}</p><div class="game-rail">${recommended.map(card).join('')}</div></section><integ-comments project-key="pk_games_web_v1_7b4e1a" resource="game:${game.slug}"></integ-comments></section>`;
+  return `<section class="play-page"><div class="play-bar"><nav class="breadcrumb" aria-label="${tr('Breadcrumb', '当前位置')}"><a href="${href()}" data-route>${allGamesLabel()}</a><span aria-hidden="true">/</span><a href="${categoryHref(game.primaryCategory)}" data-route>${category}</a><span aria-hidden="true">/</span><span aria-current="page">${text.title}</span></nav><div class="play-actions"><button class="pad-pill" data-action="gamepad" hidden>🎮 <span data-pad-pill></span></button><button class="pad-pill" data-action="versus" hidden>👥 <span data-versus-label></span></button><button class="primary-button" data-action="fullscreen" aria-label="${tr('Play in full screen', '全屏玩')}">${tr('Full screen', '全屏')}</button><button class="secondary-button" data-action="share">${tr('Share', '分享')}</button><button class="secondary-button" data-action="help">${tr('How to play', '玩法')}</button><button class="secondary-button" data-action="feedback">${feedbackLabel(siteLang() === 'zh')}</button><button class="secondary-button" data-action="restart">${tr('Restart', '重新开始')}</button><button class="secondary-button" data-action="pause">${tr('Pause', '暂停')}</button></div></div><div class="stage-wrap"><div class="game-stage" data-stage aria-busy="true"><span class="stage-loading">${tr('Loading game…', '游戏加载中…')}</span></div><div class="pause-overlay" data-overlay hidden>${pauseOverlayHTML()}</div></div><div class="game-title"><div><div class="game-kicker"><p class="eyebrow">${category}</p><div class="trait-chips">${traitChips(game)}</div></div><div class="game-heading"><img class="game-logo" src="${gameArt(game.slug, 'icon')}" width="96" height="96" decoding="async" alt="" /><h1>${text.title}</h1></div><p>${text.description}</p></div></div><p class="share-status" data-share-status role="status" aria-live="polite"></p><div class="share-fallback" data-share-fallback hidden>${shareFallbackHTML(false)}</div><aside class="help-sheet" data-help hidden><button class="close-button" data-action="help" aria-label="${tr('Close help', '关闭玩法说明')}" title="${tr('Close help', '关闭玩法说明')}">×</button><p class="eyebrow">${tr('How to play', '玩法')}</p><h2>${text.title}</h2><p>${text.instructions}</p></aside><section class="related" aria-labelledby="recommended-heading"><p class="eyebrow">${tr('Curated for this cabinet', '为这台机子挑的')}</p><h2 id="recommended-heading">${tr('Recommended next', '接下来试试')}</h2><p class="recommended-copy">${tr('Try a close mechanical cousin first, then branch into a useful new challenge.', '先试一个玩法相近的，再换个新花样。')}</p><div class="game-rail">${recommended.map(card).join('')}</div></section><integ-comments project-key="pk_games_web_v1_7b4e1a" resource="game:${game.slug}"></integ-comments></section>`;
 }
 
 async function startGame(game: GameCatalogEntry, stage: HTMLElement, token: number): Promise<void> {
@@ -565,6 +568,7 @@ document.addEventListener('click', (event) => {
   if (action === 'share') shareCurrentGame('bar');
   if (action === 'copy-share-link') void copyDisplayedShareLink();
   if (action === 'close-share-fallback') hideManualShare();
+  if (action === 'feedback') giveFeedback();
   if (action === 'pause') pauseActiveGame();
   if (action === 'resume' && !document.hidden) { controller?.resume(); togglePause(false); restoreFullscreenAfterShare(); }
   if (action === 'restart' && controller) { controller.restart(); const stage = appRoot.querySelector<HTMLElement>('[data-stage]'); stage?.dispatchEvent(new Event('integ:clear-controls')); togglePause(false); if (stage && activeSlug) armGameStart(activeSlug, stage); }
@@ -624,13 +628,14 @@ for (const type of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mous
   window.addEventListener(type, (event) => {
     const starts = type === 'pointerdown' || type === 'mousedown' || type === 'touchstart';
     const ends = type === 'pointerup' || type === 'mouseup' || type === 'touchend' || type === 'pointercancel' || type === 'touchcancel';
-    const control = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-stage-share]') : null;
+    const control = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-stage-share], [data-stage-feedback]') : null;
     if (!control) { if (starts) stageSharePress = false; return; }
     if (starts) stageSharePress = true;
     if (ends && !stageSharePress) return;
     event.stopImmediatePropagation();
     if (type === 'keydown' && (event as KeyboardEvent).key === 'Escape') hideManualShare();
     if (type !== 'click') return;
+    if (control.hasAttribute('data-stage-feedback')) { giveFeedback(); return; }
     const actor = (event.target as Element).closest<HTMLElement>('[data-action]');
     const action = actor?.dataset.action;
     if (action === 'share') { shareCurrentGame('stage'); actor?.blur(); }
@@ -640,6 +645,22 @@ for (const type of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mous
 }
 const pauseActiveGame = () => { if (controller) { if (!paused) controller.pause(); shell.stopActiveSound(); togglePause(true); } };
 appRoot.addEventListener('integ:pause-request', pauseActiveGame);
+appRoot.addEventListener('integ:feedback-request', () => giveFeedback());
+/**
+ * The feedback panel over an open game. The game is paused first (the ordinary pause, so its panel with Resume is
+ * underneath whatever happens), and only a game that was running when the button was pressed goes on by itself afterwards.
+ */
+function giveFeedback(): void {
+  if (feedbackOpen()) return;
+  const game = activeSlug ? findGame(activeSlug) : undefined;
+  const running = paused ? undefined : controller;
+  pauseActiveGame();
+  setShareStatus('');
+  openFeedback(game?.title ?? '', siteLang(), (failed) => {
+    if (running && running === controller && !document.hidden) { running.resume(); togglePause(false); }
+    if (failed) setShareStatus(tr('Feedback could not open. Please try again in a moment.', '反馈没能打开，请稍后再试。'));
+  });
+}
 window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !event.defaultPrevented) pauseActiveGame(); });
 window.addEventListener('blur', pauseActiveGame);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseActiveGame(); });
@@ -693,7 +714,7 @@ function refreshPlayChrome(): void {
   fresh.innerHTML = layout(playPageHTML(game));
   const bar = appRoot.querySelector('integ-family-bar'), freshBar = fresh.querySelector('integ-family-bar');
   if (bar && freshBar) { bar.replaceWith(freshBar); wireFamilyBar(); }
-  for (const selector of ['.breadcrumb', '.play-actions [data-action=fullscreen]', '.play-actions [data-action=share]', '.play-actions [data-action=help]', '.play-actions [data-action=restart]', '.play-actions [data-action=pause]', '.game-title', '.play-page > [data-share-fallback]', '[data-help]', '.related']) {
+  for (const selector of ['.breadcrumb', '.play-actions [data-action=fullscreen]', '.play-actions [data-action=share]', '.play-actions [data-action=help]', '.play-actions [data-action=feedback]', '.play-actions [data-action=restart]', '.play-actions [data-action=pause]', '.game-title', '.play-page > [data-share-fallback]', '[data-help]', '.related']) {
     const live = appRoot.querySelector<HTMLElement>(selector), next = fresh.querySelector<HTMLElement>(selector);
     if (!live || !next) continue;
     live.innerHTML = next.innerHTML;
@@ -711,7 +732,7 @@ function refreshPlayChrome(): void {
   gamepadPanel?.relabel();
 }
 
-function toggleShellPause() { if (paused) { if (!document.hidden) { controller?.resume(); togglePause(false); } } else pauseActiveGame(); }
+function toggleShellPause() { if (feedbackOpen()) return; if (paused) { if (!document.hidden) { controller?.resume(); togglePause(false); } } else pauseActiveGame(); }
 function syncVersusButton(slug: string) {
   const button = appRoot.querySelector<HTMLElement>('[data-action=versus]');
   const label = appRoot.querySelector('[data-versus-label]');

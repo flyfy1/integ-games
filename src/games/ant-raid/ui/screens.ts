@@ -1,3 +1,4 @@
+import { FEEDBACK_ATTRIBUTE, feedbackLabel } from '../../_shared/feedback';
 import { readDaily, dailyKey } from '../../_shared/daily';
 import { resultLine, shareFeedback, shareResult } from '../../_shared/resultLine';
 import type { GameStorage } from '../../../core/game-types';
@@ -214,7 +215,8 @@ function results(ui: UiContext, params: ScreenParams): HTMLElement {
       h('button', { class: `ar-btn ${r.won && r.nextLevel ? '' : 'primary big'}`, 'data-action': 'retry', onclick: () => ui.afterResults('retry') }, t('results.retry')),
       r.endlessOpened ? h('button', { class: 'ar-btn honey', onclick: () => ui.afterResults('endless') }, t('results.endless')) : null,
       share,
-      h('button', { class: 'ar-btn ghost', 'data-action': 'map', onclick: () => ui.afterResults('map') }, endless ? t('common.back') : t('results.map')))));
+      h('button', { class: 'ar-btn ghost', 'data-action': 'map', onclick: () => ui.afterResults('map') }, endless ? t('common.back') : t('results.map')),
+      h('button', { class: 'ar-btn ghost', [FEEDBACK_ATTRIBUTE]: '' }, feedbackLabel(ui.i18n.lang === 'zh')))));
 }
 
 function pause(ui: UiContext, params: ScreenParams): HTMLElement {

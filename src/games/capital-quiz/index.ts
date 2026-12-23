@@ -1,3 +1,4 @@
+import { feedbackButton } from '../_shared/feedback';
 import { gameLang, setSiteLang, siteLangChosen } from '../../core/site-lang';
 import type { GameController, GameModule } from '../../core/game-types';
 import { COUNTRIES, REGION_COLORS, flagEmoji, type CountryEntry, type Difficulty, type Region, type ShapeEntry } from './data';
@@ -671,7 +672,7 @@ const game: GameModule = {
           <div><dt>${tr('result.atlas')}</dt><dd>${newInAtlas ? '🌍 ' : ''}+${newInAtlas}</dd></div>
         </dl>
         ${missed.length ? `<div class="cq-recap"><p>${tr('result.recap')}</p><ul class="cq-missed${m === 'capital' || m === 'mix' ? ' is-wide' : ''}">${missed.map((x) => `<li>${missedLine(x)}</li>`).join('')}</ul><small>${tr('result.recapNote')}</small></div>` : `<p class="cq-perfect">${tr('result.perfect')}</p>`}
-        <div class="cq-result-actions">${resultActions()}</div></div>`;
+        <div class="cq-result-actions">${resultActions()}${feedbackButton(lang === 'zh', 'class="cq-action cq-secondary"')}</div></div>`;
       if (animate) roll(el<HTMLElement>('[data-total]'), 0, score, 900);
     }
 

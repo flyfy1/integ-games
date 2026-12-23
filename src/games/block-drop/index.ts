@@ -1,3 +1,4 @@
+import { FEEDBACK_ATTRIBUTE, feedbackLabel } from '../_shared/feedback';
 import { siteLang } from '../../core/site-lang';
 import type { GameModule, GameServices } from '../../core/game-types';
 import { best } from '../_shared/game-ui';
@@ -274,7 +275,7 @@ export const game: GameModule = {
         grid = stat(tr('PIECES', '方块'), state.pieces) + stat('★★★', `≤ ${p.par}`) + stat('★★', `≤ ${twoStarLimit(p)}`);
         if (finishedWith === 'cleared' && digIndex + 1 < DIG_PUZZLES.length) actions.unshift(btn('data-next', tr('Next puzzle', '下一关'), true));
       }
-      actions.push(btn('data-modes', tr('Modes', '模式')));
+      actions.push(btn('data-modes', tr('Modes', '模式')), btn(FEEDBACK_ATTRIBUTE, feedbackLabel(zh())));
       openPanel(`<div style="font-size:15px;font-weight:800;letter-spacing:.08em;color:${finishedWith === 'topout' || finishedWith === 'budget' ? '#FF8195' : '#8EF0D0'}">${head}</div>`
         + (sub ? `<div style="font-size:14px;color:#C9D1E6">${sub}</div>` : '')
         + `<div style="font-size:44px;font-weight:900;line-height:1.05">${big}</div>` + extra

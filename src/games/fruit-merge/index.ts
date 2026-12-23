@@ -1,3 +1,4 @@
+import { feedbackButton } from '../_shared/feedback';
 import type { GameController, GameModule, GameServices } from '../../core/game-types';
 import { makeKit } from '../arcade-kit';
 import { dailyKey, dailyRandom, readDaily, recordDaily } from '../_shared/daily';
@@ -242,6 +243,7 @@ export const fruitMerge: GameModule = {
         const p = JAR_PUZZLES[puzzleIndex], left = Math.max(0, puzzleBudget(p) - world.drops);
         parts.push(`<span class="fo-chip">🎯 ${goalText(p.goal)}</span><span class="fo-chip">${tr(`${left} drops left`, `剩 ${left} 次`)} · ★★★ ≤ ${p.par}</span>`);
       }
+      if (world.over) parts.push(feedbackButton(tr('en', 'zh') === 'zh', ''));
       bar.innerHTML = parts.join('');
       syncBar();
     }
